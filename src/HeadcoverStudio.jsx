@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import axios from "axios";
 import { API_ROOT } from "./apiRoot";
 import {
-  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, PAINT_DEFAULT, CAMOTEXT_DEFAULT, PATCH_DEFAULT, patchLines, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
+  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, PAINT_DEFAULT, CAMOTEXT_DEFAULT, PATCH_DEFAULT, patchLines, camoWord, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
 } from "./headcoverStudio/engine";
 import { matchInventory } from "./headcoverStudio/inventory";
 import { saveSession, getSession, deleteSession, listSessions, newId, packSpec, unpackSpec, thumbOf } from "./headcoverStudio/sessions";
@@ -1075,7 +1075,8 @@ export default function HeadcoverStudio() {
                     return (
                       <div className="patctl">
                         <div className="small">{isCamo ? "Camo text" : "Flag text"}</div>
-                        <input type="text" value={C.text} placeholder={club ? club.toUpperCase() + " (club name)" : "Club name"} onChange={(e) => setCamoText({ text: e.target.value })} style={{ width: "100%", margin: "4px 0 6px" }} />
+                        <input type="text" value={C.text === " " ? "" : C.text || camoWord(club)} placeholder="Word on the cover" onChange={(e) => setCamoText({ text: e.target.value.toUpperCase() || " " })} style={{ width: "100%", margin: "4px 0 6px", textTransform: "uppercase" }} />
+                        {C.text && C.text.trim() && C.text.trim() !== camoWord(club) && <button className="ghost" onClick={() => setCamoText({ text: "" })}>Use club name ({camoWord(club)})</button>}
                         {sl("Letter size", "size", 0.6, 1.2, 0.02, (v) => `${Math.round(v * 100)}%`)}
                         {sl("Letter width", "wide", 0.7, 1.4, 0.02, (v) => `${Math.round(v * 100)}%`)}
                         {sl("Letter spacing", "spacing", 0, 0.3, 0.01, (v) => v.toFixed(2))}

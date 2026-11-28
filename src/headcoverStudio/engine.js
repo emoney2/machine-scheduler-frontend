@@ -485,6 +485,17 @@ function drawQuiltThread(ctx, T, color, gen) {
 // x / y move it (fraction of the area), rot turns it in 90° steps; look = oil paint settings
 export const PAINT_DEFAULT = { area: null, zoom: 1, x: 0, y: 0, rot: 0, look: {} };
 export { OIL_DEFAULT };
+// Camo Text / Flag Text spell the club's name without "Country", "Golf" or "Club" (or CC / GC, and a
+// leading "The"): "Oakmont Country Club" -> "OAKMONT", "The Golf Club of Georgia" -> "OF GEORGIA" -> "GEORGIA".
+// Falls back to the full name if nothing is left ("The Country Club").
+export function camoWord(name) {
+  const full = String(name || "").trim();
+  const drop = /^(country|golf|club|cc|gc|c\.c\.|g\.c\.|the)$/i, glue = /^(of|at|&|and|the)$/i;
+  let w = full.split(/\s+/).filter((x) => x && !drop.test(x));
+  while (w.length && glue.test(w[0])) w.shift();
+  while (w.length && glue.test(w[w.length - 1])) w.pop();
+  return (w.join(" ") || full).toUpperCase();
+}
 export const CAMOTEXT_DEFAULT = { text: "", size: 1, spacing: 0.128, camoScale: 1, outlineW: 0.06, seed: 0, wide: 1 };
 // Circle Patch: a leather patch zigzag-stitched on, with a smaller laser-engraved leather patch zigzag-stitched on top;
 // the club logo in the middle and the club name around it (2 words: top / bottom, 3: two on top, 4: two and two)
@@ -864,7 +875,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
   function drawCamoText(ctx, T, C, ppi) {
     if (T.camotext.spots) { T.camotext.spots.forEach((sp) => drawCamoText(ctx, { ...T, camotext: { ...T.camotext, ...sp, spots: null } }, C, ppi)); return; }   // e.g. blade: one word on each side
     if (T.camotext.taper) return drawCamoTaper(ctx, T, C, ppi);
-    const B = T.camotext, txt = String(C.text || CLUB_NAME || "CLUB").toUpperCase().trim() || "CLUB", chars = [...txt];
+    const B = T.camotext, txt = String((C.text && C.text.trim()) || camoWord(CLUB_NAME) || "CLUB").toUpperCase().trim() || "CLUB", chars = [...txt];
     const L = makeCanvas(T.w, T.h), x = L.getContext("2d");
     x.translate(B.cx, B.cy); x.rotate(((B.rot || 0) * Math.PI) / 180);
     const fam = "JRBlock, Impact, sans-serif";
@@ -910,7 +921,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
   // each letter keeping its shape, and the word is stretched to run the whole length of the top
   function drawCamoTaper(ctx, T, C, ppi) {
     const B = T.camotext, [t0, t1] = B.taper, half = B.len / 2;
-    const txt = String(C.text || CLUB_NAME || "CLUB").toUpperCase().trim() || "CLUB", chars = [...txt];
+    const txt = String((C.text && C.text.trim()) || camoWord(CLUB_NAME) || "CLUB").toUpperCase().trim() || "CLUB", chars = [...txt];
     const L = makeCanvas(T.w, T.h), x = L.getContext("2d");
     x.translate(B.cx, B.cy); x.rotate(((B.rot || 0) * Math.PI) / 180);
     const fam = "JRBlock, Impact, sans-serif";
