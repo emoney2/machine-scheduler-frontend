@@ -4,4 +4,5 @@
 /print  https://machine-scheduler-backend.onrender.com/print  200!
 /submit https://machine-scheduler-backend.onrender.com/submit  200!
 /thread-images/* https://machine-scheduler-backend.onrender.com/thread-images/:splat  200!
+/designs/* https://machine-scheduler-backend.onrender.com/share/:splat  200!
 /*    /index.html   200

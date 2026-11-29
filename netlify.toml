@@ -36,6 +36,13 @@
   status = 200
   force = true
 
+# Customer's copy from the Headcover Studio QR code (public page + PDF, served by the backend).
+[[redirects]]
+  from = "/designs/*"
+  to = "https://machine-scheduler-backend.onrender.com/share/:splat"
+  status = 200
+  force = true
+
 # SPA fallback. Do not proxy GET /submit — that path is the Order Submission page.
 [[redirects]]
   from = "/*"
