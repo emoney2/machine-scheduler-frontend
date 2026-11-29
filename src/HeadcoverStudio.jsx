@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import axios from "axios";
 import { API_ROOT } from "./apiRoot";
 import {
-  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, PAINT_DEFAULT, CAMOTEXT_DEFAULT, PATCH_DEFAULT, patchLines, camoWord, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
+  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, PAINT_DEFAULT, CAMOTEXT_DEFAULT, PATCH_DEFAULT, PATCH_ENGRAVE_DEFAULT, patchLines, camoWord, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
 } from "./headcoverStudio/engine";
 import { matchInventory } from "./headcoverStudio/inventory";
 import { saveSession, getSession, deleteSession, listSessions, newId, packSpec, unpackSpec, thumbOf } from "./headcoverStudio/sessions";
@@ -1108,6 +1108,17 @@ export default function HeadcoverStudio() {
                         {sl("Letter size", "textSize", 0.7, 1.3, 0.02, (v) => `${Math.round(v * 100)}%`)}
                         {sl("Letter spacing", "tracking", 0, 0.3, 0.01, (v) => v.toFixed(2))}
                         {sl("Logo size", "logoSize", 0.6, 1.25, 0.02, (v) => `${Math.round(v * 100)}%`)}
+                        {(() => {   // the engraved logo and lettering: one colour (laser burn by default, or a colour fill)
+                          const eng = C.engrave || PATCH_ENGRAVE_DEFAULT;
+                          const cols = [{ name: "Laser burn", hex: PATCH_ENGRAVE_DEFAULT }, ...cur.spec.roles.map((r) => r.mat), ...slots.filter(Boolean), S.WHITE, S.BLACK].filter((m, i, l) => m && l.findIndex((q) => q.hex.toLowerCase() === m.hex.toLowerCase()) === i);
+                          return (<>
+                            <div className="small" style={{ marginTop: 10 }}>Logo &amp; lettering colour · <b>{(cols.find((m) => m.hex.toLowerCase() === eng.toLowerCase()) || { name: eng }).name}</b></div>
+                            <div className="logocols"><div className="lcpick" style={{ marginTop: 4 }}>
+                              {cols.map((m, i) => <span key={m.hex + i} className={"dot" + (m.hex.toLowerCase() === eng.toLowerCase() ? " sel" : "")} title={m.name} style={{ background: m.hex }} onClick={() => setPatch({ engrave: m.hex === PATCH_ENGRAVE_DEFAULT ? undefined : m.hex })} />)}
+                              <label className="anyc"><input type="color" value={eng} onChange={(e) => setPatch({ engrave: e.target.value })} /> Any</label>
+                            </div></div>
+                          </>);
+                        })()}
                       </div>
                     );
                   })()}

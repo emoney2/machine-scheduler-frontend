@@ -569,6 +569,7 @@ export const NUMBER_FONTS = [["oldenglish", "Old English", null, null], ["vintag
 export const CAMOTEXT_DEFAULT = { text: "", size: 1, spacing: 0.128, camoScale: 1, outlineW: 0.06, seed: 0, wide: 1 };
 // Circle Patch: a leather patch zigzag-stitched on, with a smaller laser-engraved leather patch zigzag-stitched on top;
 // the club logo in the middle and the club name around it (2 words: top / bottom, 3: two on top, 4: two and two)
+export const PATCH_ENGRAVE_DEFAULT = "#3a3a3c";
 export const PATCH_DEFAULT = { text: "", topText: "", bottomText: "", font: "sans", size: 1, textSize: 1, logoSize: 1, ring: 0.18, sep: "none", tracking: 0.04 };
 // the name around the logo: 1 word on top; 2 words top / bottom; 3 words two on top, one below; 4 two and two
 export function patchLines(name) {
@@ -2050,7 +2051,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
         C.outline = r[r.length - 1].hex; C.colors = [r[0].hex, r[0].hex, r[0].hex];
         camotext = C; break;
       }
-      case "patch": mats = [r[0], r[0], r[0], r[0]]; patch = { ...PATCH_DEFAULT, ...(spec.patch || {}), bottom: r[1], top: r[2], engrave: PATCH_ENGRAVE }; break;
+      case "patch": mats = [r[0], r[0], r[0], r[0]]; patch = { ...PATCH_DEFAULT, ...(spec.patch || {}), bottom: r[1], top: r[2], engrave: (spec.patch && spec.patch.engrave) || PATCH_ENGRAVE }; break;
       case "camotext": mats = [r[0], r[0], r[0], r[0]]; camotext = { ...CAMOTEXT_DEFAULT, ...(spec.camotext || {}), colors: [r[1].hex, r[2].hex, r[0].hex], outline: r[3].hex }; break;
       case "painted": mats = [r[0], r[0], r[0], r[0]];
         if (COURSE.src) { const P = { ...PAINT_DEFAULT, ...(spec.paint || {}) }; paint = { ...P, img: await paintedCourse(P.look) }; }
