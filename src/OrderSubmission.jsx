@@ -2677,6 +2677,17 @@ const submitForm = async () => {
       };
       setLastAcceptedCustomerJob(snap);
       saveLastAcceptedCustomerJob(snap);
+      // Headcover Studio: note on the design (not the order) which order it became, e.g. D1042-C -> #1234
+      try {
+        const dno = String(jrPresentationInfo?.designNumber || "").trim();
+        const sel = (jrPresentationInfo?.designs || []).find((d) => String(d.designId || "") === String(jrSelectedDesignId || ""));
+        if (dno && sel?.designLetter && !editingOrderNumber) {
+          const fd = new FormData();
+          fd.append("letter", sel.designLetter); fd.append("order", String(savedOrder));
+          axios.post(`${API_ROOT}/headcover-studio/studio-session/${encodeURIComponent(dno)}/ordered`, fd, { withCredentials: true })
+            .catch((e) => console.warn("Studio design not marked ordered (non-blocking):", e));
+        }
+      } catch (_) {}
     }
 
     // ⬇️ If backend returns a Drive fileId for the primary production file,

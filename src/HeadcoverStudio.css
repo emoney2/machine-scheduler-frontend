@@ -321,3 +321,19 @@
 .hcs .sessions .toolbar .sp{flex:1}
 .hcs .openno{display:flex;gap:6px}
 .hcs .openno input{width:110px;font-size:15px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;letter-spacing:1px}
+
+/* design numbers + the Designs list */
+.hcs .rv-meta .nm .dlabel{margin-left:10px;font-size:13px;font-weight:700;letter-spacing:.5px;color:#111;background:#f1efe9;border-radius:6px;padding:2px 7px}
+.hcs .rv-meta .nm .dstat{margin-left:6px;font-size:12px;font-weight:600;border-radius:10px;padding:2px 8px;background:#eee;color:#555}
+.hcs .rv-meta .nm .dstat.approved{background:#e7f3ea;color:#1f6b35}
+.hcs .rv-meta .nm .dstat.ordered{background:#111;color:#fff}
+.hcs .designsbox{width:min(980px,94vw);max-height:86vh;display:flex;flex-direction:column}
+.hcs .designsbox .dl-head{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.hcs .designsbox .dl-head h3{margin:0;flex:0 0 auto}
+.hcs .designsbox .dl-head input{flex:1;font-size:15px;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+.hcs .designsbox .dl-grid{overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.hcs .designsbox .dl-card{border:1px solid var(--line);border-radius:10px;overflow:hidden;cursor:pointer;background:#fff}
+.hcs .designsbox .dl-card:hover{border-color:#111}
+.hcs .designsbox .dl-th{height:130px;background:#f4f2ee center/contain no-repeat}
+.hcs .designsbox .dl-meta{padding:8px 10px;font-size:14px}
+.hcs .designsbox .dl-meta .ord{color:#111;font-weight:600;margin-top:3px}
