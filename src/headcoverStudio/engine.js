@@ -314,6 +314,10 @@ function tint(mask, color, w, h) {
 // a puffed shade from the same lines (dark in the seams, full in the middle of each pocket)
 export const QUILT_PATTERNS = [["diamond", "Diamond"], ["doublediamond", "Double Diamond"], ["viper", "Viper"], ["fountain", "Fountain"], ["longhex", "Long Hex"]];
 const quiltGen = new Map();
+// Fixed pixel sizes (hairlines, soft shadows) are tuned for the 60 ppi working flat. When a production flat renders at
+// 300 dpi they scale with it (PXK = ppi / 60), so the stitching and shadows look the same, just sharper.
+let PXK = 1;
+const pxk = (n) => n * PXK;
 function quiltPaths(x, w, h, ppi, pattern, size, axes, logoC, fountainH) {
   const S = ppi * (size || 1);   // one pocket ~1"
   const line = (pts) => { x.beginPath(); pts.forEach(([a, b], i) => (i ? x.lineTo(a, b) : x.moveTo(a, b))); x.stroke(); };
@@ -507,7 +511,7 @@ function quiltImages(T, pattern, size) {
   const sh = makeCanvas(w, h), sx = sh.getContext("2d");
   sx.fillStyle = "#fff"; sx.fillRect(0, 0, w, h); sx.lineCap = "round"; sx.lineJoin = "round";
   sx.save(); sx.filter = `blur(${Math.round(ppi * 0.16 * (size || 1))}px)`; sx.strokeStyle = "rgba(0,0,0,.17)"; sx.lineWidth = ppi * 0.3 * (size || 1); quiltPaths(sx, w, h, ppi, pattern, size, T.quiltAxes, lc, T.quiltFountainH); sx.restore();
-  sx.save(); sx.filter = "blur(1.2px)"; sx.strokeStyle = "rgba(0,0,0,.25)"; sx.lineWidth = 2.5; quiltPaths(sx, w, h, ppi, pattern, size, T.quiltAxes, lc, T.quiltFountainH); sx.restore();
+  sx.save(); sx.filter = `blur(${pxk(1.2)}px)`; sx.strokeStyle = "rgba(0,0,0,.25)"; sx.lineWidth = pxk(2.5); quiltPaths(sx, w, h, ppi, pattern, size, T.quiltAxes, lc, T.quiltFountainH); sx.restore();
   {   // level it like the PSD diamond: pocket middles stay full white, seams no darker than ~210
     const im = sx.getImageData(0, 0, w, h), d = im.data; let lo = 255, hi = 0;
     for (let i = 0; i < d.length; i += 4) { if (d[i] < lo) lo = d[i]; if (d[i] > hi) hi = d[i]; }
@@ -516,7 +520,7 @@ function quiltImages(T, pattern, size) {
     sx.putImageData(im, 0, 0);
   }
   const st = makeCanvas(w, h), tx = st.getContext("2d");
-  tx.strokeStyle = "#000"; tx.lineWidth = 1.8; tx.setLineDash([5, 2]); tx.lineJoin = "round"; quiltPaths(tx, w, h, ppi, pattern, size, T.quiltAxes, lc, T.quiltFountainH);
+  tx.strokeStyle = "#000"; tx.lineWidth = pxk(1.8); tx.setLineDash([pxk(5), pxk(2)]); tx.lineJoin = "round"; quiltPaths(tx, w, h, ppi, pattern, size, T.quiltAxes, lc, T.quiltFountainH);
   let perf = null;
   if (pattern === "honeycomb") {   // the perforations inside each hex (Logan Olson hex perf), ~0.13" apart, kept off the seams
     perf = makeCanvas(w, h); const px = perf.getContext("2d"); px.fillStyle = "#000";
@@ -542,9 +546,9 @@ function quiltImages(T, pattern, size) {
 }
 function drawQuiltThread(ctx, T, color, gen) {
   const w = T.w, h = T.h, mask = gen ? gen.stitch : quiltThreadMask(T);
-  ctx.save(); ctx.filter = "blur(0.8px)"; ctx.globalAlpha = 0.55; ctx.drawImage(tint(gen ? gen.stitch : T.quiltStitchImg, "#000", w, h), 0, 0.6); ctx.restore();   // needle channel
-  ctx.save(); ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = 1.2; ctx.shadowOffsetY = 0.8; ctx.drawImage(tint(mask, color, w, h), 0, 0); ctx.restore();
-  ctx.save(); ctx.globalAlpha = 0.35; ctx.globalCompositeOperation = "screen"; ctx.drawImage(tint(gen ? gen.stitch : T.quiltStitchImg, "#ffffff", w, h), 0, -0.4); ctx.restore();   // thread sheen
+  ctx.save(); ctx.filter = `blur(${pxk(0.8)}px)`; ctx.globalAlpha = 0.55; ctx.drawImage(tint(gen ? gen.stitch : T.quiltStitchImg, "#000", w, h), 0, pxk(0.6)); ctx.restore();   // needle channel
+  ctx.save(); ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = pxk(1.2); ctx.shadowOffsetY = pxk(0.8); ctx.drawImage(tint(mask, color, w, h), 0, 0); ctx.restore();
+  ctx.save(); ctx.globalAlpha = 0.35; ctx.globalCompositeOperation = "screen"; ctx.drawImage(tint(gen ? gen.stitch : T.quiltStitchImg, "#ffffff", w, h), 0, pxk(-0.4)); ctx.restore();   // thread sheen
 }
 
 // painted course: the customer's clubhouse / course photo, oil-painted in the browser (no Photoshop, no AI),
@@ -787,7 +791,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     // no automatic outline: a logo only gets a stroke when one is set for that design in Edit (Logo outline)
     let draw = img, dx = x, dy = y;
     if (STROKE && STROKE.width > 0) { const k = stroked(img, STROKE.color, STROKE.width * PPI); draw = k.img; dx = x - k.pad; dy = y - k.pad; }
-    if (!opts.flat) { ctx.shadowColor = "rgba(0,0,0,.5)"; ctx.shadowBlur = 3; ctx.shadowOffsetX = 1.2; ctx.shadowOffsetY = 2.2; }
+    if (!opts.flat) { ctx.shadowColor = "rgba(0,0,0,.5)"; ctx.shadowBlur = pxk(3); ctx.shadowOffsetX = pxk(1.2); ctx.shadowOffsetY = pxk(2.2); }
     ctx.drawImage(draw, dx, dy); ctx.restore();
   }
   // logo pattern (Atlanta Athletic Club / Wade Hampton style): along each row the logo alternates
@@ -1278,7 +1282,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     loops.forEach((lp) => { zigzagAlong(x, lp.map(([a, b]) => [a + ppi * 0.006, b + ppi * 0.012]), ppi); x.strokeStyle = "rgba(0,0,0,.3)"; x.lineWidth = lw * 1.5; x.stroke(); });
     loops.forEach((lp) => { zigzagAlong(x, lp, ppi); x.strokeStyle = thread; x.lineWidth = lw; x.stroke(); });
     x.restore();
-    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.4)"; ctx.shadowBlur = 3; ctx.shadowOffsetY = 1.5; ctx.drawImage(c, 0, 0); ctx.restore();
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.4)"; ctx.shadowBlur = pxk(3); ctx.shadowOffsetY = pxk(1.5); ctx.drawImage(c, 0, 0); ctx.restore();
   }
   function drawNumber(ctx, T, N, ppi) {
     const L = numberLayout(T, N, ppi), [numMat, outMat, bandMat] = N.mats, front = T.patternImgs.front;
@@ -1536,7 +1540,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     }
     // engraving colour: burnt into the leather (multiplied so the grain still shows), with a soft darker edge
     e.globalCompositeOperation = "source-in"; e.fillStyle = P.engrave; e.fillRect(0, 0, T.w, T.h);
-    x.save(); x.globalAlpha = 0.35; x.filter = "blur(0.8px)"; x.drawImage(E, 0, 0); x.restore();
+    x.save(); x.globalAlpha = 0.35; x.filter = `blur(${pxk(0.8)}px)`; x.drawImage(E, 0, 0); x.restore();
     x.save(); x.globalAlpha = 0.93; x.drawImage(E, 0, 0); x.restore();
     stitchRing(x, cx, cy, R2, ppi, P.thread2 || near(P.top));
     ctx.drawImage(B.warp ? warpPatch(L, B) : L, 0, 0);
@@ -1594,7 +1598,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const c = makeCanvas(T.w, T.h), x = c.getContext("2d");
     x.drawImage(img, 0, 0); x.globalCompositeOperation = "source-in"; x.fillStyle = style; x.fillRect(0, 0, T.w, T.h);
     x.globalCompositeOperation = "source-atop"; x.fillStyle = grain(x); x.fillRect(0, 0, T.w, T.h);
-    if (shadow) { ctx.save(); ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = 3; ctx.shadowOffsetX = 0.8; ctx.shadowOffsetY = 1.4; ctx.drawImage(c, 0, 0); ctx.restore(); }
+    if (shadow) { ctx.save(); ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = pxk(3); ctx.shadowOffsetX = pxk(0.8); ctx.shadowOffsetY = pxk(1.4); ctx.drawImage(c, 0, 0); ctx.restore(); }
     else ctx.drawImage(c, 0, 0);
   }
   function renderTemplate(T, mats, opts) {
@@ -1629,7 +1633,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       });
       x.restore();
       x.globalCompositeOperation = "destination-in"; x.drawImage(T.stripeMaskImg, 0, 0);
-      ctx.save(); ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = 2; ctx.shadowOffsetY = 1; ctx.drawImage(c, 0, 0); ctx.restore();
+      ctx.save(); ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = pxk(2); ctx.shadowOffsetY = pxk(1); ctx.drawImage(c, 0, 0); ctx.restore();
     }
     if (T.quiltShadeImg && !opts.pinstripe && !opts.stockPrint) {   // quilted: puffed pockets (multiply), then the stitching in the thread colour
       const q = opts.quilt || {}, gen = q.pattern && q.pattern !== "diamond" ? quiltImages(T, q.pattern, q.size) : null;
@@ -1666,7 +1670,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       T.tartanImgs.forEach((im, i) => {
         const c = makeCanvas(T.w, T.h), x = c.getContext("2d");
         x.drawImage(im, 0, 0); x.globalCompositeOperation = "source-in"; x.fillStyle = opts.tartan[i % opts.tartan.length]; x.fillRect(0, 0, T.w, T.h);
-        ctx.save(); ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = 1; ctx.shadowOffsetY = 0.7; ctx.drawImage(c, 0, 0); ctx.restore();
+        ctx.save(); ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = pxk(1); ctx.shadowOffsetY = pxk(0.7); ctx.drawImage(c, 0, 0); ctx.restore();
       });
     }
     if (T.frameImg) ctx.drawImage(T.frameImg, 0, 0);
@@ -2026,13 +2030,76 @@ export function createStudio({ materials, furs, templates, proofs }) {
     });
     return specs;
   }
-  async function renderSpec(spec, { oneColor, logoScale, fur }) {
-    const T = templates.find((t) => t.id === spec.tpl);
+  /* ----- production flats: the template redrawn at print resolution (300 dpi, like the Photoshop flats) -----
+     The working templates are the design PSDs at 1/5 size (60 ppi). For the flat that goes on an order every mask is
+     brought up to print size with a smooth edge (softened, enlarged, then re-sharpened so the outline is crisp, not
+     pixel steps), all positions are scaled, and the design is drawn fresh at that size: leather, logo, lettering and
+     stitching come out sharp. */
+  const NOSCALE = new Set(["rot", "angle", "camoRot", "repeatIn", "quiltFountainH", "pxPerInch", "order", "seed", "sx", "sy", "m", "n"]);
+  const scaleGeom = (v, k, key) => typeof v === "number" ? (NOSCALE.has(key) ? v : v * k)
+    : Array.isArray(v) ? (key === "m" ? v : v.map((q) => scaleGeom(q, k, key)))
+    : v && typeof v === "object" && v.constructor === Object ? Object.fromEntries(Object.entries(v).map(([kk, q]) => [kk, scaleGeom(q, k, kk)])) : v;
+  function upscaleImg(img, W, H, mode) {   // mode: "mask" (crisp edge), "line" (thin lines kept solid), "soft" (shading)
+    if (!img) return img;
+    const c = makeCanvas(W, H), x = c.getContext("2d");
+    x.imageSmoothingEnabled = true; x.imageSmoothingQuality = "high";
+    let src = img;
+    if (mode !== "soft") {   // soften the 60 ppi pixel steps first, so the enlarged edge follows a smooth curve
+      src = makeCanvas(img.width, img.height); const sx = src.getContext("2d");
+      sx.filter = mode === "line" ? "blur(0.4px)" : "blur(0.65px)"; sx.drawImage(img, 0, 0); sx.filter = "none";
+    }
+    x.drawImage(src, 0, 0, W, H);
+    if (mode === "soft") return c;
+    const im = x.getImageData(0, 0, W, H), d = im.data, mid = mode === "line" ? 70 : 128, gain = mode === "line" ? 3 : 4;
+    for (let i = 3; i < d.length; i += 4) { const a = d[i]; if (a) d[i] = Math.max(0, Math.min(255, (a - mid) * gain + 128)); }
+    x.putImageData(im, 0, 0);
+    return c;
+  }
+  const hiCache = new Map();
+  async function hiTemplate(T, dpi) {
+    await loadTemplateAssets(T);
+    const ppi = T.pxPerInch || 60, k = dpi / ppi;
+    if (k <= 1.01) return T;
+    const key = T.id + "@" + dpi;
+    if (hiCache.has(key)) return hiCache.get(key);
+    const W = Math.round(T.w * k), H = Math.round(T.h * k), H2 = { id: key, w: W, h: H, pxPerInch: dpi };
+    // plain settings and file names carry over; geometry scales; the working caches (_...) start fresh
+    for (const [kk, v] of Object.entries(T)) {
+      if (kk in H2 || kk.startsWith("_") || kk === "ready") continue;
+      if (v && typeof v === "object" && !(v.constructor === Object || Array.isArray(v))) continue;   // images: below
+      H2[kk] = ["logo", "logos", "patch", "camotext", "stripes", "pinFan", "pinZones", "quiltAxes", "scatter", "paintBox"].includes(kk) ? scaleGeom(v, k, kk) : v;
+    }
+    const up = (im, mode) => upscaleImg(im, W, H, mode);
+    H2.frameImg = up(T.frameImg, "line");
+    H2.slotImgs = (T.slotImgs || []).map((im) => up(im, "mask"));
+    H2.furImg = up(T.furImg, "mask");
+    H2.quiltShadeImg = up(T.quiltShadeImg, "soft");
+    H2.quiltStitchImg = up(T.quiltStitchImg, "line");
+    H2.stripeMaskImg = up(T.stripeMaskImg, "mask");
+    H2.camoMaskImg = up(T.camoMaskImg, "mask");
+    H2.camoTile = T.camoTile;
+    H2.patternImgs = T.patternImgs ? { all: up(T.patternImgs.all, "mask"), front: up(T.patternImgs.front, "mask") } : null;
+    H2.paintImgs = T.paintImgs ? { all: up(T.paintImgs.all, "mask"), front: up(T.paintImgs.front, "mask") } : null;
+    H2.tartanImgs = T.tartanImgs ? T.tartanImgs.map((im) => up(im, "line")) : null;
+    H2.logoGround = T.logoGround;
+    H2.ready = Promise.resolve();
+    hiCache.clear();   // one at a time: these are big
+    hiCache.set(key, H2);
+    return H2;
+  }
+  // the production flat for one design at print resolution (the design exactly as on screen, without the 3D proof)
+  async function renderFlat(spec, opts, dpi = 300) {
+    return renderSpec(spec, { ...opts, flatDpi: dpi });
+  }
+  async function renderSpec(spec, { oneColor, logoScale, fur, flatDpi }) {
+    let T = templates.find((t) => t.id === spec.tpl);
     if (!T) return null;
+    const T60 = T;
     const P = proofs.find((p) => p.name === T.product);
     // "Handles" (wine tote) is a proof-only part: kept out of the design's own colours
     const r = spec.roles.filter((x) => x.label !== "Handles").map((x) => x.mat), handleRole = spec.roles.find((x) => x.label === "Handles");
-    await Promise.all([ensureTiles([...r, fur, WHITE, BLACK, NAVY, ...(handleRole ? [handleRole.mat] : [])]), loadTemplateAssets(T), P ? loadProofAssets(P) : null]);
+    await Promise.all([ensureTiles([...r, fur, WHITE, BLACK, NAVY, ...(handleRole ? [handleRole.mat] : [])]), loadTemplateAssets(T), P && !flatDpi ? loadProofAssets(P) : null]);
+    if (flatDpi) T = await hiTemplate(T60, flatDpi);
     CUR = { mats: r };
     let mats, thread = null, stripes = null, tartan = null, pattern = null, paint = null, camotext = null, patch = null, quilt = null, pinstripe = null, stockPrint = null, number = null;
     switch (spec.kind) {
@@ -2067,8 +2134,10 @@ export function createStudio({ materials, furs, templates, proofs }) {
     ACTIVE = map ? { map, canvas: recolor(map) } : null;
     STROKE = spec.logoStroke && spec.logoStroke.width > 0 ? spec.logoStroke : null; PPI = T.pxPerInch || 60;
     let flat;
+    PXK = (T.pxPerInch || 60) / 60;
     try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, stockPrint, number }); }
-    finally { ACTIVE = null; STROKE = null; }
+    finally { ACTIVE = null; STROKE = null; PXK = 1; }
+    if (flatDpi) return { flat, dpi: T.pxPerInch };
     const canvas = P ? renderProof(P, flat, fur, handleRole && handleRole.mat) : flat;
     return { flat, canvas, proof: canvas };
   }
@@ -2318,7 +2387,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     hasLogo: () => !!LOGO.canvas, logoCanvas: () => LOGO.canvas, logoPalette: () => LOGO.palette || [], logoMap: () => LOGO.map || [],
     brushStart, brushAt, brushEnd, setLogoColors, logoWith, mergeMaps, logoSnapshot, logoRestore, trimLogo,
     loadBlob, processLogo, eraseAt, undoErase, resetLogo, nearest, generate, sheet,
-    plan, renderSpec, restoreLogo, matById, toneMark,
+    plan, renderSpec, renderFlat, restoreLogo, matById, toneMark,
     renderTemplate, renderProof,   // exposed for tests / future tools
     roles: (tpl) => (tpl ? ["Back panel", "Camo base", "Camo mid", "Camo top"] : ["Body", "Accent", "Trim", "Extra"]),
   };

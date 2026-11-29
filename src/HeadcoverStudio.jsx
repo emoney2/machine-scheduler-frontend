@@ -686,20 +686,30 @@ export default function HeadcoverStudio() {
       const out = [];
       for (let i = 0; i < list.length; i++) {
         const d = list[i];
-        let flat = d.flat;
-        if (!flat) { const r = await S.renderSpec(d.spec, optsFor(d.spec)); flat = r && r.flat; }
-        if (!flat) continue;
-        let stored = flatIds.current.get(flat);
+        let stored = flatIds.current.get(d.canvas);
         if (!stored) {
+          // the production flat at 300 dpi, like the Photoshop flats (falls back to a lower dpi if the device runs out of memory)
+          let blob = null;
+          for (const want of [300, 200, 150]) {
+            setSave({ state: "saving", step: `Making the ${want} dpi flat for design ${i + 1} of ${list.length}…` });
+            try {
+              const r = await S.renderFlat(d.spec, optsFor(d.spec), want);
+              const F = r && r.flat;
+              // a device out of canvas memory hands back an empty (see-through) canvas: check a few spots first
+              const drawn = F && F.width > 0 && [[0.5, 0.5], [0.02, 0.02], [0.3, 0.7]].some(([u, v]) => F.getContext("2d").getImageData(Math.floor(F.width * u), Math.floor(F.height * v), 1, 1).data[3] > 0);
+              const b = drawn ? await canvasToBlob(F) : null;
+              if (F) F.width = F.height = 0;   // free the big canvas
+              if (b && b.size > 5000) { blob = await pngWithDpi(b, r.dpi); break; }
+            } catch (err) { console.warn("flat at", want, "dpi failed", err); }
+          }
+          if (!blob) throw new Error(`Couldn't make the flat for ${d.spec.product} · ${designTitle(d.spec)} on this device.`);
           setSave({ state: "saving", step: `Storing flat ${i + 1} of ${list.length}…` });
-          const T = S.templates.find((t) => t.id === d.spec.tpl);
-          const blob = await pngWithDpi(await canvasToBlob(flat), (T && T.pxPerInch) || 60);
           const fd = new FormData();
           fd.append("file", blob, "flat.png");
           fd.append("name", `${name} ${d.spec.product} ${designTitle(d.spec)} ${d.spec.cw || ""}`.replace(/[^A-Za-z0-9]+/g, ""));
           const r = await axios.post(`${API_ROOT}/headcover-studio/flats`, fd, cfg);
           stored = { fileId: r.data.fileId, sha256: r.data.sha256, designId: uuid() };
-          flatIds.current.set(flat, stored);
+          flatIds.current.set(d.canvas, stored);
         }
         const f = furOf(d.spec), hasFur = !!f;
         out.push({ d, page: await proofPage(d), meta: {
