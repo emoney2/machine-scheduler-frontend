@@ -252,6 +252,7 @@ function loadProofAssets(P) {
     }
     if (P.fur) P.furPx = pixelsOf(await loadImg(dir + P.fur.png));
     P.overlayImg = P.overlay ? await loadImg(dir + P.overlay) : null;
+    P.handlesPx = P.handles ? pixelsOf(await loadImg(dir + P.handles)) : null;
   })();
   return P.ready;
 }
@@ -1705,7 +1706,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     furPxCache.set(key, data);
     return data;
   }
-  function renderProof(P, flat, fur) {
+  function renderProof(P, flat, fur, handleMat) {
     const cv = makeCanvas(P.w, P.h), ctx = cv.getContext("2d");
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, P.w, P.h);
     const fw = flat.width, fh = flat.height, fd = flat.getContext("2d").getImageData(0, 0, fw, fh).data, sx = fw / P.contentW, sy = fh / P.contentH;
@@ -1747,6 +1748,15 @@ export function createStudio({ materials, furs, templates, proofs }) {
     });
     if (furAt >= P.views.length) drawFur();
     if (P.overlayImg) ctx.drawImage(P.overlayImg, 0, 0);
+    if (P.handlesPx && handleMat) {   // the tote's handles in their own leather: the white handles' shading, recoloured
+      const src = P.handlesPx, out = ctx.getImageData(0, 0, P.w, P.h), o = out.data, c = handleMat.rgb;
+      for (let i = 0, n = P.w * P.h; i < n; i++) {
+        const a = src[i * 4 + 3]; if (!a) continue;
+        const l = (src[i * 4] + src[i * 4 + 1] + src[i * 4 + 2]) / 3, k = Math.min(1.25, l / 205), e = Math.max(0, l - 225) * 0.35, t = a / 255;
+        for (let ch = 0; ch < 3; ch++) o[i * 4 + ch] = o[i * 4 + ch] * (1 - t) + Math.max(0, Math.min(255, c[ch] * k + e)) * t;
+      }
+      ctx.putImageData(out, 0, 0);
+    }
     return cv;
   }
 
@@ -2005,14 +2015,23 @@ export function createStudio({ materials, furs, templates, proofs }) {
       specs.push({ tpl: T.id, product: T.product, name: T.name, design: `${T.product} · ${T.name}`, cw, kind,
         roles: roles.map((label, i) => ({ label, mat: r[i] || r[0] })), ...(kind === "pattern" ? { pattern: { ...PATTERN_DEFAULT } } : {}), ...(kind === "painted" ? { paint: { ...PAINT_DEFAULT } } : {}), ...(kind === "camotext" ? { camotext: { ...CAMOTEXT_DEFAULT } } : {}), ...(kind === "patch" ? { patch: { ...PATCH_DEFAULT } } : {}) });
     }));
+    // products whose proof has handles (wine tote): handles in the second leather, editable like any part
+    specs.forEach((sp) => {
+      const P = proofs.find((p) => p.name === sp.product);
+      if (!P || !P.handles) return;
+      const body = sp.roles[0].mat;
+      const sec = picks.map(smoothFor).find((m) => m.id !== body.id && dE(m.rgb, body.rgb) > 30) || (isLight(body) ? NAVY : WHITE);
+      sp.roles = [...sp.roles, { label: "Handles", mat: sec }];
+    });
     return specs;
   }
   async function renderSpec(spec, { oneColor, logoScale, fur }) {
     const T = templates.find((t) => t.id === spec.tpl);
     if (!T) return null;
     const P = proofs.find((p) => p.name === T.product);
-    const r = spec.roles.map((x) => x.mat);
-    await Promise.all([ensureTiles([...r, fur, WHITE, BLACK, NAVY]), loadTemplateAssets(T), P ? loadProofAssets(P) : null]);
+    // "Handles" (wine tote) is a proof-only part: kept out of the design's own colours
+    const r = spec.roles.filter((x) => x.label !== "Handles").map((x) => x.mat), handleRole = spec.roles.find((x) => x.label === "Handles");
+    await Promise.all([ensureTiles([...r, fur, WHITE, BLACK, NAVY, ...(handleRole ? [handleRole.mat] : [])]), loadTemplateAssets(T), P ? loadProofAssets(P) : null]);
     CUR = { mats: r };
     let mats, thread = null, stripes = null, tartan = null, pattern = null, paint = null, camotext = null, patch = null, quilt = null, pinstripe = null, stockPrint = null, number = null;
     switch (spec.kind) {
@@ -2049,7 +2068,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     let flat;
     try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, stockPrint, number }); }
     finally { ACTIVE = null; STROKE = null; }
-    const canvas = P ? renderProof(P, flat, fur) : flat;
+    const canvas = P ? renderProof(P, flat, fur, handleRole && handleRole.mat) : flat;
     return { flat, canvas, proof: canvas };
   }
   const allMats = () => [...SW, ...furs, ...STOCK.values()];

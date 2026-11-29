@@ -199,5 +199,6 @@
   }
  ],
  "fur": null,
- "overlay": "overlay.png"
+ "overlay": "overlay.png",
+ "handles": "handles.png"
 }
