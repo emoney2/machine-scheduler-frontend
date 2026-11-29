@@ -473,6 +473,14 @@ export default function HeadcoverStudio() {
   const cur = designs[idx] || null;
   const updateDesign = (u, patch) => setDesigns((p) => p.map((d) => (d.uid === u ? { ...d, ...patch } : d)));
   const toggleLock = (d) => d && updateDesign(d.uid, { locked: !d.locked });
+  // quantity + due date per design, for the order form. A quantity means the customer wants it, so it gets locked.
+  const setOrder = (d, patch) => {
+    if (!d) return;
+    const order = { qty: "", due: "", ...(d.order || {}), ...patch };
+    updateDesign(d.uid, { order, ...(Number(order.qty) > 0 ? { locked: true } : {}) });
+  };
+  const weeksOut = (w) => { const t = new Date(); t.setDate(t.getDate() + w * 7); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; };
+  const dueForAll = (due) => setDesigns((p) => p.map((d) => (d.locked || Number(d.order?.qty) > 0 ? { ...d, order: { qty: "", ...(d.order || {}), due } } : d)));
   const removeDesign = (d) => {
     if (!d) return;
     const at = designs.findIndex((x) => x.uid === d.uid);
@@ -582,7 +590,7 @@ export default function HeadcoverStudio() {
           count: designs.length, locked: designs.filter((d) => d.locked).length, thumb: first ? first.thumb : prev?.thumb || null,
           logo: logoBlob.current, course: courseBlob.current,
           settings: { logoMap, slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside },
-          designs: designs.map((d) => ({ spec: packSpec(d.spec), locked: d.locked })),
+          designs: designs.map((d) => ({ spec: packSpec(d.spec), locked: d.locked, order: d.order || null })),
         });
         setSessions(await listSessions());
       } catch (e) { console.warn("[HeadcoverStudio] session not saved", e); }
@@ -604,7 +612,7 @@ export default function HeadcoverStudio() {
     setOneColor(!!st.oneColor); setSwapped(!!st.swapped); setVariant(st.variant || 0);
     if (st.products) setProducts(st.products);
     if (st.tol) setTol(st.tol); setInside(!!st.inside);
-    const list = (x.designs || []).map((d) => ({ uid: uid(), spec: unpackSpec(d.spec, S.matById), locked: d.locked })).filter((d) => d.spec);
+    const list = (x.designs || []).map((d) => ({ uid: uid(), spec: unpackSpec(d.spec, S.matById), locked: d.locked, order: d.order || null })).filter((d) => d.spec);
     setSessionId(x.id);
     setDesigns(list); setIdx(0); setView("review"); setEditing(false);
     setStatus(`Opened “${x.name}” · ${list.length} designs`);
@@ -727,6 +735,8 @@ export default function HeadcoverStudio() {
           furColorName: hasFur ? furInvName(f) : "",
           furColorHex: hasFur ? f.hex : "",
           furColorRgb: hasFur ? f.rgb : null,
+          quantity: Number(d.order?.qty) > 0 ? Number(d.order.qty) : null,
+          dueDate: d.order?.due || "",
         } });
       }
       if (!out.length) throw new Error("No designs to save.");
@@ -976,6 +986,12 @@ export default function HeadcoverStudio() {
                         <span key={k} className="mchip" title={`${r.label}: ${r.mat.name} · ${r.mat.line}`}><span className="dot" style={tileBg(r.mat)} />{r.mat.name}</span>
                       ))}
                     </div>
+                    <div className="orderrow">
+                      <label>Qty <input type="number" min="0" step="1" inputMode="numeric" placeholder="0" value={cur.order?.qty || ""} onChange={(e) => setOrder(cur, { qty: e.target.value.replace(/[^0-9]/g, "") })} /></label>
+                      <label>Due <input type="date" value={cur.order?.due || ""} onChange={(e) => setOrder(cur, { due: e.target.value })} /></label>
+                      {[6, 8, 10].map((w) => <button key={w} className="wk" onClick={() => setOrder(cur, { due: weeksOut(w) })} title={`${w} weeks from today`}>{w} wk</button>)}
+                      {cur.order?.due && <button className="wk" onClick={() => { dueForAll(cur.order.due); showToast("Same due date on every locked design."); }} title="Use this due date on every locked design">Same for all</button>}
+                    </div>
                     <div className="acts">
                       <button className={editing ? "on" : ""} onClick={() => { setEditing((v) => !v); setPickRole(null); }}>✎ Edit</button>
                       <button onClick={() => removeDesign(cur)}>🗑 Delete</button>
@@ -990,6 +1006,7 @@ export default function HeadcoverStudio() {
                     <div key={d.uid} className={"tn" + (i === idx ? " cur" : "") + (d.locked ? " locked" : "")} onClick={() => { setIdx(i); setPickRole(null); }} title={`${d.spec.design} ${d.spec.cw}`}>
                       {d.thumb ? <img src={d.thumb} alt="" /> : <span className="small">…</span>}
                       {d.locked && <span className="lk">🔒</span>}
+                      {Number(d.order?.qty) > 0 && <span className="qty">×{d.order.qty}</span>}
                     </div>
                   ))}
                 </div>
@@ -1328,7 +1345,7 @@ export default function HeadcoverStudio() {
                 <div className="small">
                   {save.createdFolder ? "Created a new customer folder " : "Saved to "}
                   <b>Design / {save.folderName}</b>{save.createdFolder ? " and saved the PDF there." : "."}
-                  {save.pages ? ` ${save.pages} page${save.pages > 1 ? "s" : ""}, one design each. Upload this PDF on the order form to fill in the flat, product, materials and fur.` : ""}
+                  {save.pages ? ` ${save.pages} page${save.pages > 1 ? "s" : ""}, one design each. Upload this PDF on the order form to fill in the flat, product, materials, fur, quantity and due date.` : ""}
                 </div>
                 <div style={{ marginTop: 10, fontSize: 14 }}><a href={save.webViewLink} target="_blank" rel="noreferrer">{save.fileName}</a></div>
                 <button className="opt" onClick={() => setSave(null)}>Close</button>

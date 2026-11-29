@@ -374,6 +374,10 @@ function buildPresentationAutofill(design, materialNames, productNames) {
     bits.push(`product left blank (“${kind}” matches more than one)`);
   }
   if (designName) bits.push(`Design “${designName}”`);
+  const quantity = Number(design?.quantity) > 0 ? String(Math.round(Number(design.quantity))) : "";
+  const dueDate = /^\d{4}-\d{2}-\d{2}$/.test(String(design?.dueDate || "")) ? String(design.dueDate) : "";
+  if (quantity) bits.push(`Qty ${quantity}`);
+  if (dueDate) bits.push(`Due ${dueDate}`);
   let note = `${pageLabel}: ${bits.join("; ")}.`;
   if (materials.length) note += " Enter the material % before submit.";
   if (unmatched.length) note += ` Not in inventory yet: ${unmatched.join(", ")}.`;
@@ -385,8 +389,23 @@ function buildPresentationAutofill(design, materialNames, productNames) {
     furColor,
     product: product.match,
     designName,
+    quantity,
+    dueDate,
     note,
   };
+}
+
+/** Headcover Studio PDFs carry the club name: use it when it matches a customer in the directory. */
+function normCompany(name) {
+  let s = String(name || "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().trim();
+  [[/\bg\s*&\s*cc\b/g, "golf and country club"], [/\bcc\b/g, "country club"], [/\bgc\b/g, "golf club"]].forEach(([rx, full]) => { s = s.replace(rx, full); });
+  s = s.replace(/&/g, " and ").replace(/^the\s+/, "");
+  return s.replace(/[^a-z0-9]+/g, "");
+}
+function matchCompanyName(club, names) {
+  const want = normCompany(club);
+  if (!want) return "";
+  return (Array.isArray(names) ? names : []).find((n) => normCompany(n) === want) || "";
 }
 
 /**
@@ -1787,6 +1806,9 @@ const materialNames = materialsInv;
       designName: "",
       furColor: "",
       materials: [],
+      quantity: "",
+      dueDate: "",
+      company: "",
     };
     if (!jrSelectedDesignId || !jrPresentationInfo?.designs) {
       if (jrAutofillSigRef.current) {
@@ -1803,7 +1825,11 @@ const materialNames = materialsInv;
     );
     if (!design) return;
     const fill = buildPresentationAutofill(design, materialNames, products);
+    fill.company = matchCompanyName(jrPresentationInfo.club, companies.map((o) => o.value));
     const signature = JSON.stringify({
+      quantity: fill.quantity,
+      dueDate: fill.dueDate,
+      company: fill.company,
       id: String(design.designId || ""),
       materials: fill.materials,
       furColor: fill.furColor,
@@ -1821,6 +1847,10 @@ const materialNames = materialsInv;
     setForm((prev) => {
       const next = { ...prev };
       if (owns(prev.furColor, auto.furColor)) next.furColor = fill.furColor || "";
+      // quantity, due date and customer from Headcover Studio (only into empty or still-auto fields)
+      if (owns(prev.quantity, auto.quantity) && (fill.quantity || auto.quantity)) next.quantity = fill.quantity || "";
+      if (owns(prev.dueDate, auto.dueDate) && (fill.dueDate || auto.dueDate)) next.dueDate = fill.dueDate || "";
+      if (fill.company && owns(prev.company, auto.company)) next.company = fill.company;
       if (owns(prev.product, auto.product)) {
         if (fill.product) next.product = fill.product;
         else if (String(auto.product || "").trim()) next.product = "";
@@ -1854,10 +1884,13 @@ const materialNames = materialsInv;
       designName: fill.designName || "",
       furColor: fill.furColor || "",
       materials: [...fill.materials],
+      quantity: fill.quantity || "",
+      dueDate: fill.dueDate || "",
+      company: fill.company || "",
     };
     setMaterialSuggestNote(fill.note);
     setMaterialSuggestErr("");
-  }, [jrSelectedDesignId, jrPresentationInfo, materialNames, products]);
+  }, [jrSelectedDesignId, jrPresentationInfo, materialNames, products, companies]);
 
 // make array of just the names for matching
 const furColorNames = materialNames;
