@@ -1178,8 +1178,8 @@ export function createStudio({ materials, furs, templates, proofs }) {
       up = false;
     }
   }
-  // Camo: every camo shape is a leather piece zigzag-stitched on. Each edge is sewn once, by the piece on top
-  // there, in a thread one shade darker than that piece; edges along the panel's outline are left to the seam.
+  // Camo: every camo shape is a leather piece zigzag-stitched on all the way round, in a thread one shade darker
+  // than that shape's leather; edges along the panel's outline are left to the seam.
   function drawCamoStitches(ctx, T, mats, ppi) {
     const W = T.w, H = T.h;
     if (!T._camoSt) {
@@ -1195,8 +1195,8 @@ export function createStudio({ materials, furs, templates, proofs }) {
     loops.forEach((ls, i) => {
       const m = mats[(i + 1) % mats.length]; if (!m) return;
       const thread = rgbToHex(m.rgb.map((v) => v * (lum(m.rgb) > 0.3 ? 0.86 : 0.78)));
-      // sew here only if the other side is a lower piece (not one on top, not off the panel)
-      const keep = (px, py, nx, ny) => { const o = at(px - nx * far, py - ny * far); if (o < 0 || o > i) return false;
+      // every shape is sewn all the way round on its own side, except along the panel's outline (that's the seam)
+      const keep = (px, py, nx, ny) => { const o = at(px - nx * far, py - ny * far); if (o < 0 || o === i) return false;
         return at(px - nx * edge, py - ny * edge) >= 0 && at(px + nx * edge * 1.5, py + ny * edge * 1.5) >= 0; };
       ls.forEach((lp) => {
         zigzagAlong(ctx, lp.map(([a, b]) => [a + ppi * 0.006, b + ppi * 0.012]), ppi, keep); ctx.strokeStyle = "rgba(0,0,0,.28)"; ctx.lineWidth = lw * 1.5; ctx.stroke();
