@@ -655,7 +655,7 @@ export default function HeadcoverStudio() {
     function onKey(e) {
       const tag = document.activeElement?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA") return;
-      if (e.key === "Escape") { if (pickRole != null) setPickRole(null); else if (editing) setEditing(false); setSave(null); return; }
+      if (e.key === "Escape") { if (pickRole != null) setPickRole(null); else if (editing) setEditing(false); return; }
       if (view === "review" && designs.length) {
         if (e.key === "ArrowRight") setIdx((i) => Math.min(designs.length - 1, i + 1));
         if (e.key === "ArrowLeft") setIdx((i) => Math.max(0, i - 1));
@@ -1455,9 +1455,9 @@ export default function HeadcoverStudio() {
       )}
 
       {save && (
-        <div className="modal" onClick={(e) => { if (e.target.classList.contains("modal") && save.state !== "saving") setSave(null); }}>
+        <div className="modal">   {/* stays open (QR code included) until Close is tapped */}
           <div className="box savebox">
-            {save.url && save.state !== "choose" && (   // the customer scans this right away; the link fills in once the copy is up
+            {save.url && (   // the customer scans this right away; the link fills in once the copy is up
               <div className="qrwrap">
                 <div className="qr" dangerouslySetInnerHTML={{ __html: qrSvg(save.url, 220) }} />
                 <div className="qrtxt"><b>Customer: scan for your designs</b><br />
@@ -1465,7 +1465,8 @@ export default function HeadcoverStudio() {
               </div>
             )}
             {save.state === "qr" && <><h3>Customer's copy</h3><div className="small">Same link every time for this session: it always shows the latest saved designs.</div><button className="opt" onClick={() => setSave(null)}>Close</button></>}
-            {(save.state === "saving" || save.state === "sending") && <><h3>Saving…</h3><div className="small">{save.step || "Saving…"}</div></>}
+            {(save.state === "saving" || save.state === "sending") && <><h3>Saving…</h3><div className="small">{save.step || "Saving…"}</div>
+              {save.state === "sending" && <button className="opt" onClick={() => setSave(null)}>Close (keeps sending)</button>}</>}
             {save.state === "queued" && (
               <><h3>Saved on this tablet</h3>
                 <div className="small">No internet right now. The customer's copy and the PDF for the order form go out by themselves as soon as it's back; you can keep working or close this.</div>
