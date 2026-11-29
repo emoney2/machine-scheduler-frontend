@@ -118,7 +118,27 @@ function Carousel({ designs, idx, setIdx, flat, children }) {
   );
 }
 
+class StudioBoundary extends React.Component {
+  constructor(p) { super(p); this.state = { err: null }; }
+  static getDerivedStateFromError(err) { return { err }; }
+  componentDidCatch(err, info) { console.error("[HeadcoverStudio] crashed", err, info); }
+  render() {
+    if (!this.state.err) return this.props.children;
+    return (
+      <div className="hcs"><div className="loading" style={{ padding: 30, textAlign: "center" }}>
+        <h3>Something went wrong in the studio</h3>
+        <div className="small" style={{ margin: "8px 0 16px" }}>{String(this.state.err && (this.state.err.message || this.state.err))}</div>
+        <div className="small">Your designs are saved in this session. Reload, then open the session again.</div>
+        <button style={{ marginTop: 14 }} onClick={() => window.location.reload()}>Reload</button>
+      </div></div>
+    );
+  }
+}
 export default function HeadcoverStudio() {
+  return <StudioBoundary><HeadcoverStudioInner /></StudioBoundary>;
+}
+
+function HeadcoverStudioInner() {
   const rootRef = useRef(null);
   const studioRef = useRef(null);
   const [loadError, setLoadError] = useState("");
@@ -179,10 +199,10 @@ export default function HeadcoverStudio() {
 
   const fileRef = useRef(null);
   const toastTimer = useRef(null);
-  const showToast = useCallback((text, undo) => {
-    setToast({ text, undo });
+  const showToast = useCallback((text, undo, label, ms) => {
+    setToast({ text, undo, label });
     clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(null), undo ? 6000 : 3600);
+    toastTimer.current = setTimeout(() => setToast(null), ms || (undo ? 6000 : 3600));
   }, []);
 
   /* ---------- load data ---------- */
@@ -703,7 +723,7 @@ export default function HeadcoverStudio() {
   // the customer's copy opens from a QR code: one link per session, made on this device so the code shows at once
   const shareUrl = (t) => `${window.location.origin}/designs/${t}`;
   const [outbox, setOutbox] = useState([]);   // saves waiting to go up (no internet, or a folder to pick)
-  const refreshOutbox = useCallback(async () => { try { setOutbox((await listJobs()).map((j) => ({ id: j.id, club: j.club, status: j.status, n: j.designs.length, error: j.error }))); } catch { /* storage unavailable */ } }, []);
+  const refreshOutbox = useCallback(async () => { try { setOutbox((await listJobs()).map((j) => ({ id: j.id, club: j.club, status: j.status, n: j.designs.length, error: j.error, flatsPending: j.flatsPending }))); } catch { /* storage unavailable */ } }, []);
   const pendingCanvas = useRef(new Map());   // outbox design key -> its canvas, so a later save reuses the uploaded flat
   const saveRef = useRef(null); saveRef.current = save;
   // a cover for the customer's copy: the club's logo and name, from JR & Co.
@@ -749,6 +769,7 @@ export default function HeadcoverStudio() {
             job.shareDone = true; job.sharePages = []; await putJob(job);
             show(job.id, { shared: true });
           }
+          if (job.flatsPending) continue;   // the big flats are still being made on this device
           for (let i = 0; i < job.designs.length; i++) {
             const x = job.designs[i];
             if (x.stored) continue;
@@ -800,6 +821,26 @@ export default function HeadcoverStudio() {
     runOutbox();
   };
 
+  // the print flats are big: pick a size this device can handle. A tablet that ran out of memory last time
+  // (the page reloaded mid-save) remembers it and uses the next size down.
+  const FLAT_DPIS = [300, 200, 150, 100];
+  const flatDpiStart = () => {
+    const saved = Number(localStorage.getItem("hcs-flat-dpi") || 0);
+    if (FLAT_DPIS.includes(saved)) return saved;
+    const mem = navigator.deviceMemory;   // GB, Chrome / Silk only (rounded: 0.5, 1, 2, 4, 8)
+    return mem && mem <= 2 ? 150 : mem && mem <= 4 ? 200 : 300;
+  };
+  useEffect(() => {   // came back after the page died while making flats: say so, and go smaller from now on
+    if (!ready) return;
+    let m = null; try { m = JSON.parse(localStorage.getItem("hcs-flat-busy") || "null"); } catch { m = null; }
+    if (!m) return;
+    localStorage.removeItem("hcs-flat-busy");
+    const next = FLAT_DPIS[FLAT_DPIS.indexOf(m.dpi) + 1];
+    if (next) localStorage.setItem("hcs-flat-dpi", String(next));
+    showToast(`The last save stopped while making the ${m.dpi} dpi print flats: this device ran out of memory. The customer's copy still went out. Open the session and tap Save again; it will use ${next || m.dpi} dpi flats.`,
+      m.session ? () => openSession(m.session) : null, "Open session", 15000);
+  }, [ready]);   // eslint-disable-line react-hooks/exhaustive-deps
+
   const saveToFolder = async () => {
     const name = club.trim();
     if (!name) return showToast("Type the club name first. It picks the customer folder.");
@@ -808,33 +849,19 @@ export default function HeadcoverStudio() {
     if (!list.length) return;
     const token = shareToken || shareToken_();
     if (!shareToken) setShareToken(token);
-    setSave({ state: "saving", url: shareUrl(token), step: "Getting the designs ready…" });
+    setSave({ state: "saving", url: shareUrl(token), step: "Getting the pages ready…" });
+    let job = null;
     try {
-      const job = { id: uuid(), createdAt: Date.now(), club: name, kind: locked.length ? "picks" : "concepts", token, presentationId: uuid(),
-        status: "waiting", shareDone: false, sharePages: [await coverPage(name)], designs: [] };
-      for (let i = 0; i < list.length; i++) {
-        const d = list[i], page = await proofPage(d);
+      // 1. the customer's copy goes first: it only needs the proof pages, so they get it in seconds
+      job = { id: uuid(), createdAt: Date.now(), club: name, kind: locked.length ? "picks" : "concepts", token, presentationId: uuid(),
+        status: "waiting", shareDone: false, sharePages: [await coverPage(name)], designs: [], flatsPending: true };
+      for (const d of list) {
+        const page = await proofPage(d);
         job.sharePages.push(page);
-        let stored = flatIds.current.get(d.canvas) || null, flat = null;
-        if (!stored) {
-          // the production flat at 300 dpi, like the Photoshop flats (falls back to a lower dpi if the device runs out of memory)
-          for (const want of [300, 200, 150]) {
-            setSave((v) => ({ ...v, step: `Making the ${want} dpi flat for design ${i + 1} of ${list.length}…` }));
-            try {
-              const r = await S.renderFlat(d.spec, optsFor(d.spec), want);
-              const F = r && r.flat;
-              // a device out of canvas memory hands back an empty (see-through) canvas: check a few spots first
-              const drawn = F && F.width > 0 && [[0.5, 0.5], [0.02, 0.02], [0.3, 0.7]].some(([u, v]) => F.getContext("2d").getImageData(Math.floor(F.width * u), Math.floor(F.height * v), 1, 1).data[3] > 0);
-              const b = drawn ? await canvasToBlob(F) : null;
-              if (F) F.width = F.height = 0;   // free the big canvas
-              if (b && b.size > 5000) { flat = await pngWithDpi(b, r.dpi); break; }
-            } catch (err) { console.warn("flat at", want, "dpi failed", err); }
-          }
-          if (!flat) throw new Error(`Couldn't make the flat for ${d.spec.product} · ${designTitle(d.spec)} on this device.`);
-        }
-        const key = uuid(); pendingCanvas.current.set(key, d.canvas);
+        const stored = flatIds.current.get(d.canvas) || null, key = uuid();
+        pendingCanvas.current.set(key, d.canvas);
         const f = furOf(d.spec), hasFur = !!f;
-        job.designs.push({ key, page, flat, stored, designId: stored ? stored.designId : uuid(),
+        job.designs.push({ key, page, flat: null, stored, designId: stored ? stored.designId : uuid(),
           name: `${name} ${d.spec.product} ${designTitle(d.spec)} ${d.spec.cw || ""}`.replace(/[^A-Za-z0-9]+/g, ""),
           meta: {
             productType: productType(d.spec.product),
@@ -851,13 +878,48 @@ export default function HeadcoverStudio() {
             dueDate: d.order?.due || "",
           } });
       }
+      // an earlier save of this session that never finished its flats: this one replaces it
+      for (const old of await listJobs()) if (old.token === token && old.flatsPending && old.shareDone) await deleteJob(old.id);
       await putJob(job);
       saveRef.current = { ...(saveRef.current || {}), jobId: job.id };   // so progress shows before the next render
-      setSave((v) => ({ ...v, state: "sending", jobId: job.id, step: "Sending…" }));
+      setSave((v) => ({ ...v, state: "sending", jobId: job.id, step: "Sending the customer's copy…" }));
+      refreshOutbox();
+      runOutbox();
+      // 2. the print flats for the order (300 dpi where the device can take it), one at a time
+      let dpi = flatDpiStart();
+      const updateJob = async (fn) => { const cur = (await listJobs()).find((j) => j.id === job.id) || job; fn(cur); await putJob(cur); };
+      for (let i = 0; i < list.length; i++) {
+        if (job.designs[i].stored) continue;
+        const d = list[i];
+        let flat = null;
+        for (let k = FLAT_DPIS.indexOf(dpi); k < FLAT_DPIS.length && !flat; k++) {
+          const want = FLAT_DPIS[k];
+          setSave((v) => (v && v.jobId === job.id ? { ...v, step: `Making the ${want} dpi print flat for design ${i + 1} of ${list.length}…` } : v));
+          localStorage.setItem("hcs-flat-busy", JSON.stringify({ dpi: want, session: sessionId, at: Date.now() }));   // if the page dies here, we know why
+          await new Promise((r) => setTimeout(r, 30));   // let the progress show
+          try {
+            const r = await S.renderFlat(d.spec, optsFor(d.spec), want);
+            const F = r && r.flat;
+            // a device out of canvas memory hands back an empty (see-through) canvas: check a few spots first
+            const drawn = F && F.width > 0 && [[0.5, 0.5], [0.02, 0.02], [0.3, 0.7]].some(([u, v]) => F.getContext("2d").getImageData(Math.floor(F.width * u), Math.floor(F.height * v), 1, 1).data[3] > 0);
+            const b = drawn ? await canvasToBlob(F) : null;
+            if (F) F.width = F.height = 0;   // free the big canvas
+            if (b && b.size > 5000) { flat = await pngWithDpi(b, r.dpi); dpi = want; }
+          } catch (err) { console.warn("flat at", want, "dpi failed", err); }
+        }
+        localStorage.removeItem("hcs-flat-busy");
+        if (!flat) throw new Error(`Couldn't make the print flat for ${d.spec.product} · ${designTitle(d.spec)} on this device. The customer's copy still went out; save again from a computer for the order PDF.`);
+        job.designs[i].flat = flat;
+        await updateJob((j) => { j.designs[i].flat = flat; });   // the outbox may have changed the job meanwhile (customer copy sent)
+      }
+      // 3. flats ready: they and the order PDF go to Drive
+      await updateJob((j) => { j.flatsPending = false; });
+      setSave((v) => (v && v.jobId === job.id ? { ...v, step: "Sending the print flats and order PDF…" } : v));
       refreshOutbox();
       runOutbox();
     } catch (e) {
-      setSave((v) => ({ ...v, state: "error", error: e?.message || String(e) }));
+      localStorage.removeItem("hcs-flat-busy");
+      setSave((v) => ({ ...(v || {}), state: "error", error: e?.message || String(e) }));
     }
   };
 
@@ -879,10 +941,13 @@ export default function HeadcoverStudio() {
         <div className="sp" />
         {outbox.length > 0 && (() => {
           const j = outbox.find((x) => x.status === "choose") || outbox.find((x) => x.status === "error") || outbox[0];
-          const label = j.status === "choose" ? `Pick a folder for ${j.club}` : j.status === "error" ? `A save didn't go: ${j.club}` : `${outbox.length} save${outbox.length > 1 ? "s" : ""} waiting for internet`;
+          if (j.flatsPending && save && save.state !== "error") return null;   // being made right now
+          const label = j.status === "choose" ? `Pick a folder for ${j.club}` : j.status === "error" ? `A save didn't go: ${j.club}`
+            : j.flatsPending ? `Finish saving ${j.club}` : `${outbox.length} save${outbox.length > 1 ? "s" : ""} waiting for internet`;
           return <button className="head-btn outbox" onClick={async () => {
             const full = (await listJobs()).find((x) => x.id === j.id);
             if (!full) return refreshOutbox();
+            if (full.flatsPending) return showToast(`The print flats for ${full.club} weren't finished. Open that session and tap Save to customer folder again.`, null, null, 8000);
             if (full.status === "choose") setSave({ state: "choose", jobId: full.id, candidates: full.candidates, club: full.club, url: shareUrl(full.token) });
             else retryJob(full.id);
           }}>⏳ {label}</button>;
@@ -1505,7 +1570,7 @@ export default function HeadcoverStudio() {
       )}
 
       {toast && (
-        <div className="toast">{toast.text}{toast.undo && <button onClick={() => { toast.undo(); setToast(null); }}>Undo</button>}</div>
+        <div className="toast">{toast.text}{toast.undo && <button onClick={() => { toast.undo(); setToast(null); }}>{toast.label || "Undo"}</button>}</div>
       )}
       {logoEdit && (
         <div className="modal">
