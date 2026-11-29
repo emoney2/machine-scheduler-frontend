@@ -2071,8 +2071,8 @@ export function createStudio({ materials, furs, templates, proofs }) {
     };
     // Color Block Split (plain layouts): A the club's main leather over its second colour, B white over the main
     const pushColorBlock = (T, cw) => {
-      // one colourway (the club's main leather over its second colour); not on the wine tote, zipper pouch or blade
-      if (!COLORBLOCK_ON || cw !== tways[0][0] || (!T.frameImg && !T.frame) || /wine tote|zipper pouch|^blade$/i.test(T.product)) return;
+      // one colourway (the club's main leather over its second colour); not on the wine tote, zipper pouch, blade or mid mallet
+      if (!COLORBLOCK_ON || cw !== tways[0][0] || (!T.frameImg && !T.frame) || /^(wine tote|zipper pouch|blade|mid mallet)$/i.test(T.product)) return;
       const main = special.A.main, pool = picks.map(smoothFor);
       const second = pool.find((m) => dE(m.rgb, main.rgb) > 40 && !(isLight(m) && lum(m.rgb) > 0.8)) || pool.find((m) => dE(m.rgb, main.rgb) > 40) || (isLight(main) ? NAVY : WHITE);
       const top = main, bottom = second;
