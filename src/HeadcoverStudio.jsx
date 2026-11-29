@@ -769,10 +769,10 @@ function HeadcoverStudioInner() {
             job.shareDone = true; job.sharePages = []; await putJob(job);
             show(job.id, { shared: true });
           }
-          if (job.flatsPending) continue;   // the big flats are still being made on this device
+          if (job.flatsPending) { await deleteJob(job.id); continue; }   // left by the old flat-at-save version: the customer copy was all it could still send
           for (let i = 0; i < job.designs.length; i++) {
             const x = job.designs[i];
-            if (x.stored) continue;
+            if (x.stored || !x.flat) continue;   // studio designs carry a recipe instead of a flat
             show(job.id, { step: `Storing flat ${i + 1} of ${job.designs.length}…` });
             const fd = new FormData();
             fd.append("file", x.flat, "flat.png"); fd.append("name", x.name);
@@ -784,8 +784,11 @@ function HeadcoverStudioInner() {
           show(job.id, { step: `Building the ${job.designs.length}-page PDF…` });
           const fd = new FormData();
           fd.append("club", job.club); fd.append("kind", job.kind);
-          fd.append("manifest", JSON.stringify({ presentationId: job.presentationId, designs: job.designs.map((x) => ({
-            ...x.meta, designId: x.stored.designId, artworkVersion: x.stored.sha256.slice(0, 32), flatPngDriveFileId: x.stored.fileId, flatPngSha256: x.stored.sha256 })) }));
+          fd.append("manifest", JSON.stringify({ presentationId: job.presentationId, studio: job.studio || undefined, designs: job.designs.map((x) => (x.stored
+            ? { ...x.meta, designId: x.stored.designId, artworkVersion: x.stored.sha256.slice(0, 32), flatPngDriveFileId: x.stored.fileId, flatPngSha256: x.stored.sha256 }
+            : { ...x.meta, designId: x.designId })) }));
+          if (job.logo) fd.append("studioLogo", job.logo, "logo.png");
+          if (job.course) fd.append("studioCourse", job.course, job.course.name || "course.jpg");
           job.designs.forEach((x, i) => fd.append(`page${i}`, x.page, `page${i + 1}.jpg`));
           if (job.choice?.folderId) fd.append("folderId", job.choice.folderId);
           if (job.choice?.create) fd.append("create", "1");
@@ -821,25 +824,9 @@ function HeadcoverStudioInner() {
     runOutbox();
   };
 
-  // the print flats are big: pick a size this device can handle. A tablet that ran out of memory last time
-  // (the page reloaded mid-save) remembers it and uses the next size down.
-  const FLAT_DPIS = [300, 200, 150, 100];
-  const flatDpiStart = () => {
-    const saved = Number(localStorage.getItem("hcs-flat-dpi") || 0);
-    if (FLAT_DPIS.includes(saved)) return saved;
-    const mem = navigator.deviceMemory;   // GB, Chrome / Silk only (rounded: 0.5, 1, 2, 4, 8)
-    return mem && mem <= 2 ? 150 : mem && mem <= 4 ? 200 : 300;
-  };
-  useEffect(() => {   // came back after the page died while making flats: say so, and go smaller from now on
-    if (!ready) return;
-    let m = null; try { m = JSON.parse(localStorage.getItem("hcs-flat-busy") || "null"); } catch { m = null; }
-    if (!m) return;
-    localStorage.removeItem("hcs-flat-busy");
-    const next = FLAT_DPIS[FLAT_DPIS.indexOf(m.dpi) + 1];
-    if (next) localStorage.setItem("hcs-flat-dpi", String(next));
-    showToast(`The last save stopped while making the ${m.dpi} dpi print flats: this device ran out of memory. The customer's copy still went out. Open the session and tap Save again; it will use ${next || m.dpi} dpi flats.`,
-      m.session ? () => openSession(m.session) : null, "Open session", 15000);
-  }, [ready]);   // eslint-disable-line react-hooks/exhaustive-deps
+  /* Save = proof pages + each design's recipe (no print flats: they're big, and only ordered designs need one).
+     The order form rebuilds the picked design's 300 dpi flat from the recipe on the computer that submits it. */
+  useEffect(() => { try { localStorage.removeItem("hcs-flat-busy"); localStorage.removeItem("hcs-flat-dpi"); } catch { /* ignore */ } }, []);   // from the old flat-at-save version
 
   const saveToFolder = async () => {
     const name = club.trim();
@@ -850,19 +837,16 @@ function HeadcoverStudioInner() {
     const token = shareToken || shareToken_();
     if (!shareToken) setShareToken(token);
     setSave({ state: "saving", url: shareUrl(token), step: "Getting the pages ready…" });
-    let job = null;
     try {
-      // 1. the customer's copy goes first: it only needs the proof pages, so they get it in seconds
-      job = { id: uuid(), createdAt: Date.now(), club: name, kind: locked.length ? "picks" : "concepts", token, presentationId: uuid(),
-        status: "waiting", shareDone: false, sharePages: [await coverPage(name)], designs: [], flatsPending: true };
+      const logo = S.hasLogo() ? await canvasToBlob(S.logoCanvas()) : null;
+      const job = { id: uuid(), createdAt: Date.now(), club: name, kind: locked.length ? "picks" : "concepts", token, presentationId: uuid(),
+        status: "waiting", shareDone: false, sharePages: [await coverPage(name)], designs: [],
+        studio: { v: 1, club: name, logoMap: S.logoMap() }, logo, course: courseBlob.current || null };
       for (const d of list) {
         const page = await proofPage(d);
         job.sharePages.push(page);
-        const stored = flatIds.current.get(d.canvas) || null, key = uuid();
-        pendingCanvas.current.set(key, d.canvas);
-        const f = furOf(d.spec), hasFur = !!f;
-        job.designs.push({ key, page, flat: null, stored, designId: stored ? stored.designId : uuid(),
-          name: `${name} ${d.spec.product} ${designTitle(d.spec)} ${d.spec.cw || ""}`.replace(/[^A-Za-z0-9]+/g, ""),
+        const o = optsFor(d.spec), f = furOf(d.spec), hasFur = !!f;
+        job.designs.push({ key: uuid(), page, designId: uuid(),
           meta: {
             productType: productType(d.spec.product),
             product: d.spec.product,
@@ -876,49 +860,16 @@ function HeadcoverStudioInner() {
             furColorRgb: hasFur ? f.rgb : null,
             quantity: Number(d.order?.qty) > 0 ? Number(d.order.qty) : null,
             dueDate: d.order?.due || "",
+            // everything needed to redraw this design exactly, at any size
+            studio: { spec: JSON.parse(JSON.stringify(packSpec(d.spec))), oneColor: !!o.oneColor, logoScale: o.logoScale, furId: f ? f.id : null },
           } });
       }
-      // an earlier save of this session that never finished its flats: this one replaces it
-      for (const old of await listJobs()) if (old.token === token && old.flatsPending && old.shareDone) await deleteJob(old.id);
       await putJob(job);
       saveRef.current = { ...(saveRef.current || {}), jobId: job.id };   // so progress shows before the next render
       setSave((v) => ({ ...v, state: "sending", jobId: job.id, step: "Sending the customer's copy…" }));
       refreshOutbox();
       runOutbox();
-      // 2. the print flats for the order (300 dpi where the device can take it), one at a time
-      let dpi = flatDpiStart();
-      const updateJob = async (fn) => { const cur = (await listJobs()).find((j) => j.id === job.id) || job; fn(cur); await putJob(cur); };
-      for (let i = 0; i < list.length; i++) {
-        if (job.designs[i].stored) continue;
-        const d = list[i];
-        let flat = null;
-        for (let k = FLAT_DPIS.indexOf(dpi); k < FLAT_DPIS.length && !flat; k++) {
-          const want = FLAT_DPIS[k];
-          setSave((v) => (v && v.jobId === job.id ? { ...v, step: `Making the ${want} dpi print flat for design ${i + 1} of ${list.length}…` } : v));
-          localStorage.setItem("hcs-flat-busy", JSON.stringify({ dpi: want, session: sessionId, at: Date.now() }));   // if the page dies here, we know why
-          await new Promise((r) => setTimeout(r, 30));   // let the progress show
-          try {
-            const r = await S.renderFlat(d.spec, optsFor(d.spec), want);
-            const F = r && r.flat;
-            // a device out of canvas memory hands back an empty (see-through) canvas: check a few spots first
-            const drawn = F && F.width > 0 && [[0.5, 0.5], [0.02, 0.02], [0.3, 0.7]].some(([u, v]) => F.getContext("2d").getImageData(Math.floor(F.width * u), Math.floor(F.height * v), 1, 1).data[3] > 0);
-            const b = drawn ? await canvasToBlob(F) : null;
-            if (F) F.width = F.height = 0;   // free the big canvas
-            if (b && b.size > 5000) { flat = await pngWithDpi(b, r.dpi); dpi = want; }
-          } catch (err) { console.warn("flat at", want, "dpi failed", err); }
-        }
-        localStorage.removeItem("hcs-flat-busy");
-        if (!flat) throw new Error(`Couldn't make the print flat for ${d.spec.product} · ${designTitle(d.spec)} on this device. The customer's copy still went out; save again from a computer for the order PDF.`);
-        job.designs[i].flat = flat;
-        await updateJob((j) => { j.designs[i].flat = flat; });   // the outbox may have changed the job meanwhile (customer copy sent)
-      }
-      // 3. flats ready: they and the order PDF go to Drive
-      await updateJob((j) => { j.flatsPending = false; });
-      setSave((v) => (v && v.jobId === job.id ? { ...v, step: "Sending the print flats and order PDF…" } : v));
-      refreshOutbox();
-      runOutbox();
     } catch (e) {
-      localStorage.removeItem("hcs-flat-busy");
       setSave((v) => ({ ...(v || {}), state: "error", error: e?.message || String(e) }));
     }
   };
@@ -941,13 +892,11 @@ function HeadcoverStudioInner() {
         <div className="sp" />
         {outbox.length > 0 && (() => {
           const j = outbox.find((x) => x.status === "choose") || outbox.find((x) => x.status === "error") || outbox[0];
-          if (j.flatsPending && save && save.state !== "error") return null;   // being made right now
           const label = j.status === "choose" ? `Pick a folder for ${j.club}` : j.status === "error" ? `A save didn't go: ${j.club}`
-            : j.flatsPending ? `Finish saving ${j.club}` : `${outbox.length} save${outbox.length > 1 ? "s" : ""} waiting for internet`;
+            : `${outbox.length} save${outbox.length > 1 ? "s" : ""} waiting for internet`;
           return <button className="head-btn outbox" onClick={async () => {
             const full = (await listJobs()).find((x) => x.id === j.id);
             if (!full) return refreshOutbox();
-            if (full.flatsPending) return showToast(`The print flats for ${full.club} weren't finished. Open that session and tap Save to customer folder again.`, null, null, 8000);
             if (full.status === "choose") setSave({ state: "choose", jobId: full.id, candidates: full.candidates, club: full.club, url: shareUrl(full.token) });
             else retryJob(full.id);
           }}>⏳ {label}</button>;
@@ -1543,7 +1492,7 @@ function HeadcoverStudioInner() {
                 <div className="small">
                   {save.createdFolder ? "Created a new customer folder " : "Saved to "}
                   <b>Design / {save.folderName}</b>{save.createdFolder ? " and saved the PDF there." : "."}
-                  {save.pages ? ` ${save.pages} page${save.pages > 1 ? "s" : ""}, one design each. Upload this PDF on the order form to fill in the flat, product, materials, fur, quantity and due date.` : ""}
+                  {save.pages ? ` ${save.pages} page${save.pages > 1 ? "s" : ""}, one design each. Upload this PDF on the order form: picking a page builds its 300 dpi flat and fills in the product, materials, fur, quantity and due date.` : ""}
                 </div>
                 <div style={{ marginTop: 10, fontSize: 14 }}><a href={save.webViewLink} target="_blank" rel="noreferrer">{save.fileName}</a></div>
                 <button className="opt" onClick={() => setSave(null)}>Close</button>

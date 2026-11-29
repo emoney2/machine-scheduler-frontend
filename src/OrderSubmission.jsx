@@ -656,6 +656,32 @@ export default function OrderSubmission() {
           console.warn("JR flat preview fetch failed:", err);
         }
         setJrUsedRasterizedPageFlat(false);
+      } else if (design?.idKind === "studio" && design.studio && jrPresentationInfo?.studio) {
+        // Headcover Studio design: redraw its 300 dpi production flat from the recipe saved in the PDF.
+        try {
+          const { rebuildFlat } = await import("./headcoverStudio/rebuild");
+          const pngBlob = await rebuildFlat(jrPresentationInfo.studio, design.studio, 300);
+          const safeFlatName = String(flatName || "studio-flat.png").replace(/\.[^.]+$/, "") + ".png";
+          rasterizedFile = new File([pngBlob], safeFlatName, { type: "image/png" });
+          previewUrl = URL.createObjectURL(pngBlob);
+          prodPreviewUrlsRef.current.add(previewUrl);
+          previewType = "image/png";
+          setJrUsedRasterizedPageFlat(true);
+          // The order gets the flat PNG, never the multi-page PDF, as its Image.
+          setProdFiles((prev) => {
+            const kept = prev.filter(
+              (f) =>
+                !isJrPresentationPdfFile(f) &&
+                !String(f.name || "").toLowerCase().endsWith("-flat.png") &&
+                !(f.name === safeFlatName)
+            );
+            return [...kept, rasterizedFile];
+          });
+        } catch (err) {
+          console.warn("Studio flat rebuild failed:", err);
+          alert(`Couldn't build the 300 dpi flat for that design: ${err?.message || err}. Attach a flat PNG under Production Files, or try again.`);
+          return;
+        }
       } else {
         // PDF exported without Drive flats — rasterize the selected page for upload.
         const pdfFile =
@@ -5181,7 +5207,12 @@ const handleSaveNewCompany = async () => {
               >
                 {jrSelectedDesignId ? "Change page" : "Pick page"}
               </button>
-              {!jrPresentationInfo.designs.some((d) => d.idKind === "drive") && (
+              {jrPresentationInfo.designs.every((d) => d.idKind === "studio") && (
+                <div style={{ flexBasis: "100%", color: "#555", fontSize: "0.85rem" }}>
+                  Headcover Studio PDF — picking a page builds that design’s 300 dpi flat (takes a few seconds).
+                </div>
+              )}
+              {!jrPresentationInfo.designs.some((d) => d.idKind === "drive" || d.idKind === "studio") && (
                 <div style={{ flexBasis: "100%", color: "#92400e", fontSize: "0.85rem" }}>
                   This PDF has no Drive flats — pick a page and we’ll use a rasterized
                   PNG from that page (or attach a flat PNG manually).

@@ -510,6 +510,12 @@ function quiltImages(T, pattern, size) {
   if (quiltGen.has(key)) return quiltGen.get(key);
   const w = T.w, h = T.h, ppi = T.pxPerInch || 60, lc = T.logo ? [T.logo.x + T.logo.w / 2, T.logo.y + T.logo.h / 2] : null;
   const sh = makeCanvas(w, h), sx = sh.getContext("2d");
+  if (T._lo) {   // print-size flat: the soft padding shade is enlarged from the working size (heavy blurs at 300 dpi
+    // take a minute); the stitch lines below are drawn fresh at full size
+    const k0 = PXK; PXK = 1;
+    let lo; try { lo = quiltImages(T._lo, pattern, size); } finally { PXK = k0; }
+    sx.imageSmoothingQuality = "high"; sx.drawImage(lo.shade, 0, 0, w, h);
+  } else {
   sx.fillStyle = "#fff"; sx.fillRect(0, 0, w, h); sx.lineCap = "round"; sx.lineJoin = "round";
   sx.save(); sx.filter = `blur(${Math.round(ppi * 0.16 * (size || 1))}px)`; sx.strokeStyle = "rgba(0,0,0,.17)"; sx.lineWidth = ppi * 0.3 * (size || 1); quiltPaths(sx, w, h, ppi, pattern, size, T.quiltAxes, lc, T.quiltFountainH); sx.restore();
   sx.save(); sx.filter = `blur(${pxk(1.2)}px)`; sx.strokeStyle = "rgba(0,0,0,.25)"; sx.lineWidth = pxk(2.5); quiltPaths(sx, w, h, ppi, pattern, size, T.quiltAxes, lc, T.quiltFountainH); sx.restore();
@@ -519,6 +525,7 @@ function quiltImages(T, pattern, size) {
     const k = hi > lo ? 26 / (hi - lo) : 0;
     for (let i = 0; i < d.length; i += 4) { const v = 255 - (hi - d[i]) * k; d[i] = d[i + 1] = d[i + 2] = v; }
     sx.putImageData(im, 0, 0);
+  }
   }
   const st = makeCanvas(w, h), tx = st.getContext("2d");
   tx.strokeStyle = "#000"; tx.lineWidth = pxk(1.8); tx.setLineDash([pxk(5), pxk(2)]); tx.lineJoin = "round"; quiltPaths(tx, w, h, ppi, pattern, size, T.quiltAxes, lc, T.quiltFountainH);
@@ -542,7 +549,7 @@ function quiltImages(T, pattern, size) {
     }
   }
   const out = { shade: sh, stitch: st, perf };
-  quiltGen.set(key, out);
+  if (!T._lo) quiltGen.set(key, out);   // print-size ones are too big to keep
   return out;
 }
 function drawQuiltThread(ctx, T, color, gen) {
@@ -2085,6 +2092,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     H2.paintImgs = T.paintImgs ? { all: up(T.paintImgs.all, "mask"), front: up(T.paintImgs.front, "mask") } : null;
     H2.tartanImgs = T.tartanImgs ? T.tartanImgs.map((im) => up(im, "line")) : null;
     H2.logoGround = T.logoGround;
+    H2._lo = T;   // the working-size template, for parts that are only enlarged (quilt padding shade)
     H2.ready = Promise.resolve();
     hiCache.clear();   // one at a time: these are big
     hiCache.set(key, H2);
@@ -2145,7 +2153,14 @@ export function createStudio({ materials, furs, templates, proofs }) {
     return { flat, canvas, proof: canvas };
   }
   const allMats = () => [...SW, ...furs, ...STOCK.values()];
-  const matById = (id) => allMats().find((m) => m.id === id) || null;
+  const matById = (id) => {
+    const m = allMats().find((x) => x.id === id);
+    if (m) return m;
+    // printed colours (camo text, stock camo) are made as designs are planned: a fresh page (reopened session,
+    // or the order form redrawing a flat) makes them again from the colour in their id
+    const hex = /^stock-([0-9a-f]{6})$/i.exec(id || "");
+    return hex ? stockMat("#" + hex[1].toLowerCase()) : null;
+  };
 
   async function generate({ slots, swapped, oneColor, logoScale, fur, quick, products }) {
     if (!LOGO.canvas || !slots.some(Boolean)) return { out: [], ms: 0 };
