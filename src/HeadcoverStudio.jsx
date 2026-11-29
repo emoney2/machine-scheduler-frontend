@@ -193,6 +193,8 @@ function HeadcoverStudioInner() {
   const [busy, setBusy] = useState(false);
   const [save, setSave] = useState(null);             // save-to-customer-folder dialog state
   const [shareToken, setShareToken] = useState(null);  // this session's customer link (QR code)
+  const [designNo, setDesignNo] = useState(null);      // 6-digit number: open these designs again on any device
+  const [openNo, setOpenNo] = useState("");
   const [course, setCourseInfo] = useState(null);     // clubhouse / course photo for Painted Course {url, width, height}
   const [printing, setPrinting] = useState(null);     // print-file progress text
   const courseRef = useRef(null), courseBlob = useRef(null);
@@ -626,17 +628,20 @@ function HeadcoverStudioInner() {
           id: sessionId, name: club.trim() || "Untitled session", createdAt: prev?.createdAt || Date.now(), updatedAt: Date.now(),
           count: designs.length, locked: designs.filter((d) => d.locked).length, thumb: first ? first.thumb : prev?.thumb || null,
           logo: logoBlob.current, course: courseBlob.current,
-          settings: { logoMap, slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken },
+          settings: { logoMap, slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken, designNo },
           designs: designs.map((d) => ({ spec: packSpec(d.spec), locked: d.locked, order: d.order || null })),
         });
         setSessions(await listSessions());
       } catch (e) { console.warn("[HeadcoverStudio] session not saved", e); }
     }, 600);
-  }, [designs, club, slots, furId, logoSize, oneColor, products, swapped, variant, logoMap, shareToken]);
+  }, [designs, club, slots, furId, logoSize, oneColor, products, swapped, variant, logoMap, shareToken, designNo]);
 
   const openSession = async (id) => {
     const x = await getSession(id);
     if (!x) return showToast("That session couldn't be found.");
+    return openRecord(x);
+  };
+  const openRecord = async (x) => {
     const st = x.settings || {};
     if (x.logo) { await S.restoreLogo(x.logo); applyLogoResult(S.setLogoColors(st.logoMap || []), false); }
     logoBlob.current = x.logo || null; logoDirty.current = false;
@@ -650,6 +655,7 @@ function HeadcoverStudioInner() {
     if (st.products) setProducts(st.products);
     if (st.tol) setTol(st.tol); setInside(!!st.inside);
     setShareToken(st.shareToken || null);
+    setDesignNo(st.designNo || null);
     const list = (x.designs || []).map((d) => ({ uid: uid(), spec: unpackSpec(d.spec, S.matById), locked: d.locked, order: d.order || null })).filter((d) => d.spec);
     setSessionId(x.id);
     setDesigns(list); setIdx(0); setView("review"); setEditing(false);
@@ -661,8 +667,33 @@ function HeadcoverStudioInner() {
     renderSeq.current++;
     setSessionId(null); setDesigns([]); setIdx(0); setView("setup"); setEditing(false); setVariant(0);
     setClub(""); setLogoView(null); setSuggestions([]); setSlots([null, null, null, null]); setActive(0);
-    logoBlob.current = null; loadCourse(null, true); setShareToken(null);
+    logoBlob.current = null; loadCourse(null, true); setShareToken(null); setDesignNo(null);
     setStatus("New session · paste a logo to start");
+  };
+  // open designs saved under a design number (from any device): becomes a session on this device too
+  const openByNumber = async () => {
+    const n = openNo.replace(/\D/g, "");
+    if (n.length !== 6) return showToast("Design numbers have 6 digits.");
+    setStatus(`Opening design #${n}…`);
+    try {
+      const r = await axios.get(`${API_ROOT}/headcover-studio/studio-session/${n}`, { withCredentials: true });
+      const d = r.data || {};
+      const toBlob = async (u) => (u ? (await fetch(u)).blob() : null);
+      const id = `n${n}`;   // the same number always opens into the same session here
+      const prev = await getSession(id);
+      const rec = { id, name: d.name || `Design #${n}`, createdAt: prev?.createdAt || Date.now(), updatedAt: Date.now(),
+        count: (d.designs || []).length, locked: (d.designs || []).filter((q) => q.locked).length, thumb: d.thumb || null,
+        logo: await toBlob(d.logo), course: await toBlob(d.course),
+        settings: { ...(d.settings || {}), designNo: n }, designs: d.designs || [] };
+      await saveSession(rec);
+      setSessions(await listSessions());
+      setOpenNo("");
+      await openRecord(rec);
+      setSessionId(id);
+    } catch (e) {
+      setStatus("");
+      showToast(e?.response?.data?.error || `Couldn't open design #${n}.`);
+    }
   };
   const removeSession = async (id) => {
     await deleteSession(id);
@@ -727,21 +758,21 @@ function HeadcoverStudioInner() {
   const pendingCanvas = useRef(new Map());   // outbox design key -> its canvas, so a later save reuses the uploaded flat
   const saveRef = useRef(null); saveRef.current = save;
   // a cover for the customer's copy: the club's logo and name, from JR & Co.
-  const coverPage = async (clubName) => {
+  const coverPage = async (clubName, no) => {
     const W = 1536, H = 1024, c = document.createElement("canvas"); c.width = W; c.height = H;
     const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
     try {
       const jr = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = `${process.env.PUBLIC_URL || ""}/android-chrome-512x512.png`; });
-      g.drawImage(jr, W - 190, 40, 140, 140);
+      g.drawImage(jr, (W - 150) / 2, 26, 150, 150);
     } catch { /* logo file missing: the cover still works */ }
     const L = S.hasLogo() ? S.logoCanvas() : null;
-    if (L) { const k = Math.min(520 / L.width, 440 / L.height); g.drawImage(L, (W - L.width * k) / 2, 150 + (440 - L.height * k) / 2, L.width * k, L.height * k); }
+    if (L) { const k = Math.min(440 / L.width, 400 / L.height); g.drawImage(L, (W - L.width * k) / 2, 220 + (400 - L.height * k) / 2, L.width * k, L.height * k); }
     g.textAlign = "center"; g.fillStyle = "#111"; g.font = "italic 64px Georgia, 'Times New Roman', serif";
     g.fillText(clubName, W / 2, 700);
     g.fillStyle = "#777"; g.font = "600 24px Helvetica, Arial, sans-serif";
     g.fillText("HEADCOVER DESIGNS  ·  JR & CO.", W / 2, 760);
     g.font = "22px Helvetica, Arial, sans-serif";
-    g.fillText(new Date().toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" }), W / 2, 800);
+    g.fillText(new Date().toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" }) + (no ? `  ·  Design #${no}` : ""), W / 2, 800);
     g.fillStyle = "#999"; g.font = "20px Helvetica, Arial, sans-serif";
     g.fillText("info@jrcogolf.com  ·  jrcogolf.com", W / 2, 960);
     return new Promise((r) => c.toBlob(r, "image/jpeg", 0.92));
@@ -769,6 +800,21 @@ function HeadcoverStudioInner() {
             job.shareDone = true; job.sharePages = []; await putJob(job);
             show(job.id, { shared: true });
           }
+          if (job.session && !job.sessionDone) {
+            show(job.id, { step: `Saving design #${job.designNo}…` });
+            const fd = new FormData();
+            fd.append("number", job.designNo); fd.append("key", job.sessionKey || job.token); fd.append("name", job.club); fd.append("data", new Blob([job.session], { type: "application/json" }), "session.json");   // a file part: big text fields are refused
+            try { await axios.post(`${API_ROOT}/headcover-studio/studio-session`, fd, cfg); }
+            catch (e) {
+              if (e?.response?.status !== 409) throw e;
+              // that number belongs to other designs (rare): take a new one
+              job.designNo = String(Math.floor(100000 + Math.random() * 900000)); await putJob(job);
+              show(job.id, { designNo: job.designNo });
+              if (saveRef.current && saveRef.current.jobId === job.id) setDesignNo(job.designNo);
+              throw Object.assign(new Error("retry"), { retry: true });
+            }
+            job.sessionDone = true; job.session = null; await putJob(job);
+          }
           if (job.flatsPending) { await deleteJob(job.id); continue; }   // left by the old flat-at-save version: the customer copy was all it could still send
           for (let i = 0; i < job.designs.length; i++) {
             const x = job.designs[i];
@@ -784,9 +830,9 @@ function HeadcoverStudioInner() {
           show(job.id, { step: `Building the ${job.designs.length}-page PDF…` });
           const fd = new FormData();
           fd.append("club", job.club); fd.append("kind", job.kind);
-          fd.append("manifest", JSON.stringify({ presentationId: job.presentationId, studio: job.studio || undefined, designs: job.designs.map((x) => (x.stored
+          fd.append("manifest", new Blob([JSON.stringify({ presentationId: job.presentationId, designNumber: job.designNo || "", studio: job.studio || undefined, designs: job.designs.map((x) => (x.stored
             ? { ...x.meta, designId: x.stored.designId, artworkVersion: x.stored.sha256.slice(0, 32), flatPngDriveFileId: x.stored.fileId, flatPngSha256: x.stored.sha256 }
-            : { ...x.meta, designId: x.designId })) }));
+            : { ...x.meta, designId: x.designId })) })], { type: "application/json" }), "manifest.json");
           if (job.logo) fd.append("studioLogo", job.logo, "logo.png");
           if (job.course) fd.append("studioCourse", job.course, job.course.name || "course.jpg");
           job.designs.forEach((x, i) => fd.append(`page${i}`, x.page, `page${i + 1}.jpg`));
@@ -803,6 +849,7 @@ function HeadcoverStudioInner() {
           if (!(saveRef.current && saveRef.current.jobId === job.id)) showToast(`Saved ${job.club} to Drive.`);
         } catch (e) {
           if (isOffline(e)) { show(job.id, { state: "queued" }); break; }   // no connection: try again when it's back
+          if (e && e.retry) { setTimeout(() => runOutbox(), 50); break; }
           job.status = "error"; job.error = e?.response?.data?.error || e.message; await putJob(job);
           show(job.id, { state: "error", error: job.error });
         }
@@ -836,11 +883,14 @@ function HeadcoverStudioInner() {
     if (!list.length) return;
     const token = shareToken || shareToken_();
     if (!shareToken) setShareToken(token);
-    setSave({ state: "saving", url: shareUrl(token), step: "Getting the pages ready…" });
+    const no = designNo || String(Math.floor(100000 + Math.random() * 900000));
+    if (!designNo) setDesignNo(no);
+    setSave({ state: "saving", url: shareUrl(token), designNo: no, step: "Getting the pages ready…" });
     try {
       const logo = S.hasLogo() ? await canvasToBlob(S.logoCanvas()) : null;
       const job = { id: uuid(), createdAt: Date.now(), club: name, kind: locked.length ? "picks" : "concepts", token, presentationId: uuid(),
-        status: "waiting", shareDone: false, sharePages: [await coverPage(name)], designs: [],
+        status: "waiting", shareDone: false, sharePages: [await coverPage(name, no)], designs: [],
+        designNo: no, sessionKey: token, sessionDone: false,   // the customer-link code is the session's key on every device
         studio: { v: 1, club: name, logoMap: S.logoMap() }, logo, course: courseBlob.current || null };
       for (const d of list) {
         const page = await proofPage(d);
@@ -864,6 +914,12 @@ function HeadcoverStudioInner() {
             studio: { spec: JSON.parse(JSON.stringify(packSpec(d.spec))), oneColor: !!o.oneColor, logoScale: o.logoScale, furId: f ? f.id : null },
           } });
       }
+      // the whole session, so the design number opens it again later on any device
+      const toUrl = (b) => (b ? new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }) : null);
+      job.session = JSON.stringify({ v: 1, name, thumb: designs[0] && designs[0].thumb ? designs[0].thumb : null,
+        logo: await toUrl(logoBlob.current || logo), course: await toUrl(courseBlob.current),
+        settings: { logoMap: S.logoMap(), slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken: token, designNo: no },
+        designs: designs.map((d) => ({ spec: packSpec(d.spec), locked: d.locked, order: d.order || null })) });
       await putJob(job);
       saveRef.current = { ...(saveRef.current || {}), jobId: job.id };   // so progress shows before the next render
       setSave((v) => ({ ...v, state: "sending", jobId: job.id, step: "Sending the customer's copy…" }));
@@ -888,7 +944,7 @@ function HeadcoverStudioInner() {
     <div className="hcs" ref={rootRef}>
       <div className="hcs-head">
         <img className="jrlogo" src={`${process.env.PUBLIC_URL || ""}/android-chrome-512x512.png`} alt="JR & Co." /><div className="sub">Headcover Studio</div>
-        {sessionId && <div className="sess">Session: <b>{club.trim() || "Untitled"}</b></div>}
+        {sessionId && <div className="sess">Session: <b>{club.trim() || "Untitled"}</b>{designNo && <> · Design #<b>{designNo}</b></>}</div>}
         <div className="sp" />
         {outbox.length > 0 && (() => {
           const j = outbox.find((x) => x.status === "choose") || outbox.find((x) => x.status === "error") || outbox[0];
@@ -1064,7 +1120,12 @@ function HeadcoverStudioInner() {
 
           <section className="results">
             <div className="sessions">
-              <div className="toolbar"><div className="title">Sessions</div></div>
+              <div className="toolbar"><div className="title">Sessions</div><div className="sp" />
+                <form className="openno" onSubmit={(e) => { e.preventDefault(); openByNumber(); }}>
+                  <input inputMode="numeric" placeholder="Design #" value={openNo} maxLength={7} onChange={(e) => setOpenNo(e.target.value.replace(/[^0-9]/g, ""))} />
+                  <button type="submit" disabled={openNo.length !== 6}>Open</button>
+                </form>
+              </div>
               {!sessions.length ? (
                 <div className="empty-state">
                   <div className="big">Paste a club logo, pick colors, hit Enter.</div>
@@ -1100,7 +1161,7 @@ function HeadcoverStudioInner() {
             </button>
             <button onClick={dlLocked}>Download locked</button>
             <button onClick={dlSheet}>Download all</button>
-            {shareToken && <button onClick={() => setSave({ state: "qr", url: shareUrl(shareToken), shared: true })} title="Show the customer's QR code again">QR code</button>}
+            {shareToken && <button onClick={() => setSave({ state: "qr", url: shareUrl(shareToken), shared: true, designNo })} title="Show the customer's QR code again">QR code</button>}
             <button className="savebtn" onClick={() => saveToFolder()} title="Saves the locked designs (or all, if none are locked) as one PDF, a design per page, in the club's customer folder. Upload that PDF on the order form.">Save to customer folder</button>
           </div>
           {!designs.length ? (
@@ -1475,10 +1536,11 @@ function HeadcoverStudioInner() {
               <div className="qrwrap">
                 <div className="qr" dangerouslySetInnerHTML={{ __html: qrSvg(save.url, 220) }} />
                 <div className="qrtxt"><b>Customer: scan for your designs</b><br />
-                  <span className="small">{save.shared ? "Ready now." : "It opens as soon as it's sent, usually in seconds."}</span></div>
+                  <span className="small">{save.shared ? "✓ Sent: it opens the PDF now." : "Sending… it opens the PDF the moment it's up."}</span>
+                  {(save.designNo || designNo) && <div className="dno">Design #{save.designNo || designNo}</div>}</div>
               </div>
             )}
-            {save.state === "qr" && <><h3>Customer's copy</h3><div className="small">Same link every time for this session: it always shows the latest saved designs.</div><button className="opt" onClick={() => setSave(null)}>Close</button></>}
+            {save.state === "qr" && <>{/* re-shown from the header */}<h3>Customer's copy</h3><div className="small">Same link every time for this session: it always shows the latest saved designs.</div><button className="opt" onClick={() => setSave(null)}>Close</button></>}
             {(save.state === "saving" || save.state === "sending") && <><h3>Saving…</h3><div className="small">{save.step || "Saving…"}</div>
               {save.state === "sending" && <button className="opt" onClick={() => setSave(null)}>Close (keeps sending)</button>}</>}
             {save.state === "queued" && (
