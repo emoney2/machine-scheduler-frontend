@@ -114,6 +114,62 @@ export async function loadStudioData(base) {
 const CAMO_ASSETS = { tile: null, font: null };
 let OE_DIGITS = null;   // Old English digits: { '0': {w, d}, ... } in units where 1000 = number height
 const PATCH_FONTS = { p: null };
+// The design-area masks in the templates (camo shapes, logo-pattern / number areas, stripe areas, painted areas) stop
+// a little short of the panel outline in places. Grow each one out to the panel's edge, never across into another
+// panel: the panels are the closed shapes drawn by the frame's outline. Camo shapes only grow into uncovered gaps, so
+// they keep their own edges against each other. Templates without a frame grow a little (0.2") instead.
+function extendToPanels(T) {
+  const W = T.w, H = T.h, N = W * H, ppi = T.pxPerInch || 60;
+  const alphaOf = (img) => { const c = makeCanvas(W, H), x = c.getContext("2d"); x.drawImage(img, 0, 0, W, H); const d = x.getImageData(0, 0, W, H).data, a = new Uint8Array(N); for (let i = 0; i < N; i++) a[i] = d[i * 4 + 3] > 128 ? 1 : 0; return a; };
+  let panel = null;   // panel id per pixel (0 = none)
+  if (T.frameImg) {
+    const fr = makeCanvas(W, H), fx = fr.getContext("2d"); fx.drawImage(T.frameImg, 0, 0, W, H);
+    const fd = fx.getImageData(0, 0, W, H).data, wall = new Uint8Array(N); for (let i = 0; i < N; i++) wall[i] = fd[i * 4 + 3] > 40 ? 1 : 0;
+    const lab = new Int32Array(N), st = []; let id = 0;
+    const flood = (s0, v) => { lab[s0] = v; st.push(s0); let n = 0;
+      while (st.length) { const i = st.pop(); n++; const y = (i / W) | 0, xx = i - y * W;
+        for (const j of [xx > 0 ? i - 1 : -1, xx < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1]) if (j >= 0 && !wall[j] && !lab[j]) { lab[j] = v; st.push(j); } }
+      return n; };
+    for (let xx = 0; xx < W; xx++) for (const i of [xx, (H - 1) * W + xx]) if (!wall[i] && !lab[i]) flood(i, -1);
+    for (let y = 0; y < H; y++) for (const i of [y * W, y * W + W - 1]) if (!wall[i] && !lab[i]) flood(i, -1);
+    for (let i = 0; i < N; i++) if (!wall[i] && !lab[i]) { if (flood(i, ++id) < ppi * ppi * 2) { /* a tiny enclosed bit (lettering): not a panel */ } }
+    panel = new Int32Array(N); for (let i = 0; i < N; i++) panel[i] = lab[i] > 0 ? lab[i] : 0;
+    // the outline itself belongs to the panel it borders (so areas run right under the drawn line)
+    for (let pass = 0; pass < 3; pass++) for (let i = 0; i < N; i++) if (!panel[i] && wall[i]) { const y = (i / W) | 0, xx = i - y * W;
+      const nb = [xx > 0 ? panel[i - 1] : 0, xx < W - 1 ? panel[i + 1] : 0, y > 0 ? panel[i - W] : 0, y < H - 1 ? panel[i + W] : 0].find((v) => v > 0); if (nb) panel[i] = nb; }
+  }
+  const R = T.frameImg ? ppi * 0.6 : ppi * 0.2;
+  const grow = (a, allowed) => {   // pixels within R of the mask (blur + low threshold), limited to allowed
+    const c = makeCanvas(W, H), x = c.getContext("2d"), im = x.createImageData(W, H); for (let i = 0; i < N; i++) im.data[i * 4 + 3] = a[i] ? 255 : 0; x.putImageData(im, 0, 0);
+    const b = makeCanvas(W, H), bx = b.getContext("2d"); bx.filter = `blur(${(R / 2).toFixed(1)}px)`; bx.drawImage(c, 0, 0); bx.filter = "none";
+    const d = bx.getImageData(0, 0, W, H).data, out = new Uint8Array(N); for (let i = 0; i < N; i++) out[i] = a[i] || (d[i * 4 + 3] > 6 && allowed(i)) ? 1 : 0; return out;
+  };
+  const toCanvas = (a) => { const c = makeCanvas(W, H), x = c.getContext("2d"), im = x.createImageData(W, H); for (let i = 0; i < N; i++) if (a[i]) { im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = 255; im.data[i * 4 + 3] = 255; } x.putImageData(im, 0, 0); return c; };
+  const panelsOf = (a) => { if (!panel) return null; const s = new Set(); for (let i = 0; i < N; i += 7) if (a[i] && panel[i]) s.add(panel[i]); return s; };
+  const ext = (img) => { if (!img) return img; const a = alphaOf(img), ps = panelsOf(a);
+    return toCanvas(grow(a, (i) => (ps ? ps.has(panel[i]) : true))); };
+  try {
+    if (T.slotImgs && T.slotImgs.length) {   // camo: fill the gaps at the panel edge, keep shape-to-shape edges
+      const as = T.slotImgs.map((im) => (im ? alphaOf(im) : null)), cover = new Uint8Array(N);
+      as.forEach((a) => { if (a) for (let i = 0; i < N; i++) if (a[i]) cover[i] = 1; });
+      const ps = panelsOf(cover);
+      if (panel) {   // every uncovered bit of a camo panel goes to the nearest camo shape (grown outward step by step)
+        const ownr = new Int8Array(N).fill(-1); as.forEach((a, k) => { if (a) for (let i = 0; i < N; i++) if (a[i]) ownr[i] = k; });
+        let front = []; for (let i = 0; i < N; i++) if (ownr[i] >= 0) front.push(i);
+        while (front.length) { const nx = [];
+          for (const i of front) { const y = (i / W) | 0, xx = i - y * W, k = ownr[i];
+            for (const j of [xx > 0 ? i - 1 : -1, xx < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1])
+              if (j >= 0 && ownr[j] < 0 && panel[j] && ps.has(panel[j])) { ownr[j] = k; nx.push(j); } }
+          front = nx; }
+        T.slotImgs = as.map((a, k) => { if (!a) return T.slotImgs[k]; const b = new Uint8Array(N); for (let i = 0; i < N; i++) b[i] = a[i] || ownr[i] === k ? 1 : 0; return toCanvas(b); });
+      } else T.slotImgs = as.map((a, k) => (a ? toCanvas(grow(a, (i) => !cover[i])) : T.slotImgs[k]));
+    }
+    if (T.patternImgs) T.patternImgs = { all: ext(T.patternImgs.all), front: ext(T.patternImgs.front) };
+    if (T.stripeMaskImg) T.stripeMaskImg = ext(T.stripeMaskImg);
+    if (T.paintImgs) T.paintImgs = { all: ext(T.paintImgs.all), front: ext(T.paintImgs.front) };
+    if (T.camoMaskImg) T.camoMaskImg = ext(T.camoMaskImg);
+  } catch (e) { /* keep the template's own masks if anything goes wrong */ }
+}
 function loadTemplateAssets(T) {
   if (T.ready) return T.ready;
   T.ready = (async () => {
@@ -158,6 +214,7 @@ function loadTemplateAssets(T) {
       });
     }
     T.tartanImgs = T.tartan ? await Promise.all(T.tartan.stitches.map((f) => loadImg(dir + f))) : null;
+    extendToPanels(T);   // design areas reach all the way to the panel edges on the flat
     T.logoGround = -1;   // which slot sits under the logo centre (for logo contrast)
     if (T.logo) {
       const cx = Math.round(T.logo.x + T.logo.w / 2), cy = Math.round(T.logo.y + T.logo.h / 2);
