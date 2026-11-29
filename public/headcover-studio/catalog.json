@@ -481,6 +481,34 @@
   {
    "id": "patch-valuables-pouch",
    "dir": "templates/patch-valuables-pouch/"
+  },
+  {
+   "id": "wine-tote",
+   "dir": "templates/wine-tote/"
+  },
+  {
+   "id": "exotic-wine-tote",
+   "dir": "templates/exotic-wine-tote/"
+  },
+  {
+   "id": "patch-wine-tote",
+   "dir": "templates/patch-wine-tote/"
+  },
+  {
+   "id": "painted-wine-tote",
+   "dir": "templates/painted-wine-tote/"
+  },
+  {
+   "id": "camotext-wine-tote",
+   "dir": "templates/camotext-wine-tote/"
+  },
+  {
+   "id": "lightcamo-wine-tote",
+   "dir": "templates/lightcamo-wine-tote/"
+  },
+  {
+   "id": "duckcamo-wine-tote",
+   "dir": "templates/duckcamo-wine-tote/"
   }
  ],
  "proofs": [
@@ -531,6 +559,10 @@
   {
    "id": "valuables-pouch",
    "dir": "proofs/valuables-pouch/"
+  },
+  {
+   "id": "wine-tote",
+   "dir": "proofs/wine-tote/"
   }
  ]
 }
