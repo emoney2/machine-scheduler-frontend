@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import axios from "axios";
 import { API_ROOT } from "./apiRoot";
 import {
-  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, PAINT_DEFAULT, CAMOTEXT_DEFAULT, PATCH_DEFAULT, patchLines, camoWord, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
+  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, PAINT_DEFAULT, CAMOTEXT_DEFAULT, PATCH_DEFAULT, patchLines, camoWord, NUMBER_DEFAULTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
 } from "./headcoverStudio/engine";
 import { matchInventory } from "./headcoverStudio/inventory";
 import { saveSession, getSession, deleteSession, listSessions, newId, packSpec, unpackSpec, thumbOf } from "./headcoverStudio/sessions";
@@ -548,7 +548,7 @@ export default function HeadcoverStudio() {
       const c = await S.renderPrint(cur.spec, 300, setPrinting);
       setPrinting("Saving the file…");
       const b = await pngWithDpi(await canvasToBlob(c), 300);
-      downloadBlob(b, `${slug(club)}_${slug(cur.spec.product)}_painted-course_${cur.spec.cw}_300dpi.png`);
+      downloadBlob(b, `${slug(club)}_${slug(cur.spec.product)}_${cur.spec.kind === "monogram" ? "monogram" : "painted-course"}_${cur.spec.cw}_300dpi.png`);
     } catch (e) { console.warn(e); showToast("The print file couldn't be made on this device."); }
     setPrinting(null);
   };
@@ -968,6 +968,40 @@ export default function HeadcoverStudio() {
                         <label className="chk"><input type="checkbox" checked={P.front} onChange={(e) => setPattern({ front: e.target.checked })} /> Front only (plain back)</label>
                         <label className="chk"><input type="checkbox" checked={P.orig == null ? !!S.patternOwnColours() : P.orig} onChange={(e) => setPattern({ orig: e.target.checked })} /> Logo in its own colours</label>
                         <button className="ghost" onClick={() => setPattern({ ...PATTERN_DEFAULT })}>Reset pattern</button>
+                      </div>
+                    );
+                  })()}
+                  {cur.spec.kind === "number" && (() => {   // Old School Number: the number, its size, the band, an optional outline
+                    const N = { ...NUMBER_DEFAULTS, ...(cur.spec.number || {}) }, def = { Driver: "1", Fairway: "3", Hybrid: "4" }[cur.spec.product] || "1";
+                    const setN = (q) => liveSpec({ ...cur.spec, number: { ...N, ...q } });
+                    return (
+                      <div className="patctl">
+                        <div className="small">Number</div>
+                        <input type="text" maxLength={3} value={N.text === " " ? "" : N.text || def} placeholder="Number or letter" onChange={(e) => setN({ text: e.target.value.toUpperCase() || " " })} style={{ width: "100%", margin: "4px 0 6px", textTransform: "uppercase" }} />
+                        <label className="patrow"><span>Number size<b>{Math.round(N.size * 100)}%</b></span>
+                          <input type="range" min="0.6" max="1.3" step="0.02" value={N.size} onChange={(e) => setN({ size: +e.target.value })} /></label>
+                        <label className="patrow"><span>Outline<b>{N.outline ? `${N.outline.toFixed(2)}"` : "none"}</b></span>
+                          <input type="range" min="0" max="0.15" step="0.01" value={N.outline} onChange={(e) => setN({ outline: +e.target.value })} /></label>
+                        <label className="chk"><input type="checkbox" checked={N.band !== false} onChange={(e) => setN({ band: e.target.checked })} /> Diagonal band</label>
+                      </div>
+                    );
+                  })()}
+                  {cur.spec.kind === "monogram" && (() => {   // tonal print: the one-colour mark all over in a deeper shade of the leather
+                    const P = { ...PATTERN_DEFAULT, size: 0.9, gapX: 0.32, gapY: 0.22, ...(cur.spec.pattern || {}) };
+                    const sl = (k, label, min, max) => (
+                      <label className="patrow" key={k}>
+                        <span>{label}<b>{P[k].toFixed(2)}"</b></span>
+                        <input type="range" min={min} max={max} step="0.05" value={P[k]} onChange={(e) => setPattern({ [k]: +e.target.value })} />
+                      </label>
+                    );
+                    return (
+                      <div className="patctl">
+                        <div className="small">Tonal print</div>
+                        {sl("size", "Mark size", 0.5, 2)}
+                        {sl("gapX", "Space across (X)", 0, 1.5)}
+                        {sl("gapY", "Space down (Y)", 0, 1.5)}
+                        <button className="ghost" onClick={() => liveSpec({ ...cur.spec, pattern: { ...PATTERN_DEFAULT, size: 0.9, gapX: 0.32, gapY: 0.22 } })}>Reset print</button>
+                        <button className="ghost" disabled={!!printing} onClick={downloadPrint}>{printing || "Download print file (300 dpi, no logo)"}</button>
                       </div>
                     );
                   })()}
