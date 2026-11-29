@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import axios from "axios";
 import { API_ROOT } from "./apiRoot";
 import {
-  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, PAINT_DEFAULT, CAMOTEXT_DEFAULT, PATCH_DEFAULT, PATCH_ENGRAVE_DEFAULT, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
+  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, COLORBLOCK_DEFAULT, PAINT_DEFAULT, CAMOTEXT_DEFAULT, PATCH_DEFAULT, PATCH_ENGRAVE_DEFAULT, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
 } from "./headcoverStudio/engine";
 import { matchInventory } from "./headcoverStudio/inventory";
 import { saveSession, getSession, deleteSession, listSessions, newId, packSpec, unpackSpec, thumbOf } from "./headcoverStudio/sessions";
@@ -1473,6 +1473,28 @@ function HeadcoverStudioInner() {
                     );
                   })()}
                   {cur.spec.kind === "custom" && customEditor()}
+                  {cur.spec.kind === "colorblock" && (() => {   // Color Block Split: French seam angle and height; cut pieces for production
+                    const C = { ...COLORBLOCK_DEFAULT, ...(cur.spec.colorblock || {}) };
+                    const setCB = (p) => liveSpec({ ...cur.spec, colorblock: { ...C, ...p } });
+                    return (
+                      <div className="patctl">
+                        <div className="small">French seam</div>
+                        <div className="lines" style={{ margin: "4px 0 8px" }}>
+                          {[["Rising", 12], ["Straight", 0], ["Falling", -12]].map(([n, a]) => <button key={n} className={Math.sign(C.angle) === Math.sign(a) ? "on" : ""} onClick={() => setCB({ angle: a })}>{n}</button>)}
+                        </div>
+                        <label className="patrow"><span>Seam angle<b>{Math.abs(C.angle)}°</b></span>
+                          <input type="range" min="-25" max="25" step="1" value={C.angle} onChange={(e) => setCB({ angle: +e.target.value })} /></label>
+                        <label className="patrow"><span>Seam height<b>{Math.round(C.height * 100)}%</b></span>
+                          <input type="range" min="0.25" max="0.85" step="0.01" value={C.height} onChange={(e) => setCB({ height: +e.target.value })} /></label>
+                        <div className="small">The seam always stays clear of the logo.</div>
+                        <button className="ghost" onClick={async () => {
+                          showToast("Drawing the cut pieces at 300 dpi…");
+                          const c = await S.colorBlockPieces(cur.spec, 300, optsFor(cur.spec).logoScale);
+                          if (c) downloadCanvas(c, `${slug(club)}_${slug(cur.spec.product)}_color-block_cut-pieces.png`);
+                        }}>Download cut pieces (3/8" seam allowance)</button>
+                      </div>
+                    );
+                  })()}
                   {cur.spec.kind !== "patch" && cur.spec.kind !== "custom" && (() => {   // the circle patch logo is laser-engraved: one burnt tone
                     const own = cur.spec.logoColors || [];
                     const map = own.length ? own : logoMap;

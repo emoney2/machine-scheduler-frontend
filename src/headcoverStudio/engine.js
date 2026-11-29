@@ -607,6 +607,10 @@ export function patchLines(name) {
   const k = Math.ceil(w.length / 2);
   return [w.slice(0, k).join(" "), w.slice(k).join(" ")];
 }
+// Color Block Split: the front panel in two leathers joined by a French seam (clean sunken line, no zigzag);
+// angle in degrees (+ rises to the right), height = where the seam crosses the panel's centre (0 top .. 1 bottom)
+export const COLORBLOCK_DEFAULT = { angle: 12, height: 0.56 };
+export const SEAM_ALLOWANCE_IN = 0.375;   // 3/8" past the seam on each piece
 export const PATTERN_DEFAULT = { size: 1.4, gapX: 0.45, gapY: 0.3, flip: true, front: true, orig: true };   // front: the pattern on the front panel only   // orig: logo in its own colours (false = one colour)
 export function createStudio({ materials, furs, templates, proofs }) {
   const SW = materials;
@@ -856,6 +860,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
   const STOCK_ON = false;   // Argyle / Houndstooth / Racing Stripes drafts: passed on
   const MONOGRAM_ON = false;   // tonal print parked until the logo conversion is good enough
   const TARTAN_ON = false;   // plaid: hidden for now
+  const COLORBLOCK_ON = true;
   let MARK = null;
   function toneMark() {
     const src = LOGO.canvas; if (!src) return null;
@@ -1634,10 +1639,104 @@ export function createStudio({ materials, furs, templates, proofs }) {
     if (shadow) { ctx.save(); ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = pxk(3); ctx.shadowOffsetX = pxk(0.8); ctx.shadowOffsetY = pxk(1.4); ctx.drawImage(c, 0, 0); ctx.restore(); }
     else ctx.drawImage(c, 0, 0);
   }
+  // the front panel = the cut piece the logo sits on: flood-filled inside the drawn cut lines (working size,
+  // enlarged for print-size flats)
+  function frontPanel(T) {
+    const B = T._lo || T;
+    if (!B._front) {
+      const W = B.w, H = B.h, N = W * H, c = makeCanvas(W, H), x = c.getContext("2d");
+      x.drawImage(B.frameImg, 0, 0, W, H); const fd = x.getImageData(0, 0, W, H).data;
+      const wall = new Uint8Array(N); for (let i = 0; i < N; i++) if (fd[i * 4 + 3] > 20) wall[i] = 1;
+      const seen = new Uint8Array(N), st = [];
+      const L = B.logo || { x: W / 4, y: H / 3, w: 1, h: 1 }; let s0 = Math.round(L.y + L.h / 2) * W + Math.round(L.x + L.w / 2);
+      while (wall[s0] && s0 < N - 1) s0++;
+      seen[s0] = 1; st.push(s0);
+      while (st.length) { const i = st.pop(), y = (i / W) | 0, xx = i - y * W;
+        for (const j of [xx > 0 ? i - 1 : -1, xx < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1]) if (j >= 0 && !wall[j] && !seen[j]) { seen[j] = 1; st.push(j); } }
+      for (let pass = 0; pass < 2; pass++) { const add = []; for (let i = 0; i < N; i++) if (!seen[i]) { const y = (i / W) | 0, xx = i - y * W;   // run under the drawn line
+        if ((xx > 0 && seen[i - 1]) || (xx < W - 1 && seen[i + 1]) || (y > 0 && seen[i - W]) || (y < H - 1 && seen[i + W])) add.push(i); } add.forEach((i) => (seen[i] = 1)); }
+      const im = x.createImageData(W, H); let x0 = W, y0 = H, x1 = 0, y1 = 0;
+      for (let i = 0; i < N; i++) if (seen[i]) { im.data[i * 4 + 3] = 255; const y = (i / W) | 0, xx = i - y * W; if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      x.clearRect(0, 0, W, H); x.putImageData(im, 0, 0);
+      B._front = { img: c, box: { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 } };
+    }
+    const k = T.w / B.w, b = B._front.box;
+    return { img: B._front.img, k, box: { x: b.x * k, y: b.y * k, w: b.w * k, h: b.h * k } };
+  }
+  // the seam line: through the panel's centre at the chosen height, never across the logo
+  function seamLine(T, C) {
+    const F = frontPanel(T), b = F.box, ppi = T.pxPerInch || 60, t = Math.tan(((C.angle || 0) * Math.PI) / 180);
+    const cx = b.x + b.w / 2; let cy = b.y + b.h * (C.height == null ? 0.56 : C.height);
+    const yAt = (xx) => cy - (xx - cx) * t;   // + angle: higher on the right
+    if (T.logo) {   // keep the seam 0.3" clear of the logo as drawn (its size slider included): below it, or above
+      const k = C.logoScale || 1, L0 = T.logo, L = { x: L0.x + L0.w / 2 - (L0.w * k) / 2, y: L0.y + L0.h / 2 - (L0.h * k) / 2, w: L0.w * k, h: L0.h * k }, g = 0.3 * ppi;
+      const below = L.y + L.h + g - Math.min(yAt(L.x), yAt(L.x + L.w));   // shift needed to pass under the logo
+      const above = Math.max(yAt(L.x), yAt(L.x + L.w)) - (L.y - g);          // shift needed to pass over it
+      if (below > 0 && above > 0) {
+        const roomBelow = b.y + b.h - (cy + below), roomAbove = cy - above - b.y;
+        cy += roomBelow >= b.h * 0.22 || roomBelow >= roomAbove ? below : -above;   // the side with a decent piece left
+      }
+    }
+    return { F, cx, cy, t, yAt: (xx) => cy - (xx - cx) * t, x0: b.x - ppi, x1: b.x + b.w + ppi };
+  }
+  function drawColorBlock(ctx, T, C, ppi) {
+    const S = seamLine(T, C), F = S.F, W = T.w, H = T.h;
+    const c = makeCanvas(W, H), x = c.getContext("2d");
+    x.fillStyle = matStyle(x, C.top, ppi); x.fillRect(0, 0, W, H);
+    x.save(); x.beginPath(); x.moveTo(S.x0, S.yAt(S.x0)); x.lineTo(S.x1, S.yAt(S.x1)); x.lineTo(S.x1, H + ppi); x.lineTo(S.x0, H + ppi); x.closePath(); x.clip();
+    x.fillStyle = matStyle(x, C.bottom, ppi); x.fillRect(0, 0, W, H); x.restore();
+    x.fillStyle = grain(x); x.fillRect(0, 0, W, H);
+    // French seam: no stitches on the outside, the leather rolls into a clean sunken line
+    const seam = (style, w, blur, dy) => { x.save(); x.filter = blur ? `blur(${blur}px)` : "none"; x.strokeStyle = style; x.lineWidth = w; x.lineCap = "round";
+      x.beginPath(); x.moveTo(S.x0, S.yAt(S.x0) + dy); x.lineTo(S.x1, S.yAt(S.x1) + dy); x.stroke(); x.restore(); };
+    seam("rgba(0,0,0,.45)", ppi * 0.07, ppi * 0.05, ppi * 0.015);
+    seam("rgba(255,255,255,.18)", ppi * 0.025, ppi * 0.02, -ppi * 0.04);
+    seam("rgba(0,0,0,.6)", Math.max(1, ppi * 0.014), 0, 0);
+    x.globalCompositeOperation = "destination-in"; x.drawImage(F.img, 0, 0, W, H);
+    ctx.drawImage(c, 0, 0);
+  }
+  // the two cut pieces for production: each runs 3/8" past the seam; cut line black, sew line red dashes
+  function colorBlockPieces(T, C) {
+    const S = seamLine(T, C), F = S.F, ppi = T.pxPerInch || 60, A = SEAM_ALLOWANCE_IN * ppi, W = T.w, H = T.h;
+    const cosA = Math.cos(Math.atan(S.t)), off = A / cosA;   // vertical offset for a perpendicular 3/8"
+    const piece = (top) => {
+      const c = makeCanvas(W, H), x = c.getContext("2d");
+      x.beginPath();
+      if (top) { x.moveTo(S.x0, -ppi); x.lineTo(S.x1, -ppi); x.lineTo(S.x1, S.yAt(S.x1) + off); x.lineTo(S.x0, S.yAt(S.x0) + off); }
+      else { x.moveTo(S.x0, S.yAt(S.x0) - off); x.lineTo(S.x1, S.yAt(S.x1) - off); x.lineTo(S.x1, H + ppi); x.lineTo(S.x0, H + ppi); }
+      x.closePath(); x.fill(); x.globalCompositeOperation = "destination-in"; x.drawImage(F.img, 0, 0, W, H);
+      return c;
+    };
+    const out = [piece(true), piece(false)].map((m, i) => {
+      const mat = i ? C.bottom : C.top, B0 = F.box, pad = Math.round(ppi * 0.3);
+      const yl = S.yAt(B0.x), yr = S.yAt(B0.x + B0.w);   // this piece's own height: panel edge to 3/8" past the seam
+      const b = i ? { x: B0.x, w: B0.w, y: Math.max(B0.y, Math.min(yl, yr) - off - 2), h: 0 } : { x: B0.x, w: B0.w, y: B0.y, h: 0 };
+      b.h = i ? B0.y + B0.h - b.y : Math.min(B0.y + B0.h, Math.max(yl, yr) + off + 2) - B0.y;
+      const c = makeCanvas(Math.round(b.w + pad * 2), Math.round(b.h + pad * 2)), x = c.getContext("2d");
+      x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
+      const ox = pad - b.x, oy = pad - b.y, lw = Math.max(1, ppi / 60 * 1.2);
+      const ink = makeCanvas(W, H), ix = ink.getContext("2d"); ix.drawImage(m, 0, 0); ix.globalCompositeOperation = "source-in"; ix.fillStyle = "#000"; ix.fillRect(0, 0, W, H);
+      for (let a = 0; a < 8; a++) x.drawImage(ink, ox + Math.cos((a * Math.PI) / 4) * lw, oy + Math.sin((a * Math.PI) / 4) * lw);   // the cut line
+      const tint = makeCanvas(W, H), tx = tint.getContext("2d"); tx.drawImage(m, 0, 0); tx.globalCompositeOperation = "source-in";
+      tx.fillStyle = `rgb(${mat.rgb.map((v) => Math.round(v * 0.22 + 255 * 0.78)).join(",")})`; tx.fillRect(0, 0, W, H);
+      x.drawImage(tint, ox, oy);
+      x.save(); x.beginPath(); x.rect(0, 0, c.width, c.height); x.clip();   // sew line on the seam itself
+      const cl = makeCanvas(W, H), cx2 = cl.getContext("2d"); cx2.strokeStyle = "#c62828"; cx2.lineWidth = lw * 2; cx2.setLineDash([ppi * 0.15, ppi * 0.1]);
+      cx2.beginPath(); cx2.moveTo(S.x0, S.yAt(S.x0)); cx2.lineTo(S.x1, S.yAt(S.x1)); cx2.stroke(); cx2.globalCompositeOperation = "destination-in"; cx2.drawImage(m, 0, 0);
+      x.drawImage(cl, ox, oy); x.restore();
+      x.fillStyle = "#111"; x.font = `600 ${Math.round(ppi * 0.28)}px Helvetica, Arial, sans-serif`;
+      x.fillText(`${T.product} · front ${i ? "bottom" : "top"} piece · ${mat.name}`, pad, pad * 0.8);
+      return c;
+    });
+    const gap = Math.round(ppi * 0.4), Wt = Math.max(out[0].width, out[1].width), c = makeCanvas(Wt, out[0].height + out[1].height + gap), x = c.getContext("2d");
+    x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(out[0], 0, 0); x.drawImage(out[1], 0, out[0].height + gap);
+    return c;
+  }
   function renderTemplate(T, mats, opts) {
     const cv = makeCanvas(T.w, T.h), ctx = cv.getContext("2d"), ppi = T.pxPerInch || 60;
     // mats = [back panel, camo base, camo mid, camo top]; body fill first, then the camo pieces
     ctx.fillStyle = matStyle(ctx, mats[0], ppi); ctx.fillRect(0, 0, T.w, T.h); ctx.fillStyle = grain(ctx); ctx.fillRect(0, 0, T.w, T.h);
+    if (opts.colorblock && T.frameImg) drawColorBlock(ctx, T, opts.colorblock, ppi);
     if (opts.backMat && T.patternImgs && T.patternImgs.back) maskFill(ctx, T, T.patternImgs.back, matStyle(ctx, opts.backMat, ppi), false);   // logo pattern: back panel in its own leather
     T.slotImgs.forEach((im, i) => { if (im) maskFill(ctx, T, im, matStyle(ctx, mats[(i + 1) % mats.length], ppi), !T.printed); });   // printed camo: no raised edges
     if (T.slotImgs.length && !T.printed && (!T.design || T.design === "flag") && opts.camoStitch !== false) drawCamoStitches(ctx, T, mats, ppi);   // sewn camo and the flag: zigzag round every shape
@@ -1921,6 +2020,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     scatter: () => ["Body", "Marks"],
     pattern: (T) => (T && T.pattern && T.pattern.back ? ["Front leather", "Logo colour", "Back leather"] : ["Background", "Logo colour"]),
     painted: () => ["Back / sides"],
+    colorblock: () => ["Top leather", "Bottom leather", "Back leather"],
     camotext: () => ["Background", "Camo 1", "Camo 2", "Letter outline"],
     patch: () => ["Body", "Bottom patch", "Top patch"],
     flagtext: () => ["Background", "Letter outline"],
@@ -1969,6 +2069,15 @@ export function createStudio({ materials, furs, templates, proofs }) {
       add("houndstooth", "Houndstooth", [light, dark]);
       add("racing", "Racing Stripes", [d.main, smoothFor(d.thread), third]);
     };
+    // Color Block Split (plain layouts): A the club's main leather over its second colour, B white over the main
+    const pushColorBlock = (T, cw) => {
+      if (!COLORBLOCK_ON || !T.frameImg && !T.frame || /wine tote/i.test(T.product)) return;
+      const main = special.A.main, pool = picks.map(smoothFor);
+      const second = pool.find((m) => dE(m.rgb, main.rgb) > 40 && !(isLight(m) && lum(m.rgb) > 0.8)) || pool.find((m) => dE(m.rgb, main.rgb) > 40) || (isLight(main) ? NAVY : WHITE);
+      const top = cw === "A" ? main : (isLight(main) ? second : WHITE), bottom = cw === "A" ? second : main;
+      specs.push({ tpl: T.id, product: T.product, name: "Color Block Split", design: `${T.product} · Color Block Split`, cw, kind: "colorblock",
+        roles: KIND_ROLES.colorblock().map((label, i) => ({ label, mat: [top, bottom, top][i] })), colorblock: { ...COLORBLOCK_DEFAULT } });
+    };
     const specs = [];
     // quilted: a leather / thread pairing for each pattern, spread across the picks so no two match;
     // the two usual colourways first, then every other pick-on-pick (or white / black thread) pairing,
@@ -2005,7 +2114,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
         });
         return;
       }
-      else if (kind === "exotic") { r = [special[cw].body]; if (T.product === "Alignment Stick Cover") pushPin(T, cw); }   // alignment stick has no quilted layout
+      else if (kind === "exotic") { r = [special[cw].body]; if (T.product === "Alignment Stick Cover") pushPin(T, cw); else pushColorBlock(T, cw); }   // alignment stick has no quilted layout
       else if (kind === "stripes") r = [special.stripes[cw].body, ...special.stripes[cw].stripes];
       else if (kind === "tartan") r = [special.tartan[cw].body, ...special.tartan[cw].threads];
       else if (kind === "flag") r = [special.flag[cw].blue, special.flag[cw].red, special.flag[cw].white];
@@ -2188,11 +2297,12 @@ export function createStudio({ materials, furs, templates, proofs }) {
     if (spec.kind === "custom") return renderCustom(T, P, spec, fur, flatDpi);
     if (flatDpi) T = await hiTemplate(T60, flatDpi);
     CUR = { mats: r };
-    let mats, thread = null, stripes = null, tartan = null, pattern = null, paint = null, camotext = null, patch = null, quilt = null, pinstripe = null, stockPrint = null, number = null, backMat = null;
+    let mats, thread = null, stripes = null, tartan = null, pattern = null, paint = null, camotext = null, patch = null, quilt = null, pinstripe = null, stockPrint = null, number = null, backMat = null, colorblock = null;
     switch (spec.kind) {
       case "quilted": mats = [r[0], r[0], r[0], r[0]]; thread = r[1].hex; quilt = { pattern: "diamond", size: 1, ...(spec.quilt || {}) }; break;
       case "pinstripe": mats = [r[0], r[0], r[0], r[0]]; pinstripe = { gap: 0.4, width: 0.025, ...(spec.pinstripe || {}), color: r[1].hex }; break;
       case "exotic": mats = [r[0], r[0], r[0], r[0]]; break;
+      case "colorblock": { const bk = r[2] || r[0]; mats = [bk, bk, bk, bk]; colorblock = { ...COLORBLOCK_DEFAULT, ...(spec.colorblock || {}), top: r[0], bottom: r[1] || r[0], logoScale: spec.logoScale || logoScale || 1 }; break; }
       case "stripes": mats = [r[0], r[0], r[0], r[0]]; stripes = r.slice(1); break;
       case "tartan": mats = [r[0], r[0], r[0], r[0]]; tartan = r.slice(1).map((m) => m.hex); break;
       case "flag": mats = [r[0], r[2], r[1], r[0], r[2]]; break;   // [back, field, red stripes, canton, stars]
@@ -2222,7 +2332,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     STROKE = spec.logoStroke && spec.logoStroke.width > 0 ? spec.logoStroke : null; PPI = T.pxPerInch || 60;
     let flat;
     PXK = (T.pxPerInch || 60) / 60;
-    try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, stockPrint, number, backMat, handles: handleRole && handleRole.mat }); }
+    try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, stockPrint, number, backMat, colorblock, handles: handleRole && handleRole.mat }); }
     finally { ACTIVE = null; STROKE = null; PXK = 1; }
     if (flatDpi) return { flat, dpi: T.pxPerInch };
     const canvas = P ? renderProof(P, flat, fur, handleRole && handleRole.mat) : flat;
@@ -2483,6 +2593,13 @@ export function createStudio({ materials, furs, templates, proofs }) {
     loadBlob, processLogo, eraseAt, undoErase, resetLogo, nearest, generate, sheet,
     plan, renderSpec, renderFlat, restoreLogo, matById, toneMark,
     setCustomArt, customArt, customTemplate, customProducts, fitCustomArt,
+    // Color Block Split: the two front pieces with 3/8" seam allowance, at print size
+    async colorBlockPieces(spec, dpi = 300, logoScale = 1) {
+      const T0 = templates.find((t) => t.id === spec.tpl); if (!T0) return null;
+      await loadTemplateAssets(T0); const r = spec.roles.map((x) => x.mat);
+      const T = await hiTemplate(T0, dpi);
+      return colorBlockPieces(T, { ...COLORBLOCK_DEFAULT, ...(spec.colorblock || {}), top: r[0], bottom: r[1] || r[0], logoScale: spec.logoScale || logoScale });
+    },
     renderTemplate, renderProof,   // exposed for tests / future tools
     roles: (tpl) => (tpl ? ["Back panel", "Camo base", "Camo mid", "Camo top"] : ["Body", "Accent", "Trim", "Extra"]),
   };
