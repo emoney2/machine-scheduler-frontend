@@ -654,24 +654,94 @@ export default function HeadcoverStudio() {
     if (!s.length) return showToast("Lock the designs you want first (Lock on each page).");
     downloadCanvas(sheetOf(s), `${slug(club)}_picks.png`);
   };
+  /* Save = one multi-page JR presentation PDF in the customer folder: a proof per page, and the
+     jrco-manifest.json attachment the order form reads (flat PNG in Drive, product, materials, fur),
+     the same handoff the Photoshop presentation exporter makes. */
+  const flatIds = useRef(new WeakMap());   // flat canvas -> { fileId, sha256 }, so a retry doesn't upload twice
+  const productType = (p) => String(p || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+  const invNameOf = (m) => (m && (m.inventoryName || (invMap && invMap[m.id]))) || "";
+  const furInvName = (f) => (f && (f.inventoryName || (furStock && furStock[f.id]))) || (f ? `${f.name} Fur` : "");
+  const designTitle = (spec) => String(spec.design || "").replace(new RegExp(`^${String(spec.product).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*·\\s*`), "");   // "Driver · Camo Text" -> "Camo Text"
+  const designMaterials = (spec) => {
+    const seen = new Set(), out = [];
+    spec.roles.forEach((r) => {
+      const m = r.mat;
+      if (!m || m.line === "Printed colour" || seen.has(m.id)) return;   // printed camo-text colours aren't stock
+      seen.add(m.id); out.push({ category: m.line || "", colorName: m.name || "", name: invNameOf(m), part: r.label });
+    });
+    return out.slice(0, 5);
+  };
+  const proofPage = (d) => {   // the 3D proof with a caption: club, product · design, the parts and fur
+    const c = d.canvas, cap = 112, out = document.createElement("canvas");
+    out.width = c.width; out.height = c.height + cap;
+    const g = out.getContext("2d");
+    g.fillStyle = "#fff"; g.fillRect(0, 0, out.width, out.height); g.drawImage(c, 0, 0);
+    g.fillStyle = "#e5e5e5"; g.fillRect(48, c.height, out.width - 96, 2);
+    g.fillStyle = "#111"; g.font = "600 30px Helvetica, Arial, sans-serif"; g.textBaseline = "top";
+    g.fillText(`${club.trim()}  ·  ${d.spec.product} · ${designTitle(d.spec)}`, 48, c.height + 20);
+    const f = furOf(d.spec), parts = d.spec.roles.map((r) => `${r.label}: ${r.mat.name}${r.mat.line && r.mat.line !== "Printed colour" ? ` ${r.mat.line}` : ""}`);
+    if (f) parts.push(`Fur: ${f.name}`);
+    g.fillStyle = "#555"; g.font = "22px Helvetica, Arial, sans-serif";
+    let line = "", y = c.height + 62;
+    parts.forEach((t) => { const nx = line ? `${line}   ·   ${t}` : t; if (g.measureText(nx).width > out.width - 96 && line) { g.fillText(line, 48, y); y += 28; line = t; } else line = nx; });
+    if (line) g.fillText(line, 48, y);
+    return new Promise((r) => out.toBlob(r, "image/jpeg", 0.9));
+  };
   const saveToFolder = async (choice) => {
     const name = club.trim();
     if (!name) return showToast("Type the club name first. It picks the customer folder.");
     const locked = designs.filter((d) => d.locked);
-    const list = locked.length ? locked : designs;
+    const list = (locked.length ? locked : designs).filter((d) => d.canvas);
     if (!list.length) return;
-    setSave({ state: "saving" });
+    setSave({ state: "saving", step: "Getting the designs ready…" });
     try {
-      const blob = await canvasToBlob(sheetOf(list));
+      const cfg = { withCredentials: true };
+      const out = [];
+      for (let i = 0; i < list.length; i++) {
+        const d = list[i];
+        let flat = d.flat;
+        if (!flat) { const r = await S.renderSpec(d.spec, optsFor(d.spec)); flat = r && r.flat; }
+        if (!flat) continue;
+        let stored = flatIds.current.get(flat);
+        if (!stored) {
+          setSave({ state: "saving", step: `Storing flat ${i + 1} of ${list.length}…` });
+          const T = S.templates.find((t) => t.id === d.spec.tpl);
+          const blob = await pngWithDpi(await canvasToBlob(flat), (T && T.pxPerInch) || 60);
+          const fd = new FormData();
+          fd.append("file", blob, "flat.png");
+          fd.append("name", `${name} - ${d.spec.product} - ${designTitle(d.spec)} ${d.spec.cw || ""} - ${d.uid}`.replace(/\s+/g, " ").trim());
+          const r = await axios.post(`${API_ROOT}/headcover-studio/flats`, fd, cfg);
+          stored = { fileId: r.data.fileId, sha256: r.data.sha256 };
+          flatIds.current.set(flat, stored);
+        }
+        const f = furOf(d.spec), hasFur = !!f;
+        out.push({ d, page: await proofPage(d), meta: {
+          designId: String(d.uid),
+          productType: productType(d.spec.product),
+          product: d.spec.product,
+          designName: designTitle(d.spec),
+          colorway: d.spec.cw || "",
+          artworkVersion: stored.sha256.slice(0, 12),
+          flatPngDriveFileId: stored.fileId,
+          flatPngSha256: stored.sha256,
+          sourcePsdDriveFileId: "",
+          printPdfDriveFileId: "",
+          materials: designMaterials(d.spec),
+          furColorName: hasFur ? furInvName(f) : "",
+          furColorHex: hasFur ? f.hex : "",
+          furColorRgb: hasFur ? f.rgb : null,
+        } });
+      }
+      if (!out.length) throw new Error("No designs to save.");
+      setSave({ state: "saving", step: `Building the ${out.length}-page PDF…` });
       const fd = new FormData();
-      fd.append("file", blob, "sheet.png");
       fd.append("club", name);
       fd.append("kind", locked.length ? "picks" : "concepts");
-      fd.append("materials", [...new Set(list.flatMap((d) => d.spec.roles.map((r) => r.mat)))].map((m) => `${m.name} (${m.line})`).join(", "));
-      if (fursIn(list)) fd.append("fur", fursIn(list));
+      fd.append("manifest", JSON.stringify({ presentationId: newId(), designs: out.map((o) => o.meta) }));
+      out.forEach((o, i) => fd.append(`page${i}`, o.page, `page${i + 1}.jpg`));
       if (choice?.folderId) fd.append("folderId", choice.folderId);
       if (choice?.create) fd.append("create", "1");
-      const r = await axios.post(`${API_ROOT}/headcover-studio/sheets`, fd, { withCredentials: true });
+      const r = await axios.post(`${API_ROOT}/headcover-studio/presentation`, fd, cfg);
       if (r.data?.needsChoice) setSave({ state: "choose", candidates: r.data.candidates || [], club: name });
       else setSave({ state: "done", ...r.data });
     } catch (e) {
@@ -891,7 +961,7 @@ export default function HeadcoverStudio() {
             </button>
             <button onClick={dlLocked}>Download locked</button>
             <button onClick={dlSheet}>Download all</button>
-            <button onClick={() => saveToFolder()} title="Saves the locked designs (or all, if none are locked) into the club's customer folder in Drive">Save to customer folder</button>
+            <button onClick={() => saveToFolder()} title="Saves the locked designs (or all, if none are locked) as one PDF, a design per page, in the club's customer folder. Upload that PDF on the order form.">Save to customer folder</button>
           </div>
           {!designs.length ? (
             <div className="empty-state"><div className="big">Every design is deleted.</div><button className="on" onClick={() => buildBatch({ next: true })}>Create new ones</button></div>
@@ -1254,13 +1324,14 @@ export default function HeadcoverStudio() {
       {save && (
         <div className="modal" onClick={(e) => { if (e.target.classList.contains("modal") && save.state !== "saving") setSave(null); }}>
           <div className="box">
-            {save.state === "saving" && <><h3>Saving…</h3><div className="small">Uploading the proof sheet to the customer folder.</div></>}
+            {save.state === "saving" && <><h3>Saving…</h3><div className="small">{save.step || "Saving the presentation PDF to the customer folder."}</div></>}
             {save.state === "done" && (
               <>
                 <h3>Saved</h3>
                 <div className="small">
                   {save.createdFolder ? "Created a new customer folder " : "Saved to "}
-                  <b>Design / {save.folderName}</b>{save.createdFolder ? " and saved the sheet there." : "."}
+                  <b>Design / {save.folderName}</b>{save.createdFolder ? " and saved the PDF there." : "."}
+                  {save.pages ? ` ${save.pages} page${save.pages > 1 ? "s" : ""}, one design each. Upload this PDF on the order form to fill in the flat, product, materials and fur.` : ""}
                 </div>
                 <div style={{ marginTop: 10, fontSize: 14 }}><a href={save.webViewLink} target="_blank" rel="noreferrer">{save.fileName}</a></div>
                 <button className="opt" onClick={() => setSave(null)}>Close</button>
