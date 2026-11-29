@@ -1052,7 +1052,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const L = numberLayout(TT, N, dpi), s = logoScale / 2.2;
     const map = own ? mergeMaps(LOGO.map, own) : null; ACTIVE = map ? { map, canvas: recolor(map) } : null; PPI = dpi;
     STROKE = spec.logoStroke && spec.logoStroke.width > 0 ? spec.logoStroke : null;
-    try { drawLogo(o, L.cx, L.logoY, Math.min(L.B.w * 0.62, L.logoW * 1.6) * s, L.logoW * s, r[0], {}); } finally { ACTIVE = null; STROKE = null; PPI = ppi; }
+    try { drawLogo(o, L.cx, L.logoY, Math.min(L.B.w * 0.68, L.logoW * 1.6) * s, L.logoW * s, r[0], {}); } finally { ACTIVE = null; STROKE = null; PPI = ppi; }
     return out;
   }
   async function renderPrint(spec, dpi = 300, onStep) {
@@ -1156,25 +1156,54 @@ export function createStudio({ materials, furs, templates, proofs }) {
     // wood, e.g. the hybrid)
     const cx = T.logo ? T.logo.x + T.logo.w / 2 : B.cx;
     const bandY = B.y0 + B.h * 0.53, bandTop = (x) => bandY - (x - cx) * tn - half, bandBot = (x) => bandY - (x - cx) * tn + half;
-    const logoW = Math.min(B.w * 0.46, ppi * 2.0), logoY = (bandBot(cx) + half * 0.6 + B.y1 - B.h * 0.06) / 2;
+    const logoW = Math.min(B.w * 0.54, ppi * 2.4), logoY = (bandBot(cx) + half * 0.6 + B.y1 - B.h * 0.06) / 2;
     return { B, cx, text, bw, ang, bandY, bandTop, bandBot, logoY, logoW,
       nh: Math.min(B.h * 0.4, ppi * 5.2) * 0.8 * (T.product === "Hybrid" ? 0.85 : 1) * (N.size || 1), maxW: B.w * 0.5 };
   }
   // a zigzag stitch along a closed outline (points ~1px apart, solid on the right of travel): mostly on the
   // piece, just over its edge, like the Circle Patch
-  function zigzagAlong(x, loop, ppi) {
+  function zigzagAlong(x, loop, ppi, keep) {   // keep(px, py, nx, ny): false lifts the needle there (nothing sewn)
     const amp = ppi * 0.075, over = ppi * 0.015, per = ppi * 0.085, step = per / 2;
     const L = [0]; for (let i = 1; i <= loop.length; i++) { const a = loop[i - 1], b = loop[i % loop.length]; L.push(L[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1])); }
     const tot = L[L.length - 1], n = Math.max(8, Math.round(tot / step) & ~1);
-    let k = 0; x.beginPath();
+    let k = 0, up = false; x.beginPath();
     for (let j = 0; j <= n; j++) {
       const d = (j / n) * tot; while (k < loop.length - 1 && L[k + 1] < d) k++;
       const a = loop[k], b = loop[(k + 1) % loop.length], t = (d - L[k]) / ((L[k + 1] - L[k]) || 1);
       const px = a[0] + (b[0] - a[0]) * t, py = a[1] + (b[1] - a[1]) * t;
       const wn = Math.max(3, Math.round(per * 0.7)), p0 = loop[(k - wn + loop.length * 4) % loop.length], p1 = loop[(k + wn + 1) % loop.length], dx = p1[0] - p0[0], dy = p1[1] - p0[1], dl = Math.hypot(dx, dy) || 1;   // direction over about one stitch, so the zigzag runs smooth
       const nx = -dy / dl, ny = dx / dl, off = j % 2 ? amp : -over;   // + = into the piece
-      if (j) x.lineTo(px + nx * off, py + ny * off); else x.moveTo(px + nx * off, py + ny * off);
+      if (keep && !keep(px, py, nx, ny)) { up = true; continue; }
+      if (j && !up) x.lineTo(px + nx * off, py + ny * off); else x.moveTo(px + nx * off, py + ny * off);
+      up = false;
     }
+  }
+  // Camo: every camo shape is a leather piece zigzag-stitched on. Each edge is sewn once, by the piece on top
+  // there, in a thread one shade darker than that piece; edges along the panel's outline are left to the seam.
+  function drawCamoStitches(ctx, T, mats, ppi) {
+    const W = T.w, H = T.h;
+    if (!T._camoSt) {
+      const own = new Int8Array(W * H).fill(-1), datas = T.slotImgs.map((im) => { if (!im) return null; const c = makeCanvas(W, H), x = c.getContext("2d"); x.drawImage(im, 0, 0, W, H); return x.getImageData(0, 0, W, H).data; });
+      datas.forEach((d, i) => { if (d) for (let p = 0; p < W * H; p++) if (d[p * 4 + 3] > 128) own[p] = i; });   // later slots sit on top
+      const loops = datas.map((d) => { const l = []; if (d) traceMark(d, W, H, 0.7, l); return l; });
+      T._camoSt = { own, loops };
+    }
+    const { own, loops } = T._camoSt, far = Math.max(2, ppi * 0.06), edge = Math.max(3, ppi * 0.12);
+    const at = (x, y) => { const xi = Math.round(x), yi = Math.round(y); return xi < 0 || yi < 0 || xi >= W || yi >= H ? -1 : own[yi * W + xi]; };
+    const lw = Math.max(1, ppi * 0.024);
+    ctx.save(); ctx.lineJoin = "round"; ctx.lineCap = "round";
+    loops.forEach((ls, i) => {
+      const m = mats[(i + 1) % mats.length]; if (!m) return;
+      const thread = rgbToHex(m.rgb.map((v) => v * (lum(m.rgb) > 0.3 ? 0.86 : 0.78)));
+      // sew here only if the other side is a lower piece (not one on top, not off the panel)
+      const keep = (px, py, nx, ny) => { const o = at(px - nx * far, py - ny * far); if (o < 0 || o > i) return false;
+        return at(px - nx * edge, py - ny * edge) >= 0 && at(px + nx * edge * 1.5, py + ny * edge * 1.5) >= 0; };
+      ls.forEach((lp) => {
+        zigzagAlong(ctx, lp.map(([a, b]) => [a + ppi * 0.006, b + ppi * 0.012]), ppi, keep); ctx.strokeStyle = "rgba(0,0,0,.28)"; ctx.lineWidth = lw * 1.5; ctx.stroke();
+        zigzagAlong(ctx, lp, ppi, keep); ctx.strokeStyle = thread; ctx.lineWidth = lw; ctx.stroke();
+      });
+    });
+    ctx.restore();
   }
   // a leather piece sewn on: its shape filled with the leather, a soft raised shadow, and a zigzag all round its
   // edge (holes included) in a thread one shade darker than the leather
@@ -1514,6 +1543,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     // mats = [back panel, camo base, camo mid, camo top]; body fill first, then the camo pieces
     ctx.fillStyle = matStyle(ctx, mats[0], ppi); ctx.fillRect(0, 0, T.w, T.h); ctx.fillStyle = grain(ctx); ctx.fillRect(0, 0, T.w, T.h);
     T.slotImgs.forEach((im, i) => { if (im) maskFill(ctx, T, im, matStyle(ctx, mats[(i + 1) % mats.length], ppi), !T.printed); });   // printed camo: no raised edges
+    if (T.slotImgs.length && !T.printed && !T.design && opts.camoStitch !== false) drawCamoStitches(ctx, T, mats, ppi);   // sewn camo: zigzag round every shape
     if (T.patternImgs && opts.pattern && LOGO.canvas) drawLogoPattern(ctx, T, opts.pattern, ppi);
     if (T.camotext && opts.camotext && T.camoTile) drawCamoText(ctx, T, opts.camotext, ppi);
     if (T.patternImgs && opts.number) drawNumber(ctx, T, opts.number, ppi);
@@ -1589,7 +1619,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     }
     if (T.patternImgs && opts.number && LOGO.canvas) {   // Old School Number: logo under the number
       const L = numberLayout(T, opts.number, T.pxPerInch || 60), s = opts.logoScale / 2.2;
-      drawLogo(ctx, L.cx, L.logoY, Math.min(L.B.w * 0.62, L.logoW * 1.6) * s, L.logoW * s, mats[0], { tint: opts.oneColor ? pickThread({ body: mats[0], accent: mats[1], trim: mats[2], extra: mats[3] }) : null });
+      drawLogo(ctx, L.cx, L.logoY, Math.min(L.B.w * 0.68, L.logoW * 1.6) * s, L.logoW * s, mats[0], { tint: opts.oneColor ? pickThread({ body: mats[0], accent: mats[1], trim: mats[2], extra: mats[3] }) : null });
     }
     if (T.logo && LOGO.canvas && (!T.patternImgs || (opts.pattern && opts.pattern.emboss)) && !opts.noLogo && !T.patch) {
       const s = opts.logoScale, g = T.logoGround >= 0 ? mats[(T.logoGround + 1) % mats.length] : mats[0];
