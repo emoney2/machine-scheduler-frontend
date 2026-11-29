@@ -1,3 +1,6 @@
+# headcoverstudio.jrcogolf.com only serves the customer links from Headcover Studio QR codes
+https://headcoverstudio.jrcogolf.com/designs/* https://machine-scheduler-backend.onrender.com/share/:splat 200!
+https://headcoverstudio.jrcogolf.com/* https://www.jrcogolf.com 301!
 /login  https://machine-scheduler-backend.onrender.com/login  200!
 /logout https://machine-scheduler-backend.onrender.com/logout  200!
 /api/*  https://machine-scheduler-backend.onrender.com/api/:splat  200!
