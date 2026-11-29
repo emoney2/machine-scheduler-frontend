@@ -2126,6 +2126,54 @@ export function createStudio({ materials, furs, templates, proofs }) {
     return H2;
   }
   // the production flat for one design at print resolution (the design exactly as on screen, without the 3D proof)
+  /* ----- Custom art: a finished layout (course drawing, hole map, mascot) already laid out on the cut pattern ----- */
+  // the art is placed over the template by spec.custom.fit {x, y, w, rot} in template pixels; the template's cut
+  // lines go on top so a misplaced layout shows. The production flat is the uploaded file itself, not this.
+  const CUSTOM_ART = new Map();
+  const setCustomArt = (id, img) => { if (id && img) CUSTOM_ART.set(id, img); };
+  const customArt = (id) => CUSTOM_ART.get(id) || null;
+  const customTemplate = (product) => {
+    const all = templates.filter((t) => t.product === product);
+    return all.find((t) => /^exotic-/.test(t.id)) || all.find((t) => !t.design && !(t.slots && t.slots.length)) || all[0] || null;
+  };
+  const customProducts = () => [...new Set(templates.map((t) => t.product))].filter((p) => proofs.some((x) => x.name === p));
+  // bounding box of what is drawn (not white / not clear), on a small copy
+  function inkBox(img, isFrame) {
+    const k = Math.min(1, 700 / Math.max(img.width, img.height)), c = makeCanvas(Math.max(1, Math.round(img.width * k)), Math.max(1, Math.round(img.height * k))), x = c.getContext("2d");
+    x.drawImage(img, 0, 0, c.width, c.height);
+    const d = x.getImageData(0, 0, c.width, c.height).data; let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+    for (let y = 0; y < c.height; y++) for (let xx = 0; xx < c.width; xx++) {
+      const i = (y * c.width + xx) * 4, a = d[i + 3], ink = isFrame ? a > 60 : a > 40 && Math.min(d[i], d[i + 1], d[i + 2]) < 236;
+      if (ink) { if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    }
+    if (x1 < 0) return null;
+    return { x: x0 / k, y: y0 / k, w: (x1 - x0 + 1) / k, h: (y1 - y0 + 1) / k };
+  }
+  // line the art's drawing up with the template's cut lines: same width, centred (rot 0)
+  async function fitCustomArt(tplId, img) {
+    const T = templates.find((t) => t.id === tplId); if (!T || !img) return null;
+    await loadTemplateAssets(T);
+    const fb = T.frameImg ? inkBox(T.frameImg, true) : null, ab = inkBox(img, false);
+    if (!fb || !ab) { const w = Math.min(T.w, (T.h * img.width) / img.height); return { x: (T.w - w) / 2, y: (T.h - (w * img.height) / img.width) / 2, w, rot: 0 }; }
+    const s = Math.min(fb.w / ab.w, fb.h / ab.h), w = img.width * s;   // art px -> template px
+    return { x: fb.x + fb.w / 2 - (ab.x + ab.w / 2) * s, y: fb.y + fb.h / 2 - (ab.y + ab.h / 2) * s, w, rot: 0 };
+  }
+  function drawCustomArt(ctx, img, f, k = 1) {
+    const w = f.w * k, h = (w * img.height) / img.width;
+    ctx.save(); ctx.translate(f.x * k + w / 2, f.y * k + h / 2); ctx.rotate(((f.rot || 0) * Math.PI) / 180);
+    ctx.drawImage(img, -w / 2, -h / 2, w, h); ctx.restore();
+  }
+  async function renderCustom(T, P, spec, fur, flatDpi) {
+    const C = spec.custom || {}, img = customArt(C.fileId);
+    const flat = makeCanvas(T.w, T.h), x = flat.getContext("2d");
+    x.fillStyle = "#fff"; x.fillRect(0, 0, T.w, T.h);
+    if (img) drawCustomArt(x, img, C.fit || (await fitCustomArt(T.id, img)) || { x: 0, y: 0, w: T.w, rot: 0 });
+    else { x.fillStyle = "#999"; x.font = `${Math.round(T.w / 24)}px Helvetica, Arial, sans-serif`; x.textAlign = "center"; x.fillText("Custom art loading…", T.w / 2, T.h / 2); }
+    if (T.frameImg) x.drawImage(T.frameImg, 0, 0);
+    if (flatDpi) return { flat, dpi: T.pxPerInch || 60 };
+    const canvas = P ? renderProof(P, flat, fur, null) : flat;
+    return { flat, canvas, proof: canvas };
+  }
   async function renderFlat(spec, opts, dpi = 300) {
     return renderSpec(spec, { ...opts, flatDpi: dpi });
   }
@@ -2137,6 +2185,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     // "Handles" (wine tote) is a proof-only part: kept out of the design's own colours
     const r = spec.roles.filter((x) => x.label !== "Handles").map((x) => x.mat), handleRole = spec.roles.find((x) => x.label === "Handles");
     await Promise.all([ensureTiles([...r, fur, WHITE, BLACK, NAVY, ...(handleRole ? [handleRole.mat] : [])]), loadTemplateAssets(T), P && !flatDpi ? loadProofAssets(P) : null]);
+    if (spec.kind === "custom") return renderCustom(T, P, spec, fur, flatDpi);
     if (flatDpi) T = await hiTemplate(T60, flatDpi);
     CUR = { mats: r };
     let mats, thread = null, stripes = null, tartan = null, pattern = null, paint = null, camotext = null, patch = null, quilt = null, pinstripe = null, stockPrint = null, number = null, backMat = null;
@@ -2433,6 +2482,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     brushStart, brushAt, brushEnd, setLogoColors, logoWith, mergeMaps, logoSnapshot, logoRestore, trimLogo,
     loadBlob, processLogo, eraseAt, undoErase, resetLogo, nearest, generate, sheet,
     plan, renderSpec, renderFlat, restoreLogo, matById, toneMark,
+    setCustomArt, customArt, customTemplate, customProducts, fitCustomArt,
     renderTemplate, renderProof,   // exposed for tests / future tools
     roles: (tpl) => (tpl ? ["Back panel", "Camo base", "Camo mid", "Camo top"] : ["Body", "Accent", "Trim", "Extra"]),
   };

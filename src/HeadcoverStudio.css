@@ -340,3 +340,10 @@
 
 .hcs .editfoot { display: flex; gap: 8px; justify-content: space-between; align-items: center; }
 .hcs .editfoot .primary { flex: 1; }
+.hcs .filebtn { display: inline-flex; align-items: center; justify-content: center; padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: pointer; font: inherit; }
+.hcs .filebtn.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+.hcs .filebtn.disabled { opacity: .6; pointer-events: none; }
+.hcs .custombox { max-width: 520px; }
+.hcs .dstat.art-sketch { background: #fff3d6; color: #8a5a00; }
+.hcs .dstat.art-progress { background: #e6eefc; color: #234b9b; }
+.hcs .dstat.art-final { background: #e3f4e6; color: #1d6b35; }

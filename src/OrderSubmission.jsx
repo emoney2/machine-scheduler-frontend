@@ -658,6 +658,10 @@ export default function OrderSubmission() {
         setJrUsedRasterizedPageFlat(false);
       } else if (design?.idKind === "studio" && design.studio && jrPresentationInfo?.studio) {
         // Headcover Studio design: redraw its 300 dpi production flat from the recipe saved in the PDF.
+        // (custom art: the uploaded full-size layout is the flat; check it's the finished art first)
+        const customArt = design.studio?.spec?.kind === "custom" ? design.studio.spec.custom || {} : null;
+        if (customArt && customArt.status !== "final" &&
+            !window.confirm(`This custom design is still marked "${customArt.status === "progress" ? "Art in progress" : "Sketch"}" in Headcover Studio.\n\nUse the art as it is for this order?`)) return;
         try {
           const { rebuildFlat } = await import("./headcoverStudio/rebuild");
           const pngBlob = await rebuildFlat(jrPresentationInfo.studio, design.studio, 300);

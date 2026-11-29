@@ -2,12 +2,22 @@
 // so print-size flats are only ever made for designs that get ordered, on the computer that submits the order.
 import { loadStudioData, createStudio, canvasToBlob, pngWithDpi } from "./engine";
 import { unpackSpec } from "./sessions";
+import { API_ROOT } from "../apiRoot";
 
 const DATA_BASE = `${process.env.PUBLIC_URL || ""}/headcover-studio`;
 let studioP = null;
 const studio = () => (studioP = studioP || loadStudioData(DATA_BASE).then(createStudio).catch((e) => { studioP = null; throw e; }));
 
 const dataUrlToBlob = async (u) => (await fetch(u)).blob();
+
+// custom art: the uploaded layout (kept full size in Drive) is the production flat as it is
+async function customArtFlat(C) {
+  if (!C.fileId) throw new Error("This custom design has no art file.");
+  const res = await fetch(`${API_ROOT}/headcover-studio/custom-art/${encodeURIComponent(C.fileId)}`, { credentials: "include" });
+  if (!res.ok) throw new Error("The custom art couldn't be loaded from Drive.");
+  const b = await res.blob();   // the server already wrote its dpi into the PNG
+  return b.type === "image/png" ? b : new Blob([b], { type: "image/png" });
+}
 
 /**
  * @param {object} common   manifest "studio" block: { club, logoMap, ... } plus logoDataUrl / courseDataUrl from the PDF
@@ -17,6 +27,7 @@ const dataUrlToBlob = async (u) => (await fetch(u)).blob();
  */
 export async function rebuildFlat(common, recipe, dpi = 300) {
   if (!common || !recipe || !recipe.spec) throw new Error("This design has no studio recipe.");
+  if (recipe.spec.kind === "custom") return customArtFlat(recipe.spec.custom || {});
   const S = await studio();
   if (!common.logoDataUrl) throw new Error("The studio logo is missing from this PDF.");
   await S.restoreLogo(await dataUrlToBlob(common.logoDataUrl));
