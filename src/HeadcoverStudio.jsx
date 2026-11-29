@@ -160,6 +160,11 @@ export default function HeadcoverStudio() {
   const [flatView, setFlatView] = useState(false);
   const [editing, setEditing] = useState(false);
   const [pickRole, setPickRole] = useState(null);     // role index being changed in the editor
+  useEffect(() => {   // the material list opens right under the part: bring the part to the top of the panel
+    if (pickRole == null) return;
+    const t = setTimeout(() => document.querySelector(`.hcs .editor .role[data-role="${pickRole}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" }), 40);
+    return () => clearTimeout(t);
+  }, [pickRole]);
   const [pickLine, setPickLine] = useState("Your colors");
   const [pickQuery, setPickQuery] = useState("");
   const [swapped, setSwapped] = useState(false);
@@ -300,20 +305,30 @@ export default function HeadcoverStudio() {
   // phones and tablets have no Ctrl+V. Two ways in: the paste box (press and hold → Paste, which fires a
   // normal paste event) and the Paste button (reads the clipboard directly where the browser allows it).
   const pasteBoxRef = useRef(null);
-  const clearPasteBox = () => { if (pasteBoxRef.current) pasteBoxRef.current.innerHTML = ""; pasteBoxRef.current?.blur(); };
+  const clearPasteBox = () => { if (pasteBoxRef.current) pasteBoxRef.current.innerHTML = ""; pasteBoxRef.current?.blur(); setPasteHelp(false); };
   const loadUrl = useCallback(async (src) => {
-    try {
+    try {   // straight from the site when it allows it
       const r = await fetch(src, src.startsWith("data:") ? undefined : { mode: "cors" });
       if (!r.ok) throw new Error(r.status);
-      loadBlob(await r.blob());
+      const b = await r.blob();
+      if (!b.type.startsWith("image/")) throw new Error("not an image");
+      return loadBlob(b);
+    } catch { /* most sites (Google Images included) block that: fetch it through our server instead */ }
+    if (src.startsWith("data:")) return showToast("Couldn't read that picture. Try “Photo / file”.");
+    try {
+      setStatus("Getting the picture…");
+      const r = await axios.get(`${API_ROOT}/headcover-studio/fetch-image`, { params: { url: src }, responseType: "blob", withCredentials: true });
+      loadBlob(r.data);
     } catch {
-      showToast("That site won't share the picture by link. Save the image to Photos, then use “Choose photo”.");
+      showToast("Couldn't get that picture from the site. Save it to Photos / your computer, then use “Photo / file”.");
     }
   }, [loadBlob, showToast]);
   const isTouch = typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
   const canClipboard = typeof navigator !== "undefined" && !!(navigator.clipboard && navigator.clipboard.read);
+  const [pasteHelp, setPasteHelp] = useState(false);   // the press-and-hold paste box, only when the Paste button can't read the clipboard
+  const showPasteBox = (msg) => { setPasteHelp(true); setTimeout(() => pasteBoxRef.current?.focus(), 30); if (msg) showToast(msg); };
   const pasteFromClipboard = async () => {
-    if (!canClipboard) { pasteBoxRef.current?.focus(); showToast("Press and hold the box → Paste."); return; }
+    if (!canClipboard) { showPasteBox(isTouch ? "Press and hold the box → Paste." : "Press Ctrl+V (⌘V on a Mac) to paste."); return; }
     try {
       const items = await navigator.clipboard.read();
       for (const it of items) {
@@ -330,8 +345,7 @@ export default function HeadcoverStudio() {
       showToast("No picture on the clipboard. Press and hold the logo image → Copy, then tap Paste again.");
     } catch (err) {
       // Safari asks with a small "Paste" bubble first; if it was dismissed, or the browser refuses, use the box
-      pasteBoxRef.current?.focus();
-      showToast("Tap the small “Paste” bubble when it appears, or press and hold the paste box → Paste.");
+      showPasteBox(isTouch ? "Tap the small “Paste” bubble when it appears, or press and hold the box → Paste." : "Press Ctrl+V (⌘V on a Mac) to paste.");
     }
   };
 
@@ -795,7 +809,7 @@ export default function HeadcoverStudio() {
             ) : (
               <div className="hint">
                 {isTouch ? (
-                  <><b>Add a logo</b><br />Press and hold the logo picture → Copy,<br />then press and hold the box below → Paste<br />
+                  <><b>Add a logo</b><br />Press and hold the logo picture → Copy,<br />then tap <b>Paste logo</b><br />
                     <span className="small">or tap here to pick a photo / file</span></>
                 ) : (
                   <><b>Paste a logo</b><br />Copy it from Google Images, then press <kbd>Ctrl</kbd>+<kbd>V</kbd><br />
@@ -807,15 +821,17 @@ export default function HeadcoverStudio() {
           <input type="file" ref={fileRef} accept="image/*" hidden
             onChange={(e) => { if (e.target.files[0]) loadBlob(e.target.files[0]); e.target.value = ""; }} />
           <div className="pasterow">
+            <button className="pastebtn" onClick={pasteFromClipboard}>📋 Paste logo</button>
+            <button onClick={() => fileRef.current?.click()}>Photo / file</button>
+          </div>
+          <div className={"pasterow pastehelp" + (pasteHelp ? "" : " hidden")}>
             <div ref={pasteBoxRef} className="pastebox" contentEditable suppressContentEditableWarning
               onInput={() => {   // some browsers drop the pasted picture straight into the box instead of a paste event
                 const el = pasteBoxRef.current, im = el && el.querySelector("img");
                 if (im && im.src) { const src = im.src; clearPasteBox(); loadUrl(src); } else if (el) el.textContent = "";
               }}
               onDrop={(e) => e.preventDefault()}
-              data-ph="Press and hold here → Paste" />
-            <button onClick={pasteFromClipboard}>Paste</button>
-            <button onClick={() => fileRef.current?.click()}>Photo / file</button>
+              data-ph={isTouch ? "Press and hold here → Paste" : "Click here, then Ctrl+V"} />
           </div>
           {logoView && (
             <div className="row">
@@ -968,7 +984,7 @@ export default function HeadcoverStudio() {
             </button>
             <button onClick={dlLocked}>Download locked</button>
             <button onClick={dlSheet}>Download all</button>
-            <button onClick={() => saveToFolder()} title="Saves the locked designs (or all, if none are locked) as one PDF, a design per page, in the club's customer folder. Upload that PDF on the order form.">Save to customer folder</button>
+            <button className="savebtn" onClick={() => saveToFolder()} title="Saves the locked designs (or all, if none are locked) as one PDF, a design per page, in the club's customer folder. Upload that PDF on the order form.">Save to customer folder</button>
           </div>
           {!designs.length ? (
             <div className="empty-state"><div className="big">Every design is deleted.</div><button className="on" onClick={() => buildBatch({ next: true })}>Create new ones</button></div>
@@ -1015,13 +1031,30 @@ export default function HeadcoverStudio() {
                 <div className="editor">
                   <h3>Edit design</h3>
                   <div className="small">Click a part, then pick its material. Edited designs are locked so “Create new ones” keeps them.</div>
-                  {cur.spec.roles.map((r, k) => (
-                    <div key={k} className={"role" + (pickRole === k ? " on" : "")} onClick={() => setPickRole(pickRole === k ? null : k)}>
+                  {cur.spec.roles.map((r, k) => (<React.Fragment key={k}>
+                    <div className={"role" + (pickRole === k ? " on" : "")} onClick={() => setPickRole(pickRole === k ? null : k)} data-role={k}>
                       <span className="sw" style={tileBg(r.mat)} />
                       <span className="rl"><span className="small">{r.label}</span><br /><b>{r.mat.name}</b> <span className="small">{r.mat.line}</span></span>
                       <span className="chev">{pickRole === k ? "▾" : "▸"}</span>
                     </div>
-                  ))}
+                    {pickRole === k && (
+                      <div className="picker">
+                        <div className="lines">
+                          {["Your colors", ...lines].map((l) => <button key={l} className={l === pickLine ? "on" : ""} onClick={() => setPickLine(l)}>{l}</button>)}
+                        </div>
+                        <input type="text" value={pickQuery} onChange={(e) => { setPickQuery(e.target.value); if (pickLine === "Your colors") setPickLine("All"); }} placeholder="Search all materials" />
+                        <div className="lib">
+                          {pickPool.map((m) => (
+                            <div key={m.id} className={"swt" + (cur.spec.roles[pickRole]?.mat?.id === m.id ? " sel" : "") + (invMap && !invMap[m.id] ? " noinv" : "")}
+                              onClick={() => setRole(pickRole, m)} title={`${m.name} · ${m.line}`}>
+                              <div className="t" style={tileBg(m)} />
+                              <div className="nm">{m.name}</div><div className="ln">{m.line}</div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </React.Fragment>))}
                   {cur.spec.kind !== "pattern" && cur.spec.kind !== "patch" && (() => {
                     const v = cur.spec.logoScale || logoSize / 100;
                     return (
@@ -1310,23 +1343,6 @@ export default function HeadcoverStudio() {
                         onClick={() => setDesignFur(f.id === fur?.id ? null : f)} />
                     ))}
                   </span>
-                  {pickRole != null && (
-                    <div className="picker">
-                      <div className="lines">
-                        {["Your colors", ...lines].map((l) => <button key={l} className={l === pickLine ? "on" : ""} onClick={() => setPickLine(l)}>{l}</button>)}
-                      </div>
-                      {pickLine !== "Your colors" && <input type="text" value={pickQuery} onChange={(e) => setPickQuery(e.target.value)} placeholder="Search materials" />}
-                      <div className="lib">
-                        {pickPool.map((m) => (
-                          <div key={m.id} className={"swt" + (cur.spec.roles[pickRole]?.mat?.id === m.id ? " sel" : "") + (invMap && !invMap[m.id] ? " noinv" : "")}
-                            onClick={() => setRole(pickRole, m)} title={`${m.name} · ${m.line}`}>
-                            <div className="t" style={tileBg(m)} />
-                            <div className="nm">{m.name}</div><div className="ln">{m.line}</div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
                   <button className="primary" onClick={() => { setEditing(false); setPickRole(null); }}>Done</button>
                 </div>
               )}
