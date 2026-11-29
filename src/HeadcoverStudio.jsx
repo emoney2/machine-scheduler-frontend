@@ -789,7 +789,9 @@ function HeadcoverStudioInner() {
   });
   const uuid = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : newId());
   // the customer's copy opens from a QR code: one link per session, made on this device so the code shows at once
-  const shareUrl = (t) => `${window.location.origin}/designs/${t}`;
+  // customer link on the JRCO domain (headcoverstudio.jrcogolf.com only serves /designs/*); local test builds keep their own host
+  const SHARE_HOST = /netlify\.app$|jrcogolf\.com$/.test(window.location.hostname) ? "https://headcoverstudio.jrcogolf.com" : window.location.origin;
+  const shareUrl = (t) => `${SHARE_HOST}/designs/${t}`;
   const [outbox, setOutbox] = useState([]);   // saves waiting to go up (no internet, or a folder to pick)
   const refreshOutbox = useCallback(async () => { try { setOutbox((await listJobs()).map((j) => ({ id: j.id, club: j.club, status: j.status, n: j.designs.length, error: j.error, flatsPending: j.flatsPending }))); } catch { /* storage unavailable */ } }, []);
   const pendingCanvas = useRef(new Map());   // outbox design key -> its canvas, so a later save reuses the uploaded flat
