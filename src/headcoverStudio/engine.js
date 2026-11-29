@@ -1325,6 +1325,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     if (o > 0) leatherPiece(ctx, T, (x) => draw(x, o), outMat, ppi, front);
     leatherPiece(ctx, T, (x) => draw(x, 0), numMat, ppi, front);
   }
+  const WORD_GAP = 0.22;   // extra space between words, x the letter height (on top of the two letter gaps)
   function drawCamoText(ctx, T, C, ppi) {
     if (T.camotext.spots) { T.camotext.spots.forEach((sp) => drawCamoText(ctx, { ...T, camotext: { ...T.camotext, ...sp, spots: null } }, C, ppi)); return; }   // e.g. blade: one word on each side
     if (T.camotext.taper) return drawCamoTaper(ctx, T, C, ppi);
@@ -1337,19 +1338,20 @@ export function createStudio({ materials, furs, templates, proofs }) {
     // letters measured by their ink (not advance widths): in the Oakmont file an O is 0.43 x the letter height and the
     // gap between letters is 0.128 x the letter height
     let capPx = B.thick * (C.size || 1), gapK = C.spacing == null ? 0.128 : C.spacing;
-    const ink = chars.map((ch) => { const m = x.measureText(ch); return { l: m.actualBoundingBoxLeft || 0, w: (m.actualBoundingBoxLeft || 0) + (m.actualBoundingBoxRight || m.width) }; });
+    const ink = chars.map((ch) => { if (ch === " ") return { l: 0, w: 0 }; const m = x.measureText(ch); return { l: m.actualBoundingBoxLeft || 0, w: (m.actualBoundingBoxLeft || 0) + (m.actualBoundingBoxRight || m.width) }; });   // a space: no ink, just a set word gap (a font space stretched with the letters left big holes)
     const mo = x.measureText("O"), inkO = ((mo.actualBoundingBoxLeft || 0) + (mo.actualBoundingBoxRight || mo.width)) / cap100;   // per unit cap
     let wk = (0.43 / inkO) * (C.wide || 1);
+    const nSp = chars.filter((c) => c === " ").length;   // between words: the two letter gaps + WORD_GAP x the letter height
     if (B.fill) {   // stretch the letters along the length so the word runs the whole panel
       const inkSum = ink.reduce((a, b) => a + b.w, 0), cp = capPx;
-      wk = Math.max(wk, ((B.len - gapK * cp * (chars.length - 1)) / (inkSum * (cp / cap100))) * Math.min(1, C.wide || 1));
+      wk = Math.max(wk, ((B.len - gapK * cp * (chars.length - 1) - WORD_GAP * cp * nSp) / (inkSum * (cp / cap100))) * Math.min(1, C.wide || 1));
     }
-    const lenAt = (cp) => ink.reduce((a, b) => a + b.w, 0) * (cp / cap100) * wk + gapK * cp * (chars.length - 1);
+    const lenAt = (cp) => ink.reduce((a, b) => a + b.w, 0) * (cp / cap100) * wk + gapK * cp * (chars.length - 1) + WORD_GAP * cp * nSp;
     if (lenAt(capPx) > B.len) capPx *= B.len / lenAt(capPx);   // long names: smaller letters
     const fs = capPx * (100 / cap100); x.font = `${fs}px ${fam}`;
     const kf = (fs / 100) * wk, widths = ink.map((m) => m.w * kf), gap = gapK * capPx, total = lenAt(capPx), px = -total / 2;
     const glyph = (c, q, stroke, i) => { x.save(); x.translate(q + ink[i].l * kf, capPx / 2); x.scale(wk, 1); if (stroke) x.strokeText(c, 0, 0); else x.fillText(c, 0, 0); x.restore(); };
-    const each = (stroke) => { let q = px; chars.forEach((c, i) => { glyph(c, q, stroke, i); q += widths[i] + gap; }); };
+    const each = (stroke) => { let q = px; chars.forEach((c, i) => { if (c !== " ") glyph(c, q, stroke, i); q += widths[i] + gap + (c === " " ? WORD_GAP * capPx : 0); }); };
     x.fillStyle = "#000"; each(false);
     x.globalCompositeOperation = "source-in";
     if (C.fill && C.fill !== "camo") fillLetters(x, C, -total / 2, -capPx / 2, total, capPx, ppi);   // Flag Text: the flag inside the letters, laid along the word
@@ -1380,7 +1382,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const fam = "JRBlock, Impact, sans-serif";
     x.font = `100px ${fam}`;
     const cap100 = x.measureText("H").actualBoundingBoxAscent || 80, gapK = C.spacing == null ? 0.128 : C.spacing;
-    const ink = chars.map((ch) => { const m = x.measureText(ch); return { l: m.actualBoundingBoxLeft || 0, w: (m.actualBoundingBoxLeft || 0) + (m.actualBoundingBoxRight || m.width) }; });
+    const ink = chars.map((ch) => { if (ch === " ") return { l: 0, w: 0 }; const m = x.measureText(ch); return { l: m.actualBoundingBoxLeft || 0, w: (m.actualBoundingBoxLeft || 0) + (m.actualBoundingBoxRight || m.width) }; });   // a space: no ink, just a set word gap (a font space stretched with the letters left big holes)
     const mo = x.measureText("O"), wk0 = 0.43 / (((mo.actualBoundingBoxLeft || 0) + (mo.actualBoundingBoxRight || mo.width)) / cap100);
     const tAt = (s) => t0 + ((t1 - t0) * Math.min(B.len, Math.max(0, s + half))) / B.len;
     const lay = (sig, lam) => {   // returns glyph caps/positions and the end point
@@ -1388,7 +1390,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       chars.forEach((c, i) => {
         const u = (ink[i].w / cap100) * wk0 * sig; let cp = lam * tAt(p);
         for (let k = 0; k < 4; k++) cp = lam * tAt(p + (cp * u) / 2);
-        G.push({ c, i, p, cp }); p += cp * u + (i < chars.length - 1 ? gapK * cp : 0);
+        G.push({ c, i, p, cp }); p += cp * u + (i < chars.length - 1 ? gapK * cp : 0) + (c === " " ? WORD_GAP * cp : 0);
       });
       return { G, end: p };
     };
