@@ -6,7 +6,7 @@
  "pxPerInch": 60.0,
  "design": "stripes",
  "slots": [],
- "frame": null,
+ "frame": "frame.png",
  "fur": {
   "name": "Light Grey Fur",
   "mask": "fur.png"

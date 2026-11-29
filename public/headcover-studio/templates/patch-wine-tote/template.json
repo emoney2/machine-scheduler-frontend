@@ -18,5 +18,8 @@
   "cx": 550,
   "cy": 865,
   "r": 71
+ },
+ "handles": {
+  "mask": "handles.png"
  }
 }

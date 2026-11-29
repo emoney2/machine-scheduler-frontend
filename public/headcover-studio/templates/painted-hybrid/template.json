@@ -22,5 +22,6 @@
   "all": "paint-all.png",
   "front": "paint-front.png"
  },
- "paintArea": "front"
+ "paintArea": "front",
+ "frame": "frame.png"
 }

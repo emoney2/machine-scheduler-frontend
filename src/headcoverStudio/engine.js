@@ -177,6 +177,7 @@ function loadTemplateAssets(T) {
     T.frameImg = T.frame ? await loadImg(dir + T.frame) : null;
     T.slotImgs = await Promise.all(T.slots.map((s) => loadImg(dir + s.mask)));
     T.furImg = T.fur ? await loadImg(dir + T.fur.mask) : null;
+    T.handlesImg = T.handles ? await loadImg(dir + T.handles.mask) : null;   // wine tote: the handle strip, cut from the handle leather
     T.quiltShadeImg = T.quilt ? await loadImg(dir + T.quilt.shade) : null;
     T.stripeMaskImg = T.stripes ? await loadImg(dir + T.stripes.mask) : null;
     T.quiltStitchImg = T.quilt ? await loadImg(dir + T.quilt.stitch) : null;
@@ -1675,6 +1676,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     }
     if (T.frameImg) ctx.drawImage(T.frameImg, 0, 0);
     if (T.furImg && opts.fur) maskFill(ctx, T, T.furImg, matStyle(ctx, opts.fur, ppi), true);
+    if (T.handlesImg) maskFill(ctx, T, T.handlesImg, matStyle(ctx, opts.handles || mats[0], ppi), false);
     if (T.patch && opts.patch) drawPatch(ctx, T, opts.patch, ppi);
     if (T.scatter && LOGO.canvas) {   // scattered logo print (Farmington style): one colour, each mark turned
       const k = Math.min(opts.logoScale || 1, 1.15);   // the size slider can't push marks into each other
@@ -2073,6 +2075,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     H2.frameImg = up(T.frameImg, "line");
     H2.slotImgs = (T.slotImgs || []).map((im) => up(im, "mask"));
     H2.furImg = up(T.furImg, "mask");
+    H2.handlesImg = up(T.handlesImg, "mask");
     H2.quiltShadeImg = up(T.quiltShadeImg, "soft");
     H2.quiltStitchImg = up(T.quiltStitchImg, "line");
     H2.stripeMaskImg = up(T.stripeMaskImg, "mask");
@@ -2135,7 +2138,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     STROKE = spec.logoStroke && spec.logoStroke.width > 0 ? spec.logoStroke : null; PPI = T.pxPerInch || 60;
     let flat;
     PXK = (T.pxPerInch || 60) / 60;
-    try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, stockPrint, number }); }
+    try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, stockPrint, number, handles: handleRole && handleRole.mat }); }
     finally { ACTIVE = null; STROKE = null; PXK = 1; }
     if (flatDpi) return { flat, dpi: T.pxPerInch };
     const canvas = P ? renderProof(P, flat, fur, handleRole && handleRole.mat) : flat;

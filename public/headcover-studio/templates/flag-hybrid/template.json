@@ -23,7 +23,7 @@
    "mask": "slot-3.png"
   }
  ],
- "frame": null,
+ "frame": "frame.png",
  "fur": {
   "name": "Light Grey Fur",
   "mask": "fur.png"

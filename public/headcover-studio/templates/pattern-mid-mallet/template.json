@@ -20,5 +20,6 @@
  "pattern": {
   "all": "pattern-all.png",
   "front": "pattern-front.png"
- }
+ },
+ "frame": "frame.png"
 }

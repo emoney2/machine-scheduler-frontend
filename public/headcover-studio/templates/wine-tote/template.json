@@ -17,5 +17,8 @@
   "h": 68,
   "rot": 0
  },
- "frame": "frame.png"
+ "frame": "frame.png",
+ "handles": {
+  "mask": "handles.png"
+ }
 }

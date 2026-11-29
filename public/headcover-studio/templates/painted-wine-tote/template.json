@@ -19,5 +19,8 @@
   "all": "paint-all.png",
   "front": "paint-front.png"
  },
- "paintArea": "all"
+ "paintArea": "all",
+ "handles": {
+  "mask": "handles.png"
+ }
 }

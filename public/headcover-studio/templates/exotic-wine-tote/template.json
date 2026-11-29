@@ -14,5 +14,8 @@
  "frame": "frame.png",
  "design": "exotic",
  "slots": [],
- "logoFrom": "wine-tote"
+ "logoFrom": "wine-tote",
+ "handles": {
+  "mask": "handles.png"
+ }
 }

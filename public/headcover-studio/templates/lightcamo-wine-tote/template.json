@@ -37,5 +37,8 @@
   "White",
   "Light grey",
   "Grey"
- ]
+ ],
+ "handles": {
+  "mask": "handles.png"
+ }
 }

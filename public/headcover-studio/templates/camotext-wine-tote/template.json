@@ -37,5 +37,8 @@
    "h": 90,
    "rot": 0
   }
- ]
+ ],
+ "handles": {
+  "mask": "handles.png"
+ }
 }
