@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import axios from "axios";
 import { API_ROOT } from "./apiRoot";
 import {
-  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, PAINT_DEFAULT, CAMOTEXT_DEFAULT, PATCH_DEFAULT, patchLines, camoWord, NUMBER_DEFAULTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
+  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, PAINT_DEFAULT, CAMOTEXT_DEFAULT, PATCH_DEFAULT, patchLines, camoWord, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
 } from "./headcoverStudio/engine";
 import { matchInventory } from "./headcoverStudio/inventory";
 import { saveSession, getSession, deleteSession, listSessions, newId, packSpec, unpackSpec, thumbOf } from "./headcoverStudio/sessions";
@@ -74,7 +74,7 @@ function LogoColors({ palette, map, picks, onChange, extra }) {
 
 let UID = 0;
 const uid = () => `d${++UID}`;
-const specKey = (sp) => `${sp.tpl}|${sp.kind}|${(sp.quilt && sp.quilt.pattern) || ""}|${sp.roles.map((r) => r.mat && r.mat.id).join(",")}`;
+const specKey = (sp) => `${sp.tpl}|${sp.kind}|${(sp.quilt && sp.quilt.pattern) || sp.numberSlot || ""}|${sp.roles.map((r) => r.mat && r.mat.id).join(",")}`;
 const ago = (t) => {
   const m = Math.round((Date.now() - t) / 60000);
   if (m < 1) return "just now"; if (m < 60) return `${m} min ago`;
@@ -425,7 +425,7 @@ export default function HeadcoverStudio() {
     const s = studioRef.current;
     if (!s || !s.hasLogo() || !slots.some(Boolean)) return;
     const base = await s.plan({ slots, swapped, products, variant: 0 });
-    const place = (sp) => `${sp.tpl}|${sp.kind}|${(sp.quilt && sp.quilt.pattern) || ""}|${sp.cw}`;
+    const place = (sp) => `${sp.tpl}|${sp.kind}|${(sp.quilt && sp.quilt.pattern) || sp.numberSlot || ""}|${sp.cw}`;
     const locked = designs.filter((d) => d.locked);
     const used = new Set(locked.map((d) => specKey(d.spec)));
     const current = new Map(designs.filter((d) => !d.locked).map((d) => [place(d.spec), d]));
@@ -972,17 +972,30 @@ export default function HeadcoverStudio() {
                     );
                   })()}
                   {cur.spec.kind === "number" && (() => {   // Old School Number: the number, its size, the band, an optional outline
-                    const N = { ...NUMBER_DEFAULTS, ...(cur.spec.number || {}) }, def = { Driver: "1", Fairway: "3", Hybrid: "4" }[cur.spec.product] || "1";
+                    const N = { ...NUMBER_DEFAULTS, ...(cur.spec.number || {}) }, def = cur.spec.numberSlot || { Driver: "1", Fairway: "3", Hybrid: "X" }[cur.spec.product] || "1";
                     const setN = (q) => liveSpec({ ...cur.spec, number: { ...N, ...q } });
                     return (
                       <div className="patctl">
                         <div className="small">Number</div>
+                        <div className="lines" style={{ margin: "2px 0 6px" }}>
+                          {NUMBER_FONTS.map(([id, label]) => <button key={id} className={(N.font || "oldenglish") === id ? "on" : ""} onClick={() => setN({ font: id })}>{label}</button>)}
+                        </div>
                         <input type="text" maxLength={3} value={N.text === " " ? "" : N.text || def} placeholder="Number or letter" onChange={(e) => setN({ text: e.target.value.toUpperCase() || " " })} style={{ width: "100%", margin: "4px 0 6px", textTransform: "uppercase" }} />
                         <label className="patrow"><span>Number size<b>{Math.round(N.size * 100)}%</b></span>
                           <input type="range" min="0.6" max="1.3" step="0.02" value={N.size} onChange={(e) => setN({ size: +e.target.value })} /></label>
-                        <label className="patrow"><span>Outline<b>{N.outline ? `${N.outline.toFixed(2)}"` : "none"}</b></span>
-                          <input type="range" min="0" max="0.15" step="0.01" value={N.outline} onChange={(e) => setN({ outline: +e.target.value })} /></label>
-                        <label className="chk"><input type="checkbox" checked={N.band !== false} onChange={(e) => setN({ band: e.target.checked })} /> Diagonal band</label>
+                        <label className="patrow"><span>Number outline<b>{N.outline ? `${N.outline.toFixed(2)}"` : "none"}</b></span>
+                          <input type="range" min="0" max="0.25" step="0.01" value={N.outline} onChange={(e) => setN({ outline: +e.target.value })} /></label>
+                        <label className="chk"><input type="checkbox" checked={N.band !== false} onChange={(e) => setN({ band: e.target.checked })} /> Stripe</label>
+                        <div className="small" style={{ marginTop: 8 }}>Colours · tap a dot (or a part above for every leather)</div>
+                        {cur.spec.roles.map((r, k) => (
+                          <div key={k} style={{ display: "flex", alignItems: "center", gap: 6, margin: "3px 0", flexWrap: "wrap" }}>
+                            <span className="small" style={{ width: 98 }}>{r.label}</span>
+                            {[...new Set([r.mat, ...yourColors])].filter((m, i, l) => m && l.findIndex((q) => q.id === m.id) === i).map((m) => (
+                              <span key={m.id} className={"dot" + (r.mat.id === m.id ? " sel" : "")} title={m.name} style={{ ...tileBg(m), outline: r.mat.id === m.id ? "2px solid #111" : "none", outlineOffset: 1 }} onClick={() => setRole(k, m)} />
+                            ))}
+                          </div>
+                        ))}
+                        <button className="ghost" style={{ marginTop: 8 }} onClick={async () => { const c = await S.renderCloseup(cur.spec, 200, optsFor(cur.spec).logoScale); downloadCanvas(c, `${slug(club)}_${slug(cur.spec.product)}_number-${slug(N.text || def)}_${cur.spec.cw}_closeup.png`); }}>Download close-up proof</button>
                       </div>
                     );
                   })()}
