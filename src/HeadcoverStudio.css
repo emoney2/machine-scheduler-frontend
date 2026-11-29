@@ -337,3 +337,6 @@
 .hcs .designsbox .dl-th{height:130px;background:#f4f2ee center/contain no-repeat}
 .hcs .designsbox .dl-meta{padding:8px 10px;font-size:14px}
 .hcs .designsbox .dl-meta .ord{color:#111;font-weight:600;margin-top:3px}
+
+.hcs .editfoot { display: flex; gap: 8px; justify-content: space-between; align-items: center; }
+.hcs .editfoot .primary { flex: 1; }

@@ -19,7 +19,8 @@
  "design": "pattern",
  "pattern": {
   "all": "pattern-all.png",
-  "front": "pattern-front.png"
+  "front": "pattern-front.png",
+  "back": "back.png"
  },
  "frame": "frame.png"
 }

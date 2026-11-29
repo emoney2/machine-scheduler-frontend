@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import axios from "axios";
 import { API_ROOT } from "./apiRoot";
 import {
-  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, PAINT_DEFAULT, CAMOTEXT_DEFAULT, PATCH_DEFAULT, PATCH_ENGRAVE_DEFAULT, patchLines, camoWord, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
+  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, PAINT_DEFAULT, CAMOTEXT_DEFAULT, PATCH_DEFAULT, PATCH_ENGRAVE_DEFAULT, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
 } from "./headcoverStudio/engine";
 import { matchInventory } from "./headcoverStudio/inventory";
 import { saveSession, getSession, deleteSession, listSessions, newId, packSpec, unpackSpec, thumbOf } from "./headcoverStudio/sessions";
@@ -502,7 +502,7 @@ function HeadcoverStudioInner() {
       pick = pick || (!used.has(specKey(sp)) ? sp : null);
       if (!pick) continue;
       used.add(specKey(pick));
-      list.push({ uid: uid(), spec: pick, locked: false });
+      list.push({ uid: uid(), spec: pick, orig: pick, locked: false });
     }
     locked.filter((d) => !list.includes(d)).forEach((d) => list.push(d));   // locked designs from products no longer selected
     if (next) setVariant((x) => x + 1);
@@ -644,7 +644,7 @@ function HeadcoverStudioInner() {
           count: designs.length, locked: designs.filter((d) => d.locked).length, thumb: first ? first.thumb : prev?.thumb || null,
           logo: logoBlob.current, course: courseBlob.current,
           settings: { logoMap, slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken, designNo, orders },
-          designs: designs.map((d) => ({ spec: packSpec(d.spec), locked: d.locked, order: d.order || null, letter: d.letter || null })),
+          designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: d.letter || null })),
         });
         setSessions(await listSessions());
       } catch (e) { console.warn("[HeadcoverStudio] session not saved", e); }
@@ -672,7 +672,7 @@ function HeadcoverStudioInner() {
     setShareToken(st.shareToken || null);
     setDesignNo(st.designNo || null);
     setOrders(st.orders || {});
-    const list = (x.designs || []).map((d) => ({ uid: uid(), spec: unpackSpec(d.spec, S.matById), locked: d.locked, order: d.order || null, letter: d.letter || null })).filter((d) => d.spec);
+    const list = (x.designs || []).map((d) => { const sp = unpackSpec(d.spec, S.matById); return { uid: uid(), spec: sp, orig: (d.orig && unpackSpec(d.orig, S.matById)) || sp, locked: d.locked, order: d.order || null, letter: d.letter || null }; }).filter((d) => d.spec);
     setSessionId(x.id);
     setDesigns(list); setIdx(0); setView("review"); setEditing(false);
     setStatus(`Opened “${x.name}” · ${list.length} designs`);
@@ -973,7 +973,7 @@ function HeadcoverStudioInner() {
       job.session = JSON.stringify({ v: 1, name, thumb: designs[0] && designs[0].thumb ? designs[0].thumb : null,
         logo: await toUrl(logoBlob.current || logo), course: await toUrl(courseBlob.current),
         settings: { logoMap: S.logoMap(), slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken: token },
-        designs: designs.map((d) => ({ spec: packSpec(d.spec), locked: d.locked, order: d.order || null, letter: letters[d.uid] || d.letter || null })) });
+        designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: letters[d.uid] || d.letter || null })) });
       const firstPick = list[0];   // the picture on the Designs list
       job.thumb = firstPick && firstPick.canvas ? await new Promise((r) => { const c = document.createElement("canvas"), k = 360 / firstPick.canvas.width; c.width = 360; c.height = Math.round(firstPick.canvas.height * k);
         const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(firstPick.canvas, 0, 0, c.width, c.height); c.toBlob(r, "image/jpeg", 0.8); }) : null;
@@ -1489,7 +1489,8 @@ function HeadcoverStudioInner() {
                     return (
                       <div className="patctl">
                         <div className="small">{isCamo ? "Camo text" : "Flag text"}</div>
-                        <input type="text" value={C.text === " " ? "" : C.text || camoWord(club)} placeholder="Word on the cover" onChange={(e) => setCamoText({ text: e.target.value.toUpperCase() || " " })} style={{ width: "100%", margin: "4px 0 6px", textTransform: "uppercase" }} />
+                        <input type="text" value={C.text === " " ? "" : C.text || camoWord(club)} placeholder="Word on the cover" onChange={(e) => { const v = e.target.value.toUpperCase().replace(/\s+/g, " "); if (camoTextFits(v)) setCamoText({ text: v || " " }); }} style={{ width: "100%", margin: "4px 0 2px", textTransform: "uppercase" }} />
+                        {(() => { const ls = camoLines(C.text && C.text.trim() ? C.text : camoWord(club)); return <div className="small" style={{ marginBottom: 6 }}>{ls.length === 2 ? `Two lines: ${ls[0]} / ${ls[1]}` : "One line"} · up to {CAMO_LINE_MAX} letters a line, a space allows a second line</div>; })()}
                         {C.text && C.text.trim() && C.text.trim() !== camoWord(club) && <button className="ghost" onClick={() => setCamoText({ text: "" })}>Use club name ({camoWord(club)})</button>}
                         {sl("Letter size", "size", 0.6, 1.2, 0.02, (v) => `${Math.round(v * 100)}%`)}
                         {sl("Letter width", "wide", 0.7, 1.4, 0.02, (v) => `${Math.round(v * 100)}%`)}
@@ -1582,7 +1583,11 @@ function HeadcoverStudioInner() {
                         onClick={() => setDesignFur(f.id === fur?.id ? null : f)} />
                     ))}
                   </span>
-                  <button className="primary" onClick={() => { setEditing(false); setPickRole(null); }}>Done</button>
+                  <div className="editfoot">
+                    <button className="ghost" disabled={!cur.orig || JSON.stringify(packSpec(cur.orig)) === JSON.stringify(packSpec(cur.spec))} title="Put this design back the way it was first made"
+                      onClick={() => { setPickRole(null); liveSpec(cur.orig); }}>↺ Restore</button>
+                    <button className="primary" onClick={() => { setEditing(false); setPickRole(null); }}>Done</button>
+                  </div>
                 </div>
               )}
             </div>
