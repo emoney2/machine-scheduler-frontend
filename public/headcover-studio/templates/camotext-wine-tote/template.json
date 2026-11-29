@@ -16,15 +16,15 @@
  "slots": [],
  "camotext": {
   "cx": 550,
-  "cy": 995.0,
-  "len": 330,
+  "cy": 985.0,
+  "len": 320,
   "thick": 140,
   "rot": 90,
   "camo": [
    390,
-   800,
+   795,
    320,
-   390
+   380
   ],
   "camoRot": false,
   "mask": "text-area.png"

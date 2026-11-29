@@ -14,7 +14,8 @@
     614
    ],
    "base": "view-0.png",
-   "uv": "view-0.uv.bin"
+   "uv": "view-0.uv.bin",
+   "exact": true
   },
   {
    "name": "WineToteMasterLayout copy 7",
@@ -25,7 +26,8 @@
     20
    ],
    "base": "view-1.png",
-   "uv": "view-1.uv.bin"
+   "uv": "view-1.uv.bin",
+   "exact": true
   },
   {
    "name": "WineToteMasterLayout copy 5",
@@ -36,7 +38,8 @@
     20
    ],
    "base": "view-2.png",
-   "uv": "view-2.uv.bin"
+   "uv": "view-2.uv.bin",
+   "exact": true
   },
   {
    "name": "WineToteMasterLayout copy 6",
@@ -47,7 +50,8 @@
     43
    ],
    "base": "view-3.png",
-   "uv": "view-3.uv.bin"
+   "uv": "view-3.uv.bin",
+   "exact": true
   },
   {
    "name": "WineToteMasterLayout copy 3",
@@ -58,7 +62,8 @@
     569
    ],
    "base": "view-4.png",
-   "uv": "view-4.uv.bin"
+   "uv": "view-4.uv.bin",
+   "exact": true
   },
   {
    "name": "WineToteMasterLayout copy",
@@ -69,7 +74,8 @@
     614
    ],
    "base": "view-5.png",
-   "uv": "view-5.uv.bin"
+   "uv": "view-5.uv.bin",
+   "exact": true
   },
   {
    "name": "WineToteMasterLayout copy 2",
@@ -80,7 +86,8 @@
     603
    ],
    "base": "view-6.png",
-   "uv": "view-6.uv.bin"
+   "uv": "view-6.uv.bin",
+   "exact": true
   },
   {
    "name": "WineToteMasterLayout copy 4",
@@ -91,7 +98,8 @@
     50
    ],
    "base": "view-7.png",
-   "uv": "view-7.uv.bin"
+   "uv": "view-7.uv.bin",
+   "exact": true
   },
   {
    "name": "WineToteMasterLayout copy 3",
@@ -102,7 +110,8 @@
     569
    ],
    "base": "view-8.png",
-   "uv": "view-8.uv.bin"
+   "uv": "view-8.uv.bin",
+   "exact": true
   },
   {
    "name": "WineToteMasterLayout copy",
@@ -113,7 +122,8 @@
     614
    ],
    "base": "view-9.png",
-   "uv": "view-9.uv.bin"
+   "uv": "view-9.uv.bin",
+   "exact": true
   },
   {
    "name": "WineToteMasterLayout copy 2",
@@ -124,7 +134,8 @@
     603
    ],
    "base": "view-10.png",
-   "uv": "view-10.uv.bin"
+   "uv": "view-10.uv.bin",
+   "exact": true
   },
   {
    "name": "WineToteMasterLayout copy 4",
@@ -135,7 +146,8 @@
     50
    ],
    "base": "view-11.png",
-   "uv": "view-11.uv.bin"
+   "uv": "view-11.uv.bin",
+   "exact": true
   },
   {
    "name": "WineToteMasterLayout",
@@ -146,7 +158,8 @@
     255
    ],
    "base": "view-12.png",
-   "uv": "view-12.uv.bin"
+   "uv": "view-12.uv.bin",
+   "exact": true
   },
   {
    "name": "WineToteMasterLayout copy 9",
@@ -157,7 +170,8 @@
     175
    ],
    "base": "view-13.png",
-   "uv": "view-13.uv.bin"
+   "uv": "view-13.uv.bin",
+   "exact": true
   },
   {
    "name": "WineToteMasterLayout copy 10",
@@ -168,7 +182,8 @@
     131
    ],
    "base": "view-14.png",
-   "uv": "view-14.uv.bin"
+   "uv": "view-14.uv.bin",
+   "exact": true
   },
   {
    "name": "WineToteMasterLayout copy 11",
@@ -179,7 +194,8 @@
     131
    ],
    "base": "view-15.png",
-   "uv": "view-15.uv.bin"
+   "uv": "view-15.uv.bin",
+   "exact": true
   }
  ],
  "fur": null,
