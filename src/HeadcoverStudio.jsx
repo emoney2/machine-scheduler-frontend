@@ -671,22 +671,9 @@ export default function HeadcoverStudio() {
     });
     return out.slice(0, 5);
   };
-  const proofPage = (d) => {   // the 3D proof with a caption: club, product · design, the parts and fur
-    const c = d.canvas, cap = 112, out = document.createElement("canvas");
-    out.width = c.width; out.height = c.height + cap;
-    const g = out.getContext("2d");
-    g.fillStyle = "#fff"; g.fillRect(0, 0, out.width, out.height); g.drawImage(c, 0, 0);
-    g.fillStyle = "#e5e5e5"; g.fillRect(48, c.height, out.width - 96, 2);
-    g.fillStyle = "#111"; g.font = "600 30px Helvetica, Arial, sans-serif"; g.textBaseline = "top";
-    g.fillText(`${club.trim()}  ·  ${d.spec.product} · ${designTitle(d.spec)}`, 48, c.height + 20);
-    const f = furOf(d.spec), parts = d.spec.roles.map((r) => `${r.label}: ${r.mat.name}${r.mat.line && r.mat.line !== "Printed colour" ? ` ${r.mat.line}` : ""}`);
-    if (f) parts.push(`Fur: ${f.name}`);
-    g.fillStyle = "#555"; g.font = "22px Helvetica, Arial, sans-serif";
-    let line = "", y = c.height + 62;
-    parts.forEach((t) => { const nx = line ? `${line}   ·   ${t}` : t; if (g.measureText(nx).width > out.width - 96 && line) { g.fillText(line, 48, y); y += 28; line = t; } else line = nx; });
-    if (line) g.fillText(line, 48, y);
-    return new Promise((r) => out.toBlob(r, "image/jpeg", 0.9));
-  };
+  // a page is the 3D proof alone, 1536 x 1024 JPEG, like the Photoshop presentation pages (10.67 x 7.11 in at 144 ppi)
+  const proofPage = (d) => new Promise((r) => d.canvas.toBlob(r, "image/jpeg", 0.92));
+  const uuid = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : newId());
   const saveToFolder = async (choice) => {
     const name = club.trim();
     if (!name) return showToast("Type the club name first. It picks the customer folder.");
@@ -709,19 +696,19 @@ export default function HeadcoverStudio() {
           const blob = await pngWithDpi(await canvasToBlob(flat), (T && T.pxPerInch) || 60);
           const fd = new FormData();
           fd.append("file", blob, "flat.png");
-          fd.append("name", `${name} - ${d.spec.product} - ${designTitle(d.spec)} ${d.spec.cw || ""} - ${d.uid}`.replace(/\s+/g, " ").trim());
+          fd.append("name", `${name} ${d.spec.product} ${designTitle(d.spec)} ${d.spec.cw || ""}`.replace(/[^A-Za-z0-9]+/g, ""));
           const r = await axios.post(`${API_ROOT}/headcover-studio/flats`, fd, cfg);
-          stored = { fileId: r.data.fileId, sha256: r.data.sha256 };
+          stored = { fileId: r.data.fileId, sha256: r.data.sha256, designId: uuid() };
           flatIds.current.set(flat, stored);
         }
         const f = furOf(d.spec), hasFur = !!f;
         out.push({ d, page: await proofPage(d), meta: {
-          designId: String(d.uid),
+          designId: stored.designId,
           productType: productType(d.spec.product),
           product: d.spec.product,
           designName: designTitle(d.spec),
           colorway: d.spec.cw || "",
-          artworkVersion: stored.sha256.slice(0, 12),
+          artworkVersion: stored.sha256.slice(0, 32),
           flatPngDriveFileId: stored.fileId,
           flatPngSha256: stored.sha256,
           sourcePsdDriveFileId: "",
@@ -737,7 +724,7 @@ export default function HeadcoverStudio() {
       const fd = new FormData();
       fd.append("club", name);
       fd.append("kind", locked.length ? "picks" : "concepts");
-      fd.append("manifest", JSON.stringify({ presentationId: newId(), designs: out.map((o) => o.meta) }));
+      fd.append("manifest", JSON.stringify({ presentationId: uuid(), designs: out.map((o) => o.meta) }));
       out.forEach((o, i) => fd.append(`page${i}`, o.page, `page${i + 1}.jpg`));
       if (choice?.folderId) fd.append("folderId", choice.folderId);
       if (choice?.create) fd.append("create", "1");
