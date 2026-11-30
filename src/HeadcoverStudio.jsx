@@ -220,7 +220,7 @@ function HeadcoverStudioInner() {
   // The class keeps it covering the page even where the browser's full screen isn't available.
   const [full, setFull] = useState(false);
   // landscape tablet / computer: side-by-side review layout
-  const landQ = "(orientation: landscape) and (min-width: 900px)";
+  const landQ = "(orientation: landscape) and (min-width: 700px)";
   const [landscape, setLandscape] = useState(() => typeof window !== "undefined" && window.matchMedia && window.matchMedia(landQ).matches);
   useEffect(() => { if (!window.matchMedia) return undefined; const m = window.matchMedia(landQ), on = () => setLandscape(m.matches); on();
     m.addEventListener ? m.addEventListener("change", on) : m.addListener(on); return () => (m.removeEventListener ? m.removeEventListener("change", on) : m.removeListener(on)); }, []);
@@ -359,8 +359,24 @@ function HeadcoverStudioInner() {
   useEffect(() => {
     const el = rootRef.current;
     if (!el) return;
-    const top = el.getBoundingClientRect().top + window.scrollY;
-    el.style.setProperty("--hcs-top", `${Math.max(0, Math.round(top))}px`);
+    // the studio fills exactly the visible screen (tablet browsers count their own bars in 100vh, which pushed the
+    // page strip off the bottom); the page itself never scrolls while the studio is open
+    const fit = () => {
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      el.style.setProperty("--hcs-top", `${Math.max(0, Math.round(top))}px`);
+      const vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+      el.style.setProperty("--hcs-h", `${Math.max(320, Math.round(vh - Math.max(0, top - window.scrollY)))}px`);
+    };
+    fit();
+    const prev = [document.documentElement.style.overflow, document.body.style.overflow];
+    document.documentElement.style.overflow = "hidden"; document.body.style.overflow = "hidden";
+    window.addEventListener("resize", fit); window.addEventListener("orientationchange", fit);
+    if (window.visualViewport) window.visualViewport.addEventListener("resize", fit);
+    return () => {
+      window.removeEventListener("resize", fit); window.removeEventListener("orientationchange", fit);
+      if (window.visualViewport) window.visualViewport.removeEventListener("resize", fit);
+      document.documentElement.style.overflow = prev[0]; document.body.style.overflow = prev[1];
+    };
   }, [ready]);
 
   const S = studioRef.current;

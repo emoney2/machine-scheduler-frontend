@@ -391,3 +391,7 @@
 .hcs .review.land .editor .lib{grid-template-columns:repeat(4,1fr)}
 .hcs .review.land .strip{flex-shrink:0;padding:6px 12px 8px;border-top:1px solid var(--line);background:#fbfaf7}
 .hcs .review.land .strip .tn{width:104px;height:70px}
+
+/* exact fit to the visible screen (set from the window's real height) */
+.hcs:not(.hcs-full){height:var(--hcs-h,calc(100dvh - var(--hcs-top,0px)));min-height:320px;overflow:hidden}
+.hcs .review,.hcs .rv-body,.hcs .rv-stage{min-height:0}
