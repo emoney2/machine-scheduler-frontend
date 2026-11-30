@@ -3,6 +3,10 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { api, getSession, setSession } from "./api";
 import "./portal.css";
 
+// On portal.jrcogolf.com the portal is the whole site; on the shop app's domain it lives under /portal.
+const BASE = /^portal\./i.test(window.location.hostname || "") ? "" : "/portal";
+const isVerifyPath = (p) => /\/verify\/?$/.test(p || "");
+
 /* ─── small pieces ─────────────────────────────────────────────────────────── */
 
 function Patch() {
@@ -200,7 +204,7 @@ function VerifyLink({ onSignedIn }) {
     api("auth/verify", { method: "POST", body: { token: t } })
       .then((r) => {
         onSignedIn(r);
-        navigate("/portal", { replace: true });
+        navigate(BASE || "/", { replace: true });
       })
       .catch((e) => setError(e.message));
   }, [loc.search, navigate, onSignedIn]);
@@ -210,7 +214,7 @@ function VerifyLink({ onSignedIn }) {
         <>
           <h1 className="pt-title">That link didn't work</h1>
           <p className="pt-lede">{error}</p>
-          <button className="pt-btn" onClick={() => navigate("/portal", { replace: true })}>
+          <button className="pt-btn" onClick={() => navigate(BASE || "/", { replace: true })}>
             Get a new link
           </button>
         </>
@@ -703,7 +707,7 @@ export default function PortalApp() {
   }, []);
 
   useEffect(() => {
-    if (!getSession() || loc.pathname.startsWith("/portal/verify")) {
+    if (!getSession() || isVerifyPath(loc.pathname)) {
       setLoading(false);
       return;
     }
@@ -722,10 +726,10 @@ export default function PortalApp() {
   const signOut = useCallback(() => {
     setSession("");
     setMe(null);
-    navigate("/portal", { replace: true });
+    navigate(BASE || "/", { replace: true });
   }, [navigate]);
 
-  if (loc.pathname.startsWith("/portal/verify")) return <VerifyLink onSignedIn={onSignedIn} />;
+  if (isVerifyPath(loc.pathname)) return <VerifyLink onSignedIn={onSignedIn} />;
   if (loading) {
     return (
       <Shell>
