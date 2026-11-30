@@ -2069,9 +2069,10 @@ export function createStudio({ materials, furs, templates, proofs }) {
     for (let i = 0; i < m.length; i++) m[i] = d[i * 4 + 3];
     return (T._furMasks[key] = m);
   }
-  function renderProof(P, flat, fur, handleMat, furMask) {
+  function renderProof(P, flat, fur, handleMat, furMask, under) {
     const cv = makeCanvas(P.w, P.h), ctx = cv.getContext("2d");
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, P.w, P.h);
+
     const fw = flat.width, fh = flat.height, fd = flat.getContext("2d").getImageData(0, 0, fw, fh).data, sx = fw / P.contentW, sy = fh / P.contentH;
     const tmp = makeCanvas(1, 1), tx = tmp.getContext("2d");
     // fur sits where it does in the 3Draw's layer stack (fur.order = views drawn beneath it; old files: on top)
@@ -2115,6 +2116,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       tmp.width = w; tmp.height = h; tx.putImageData(out, 0, 0); ctx.drawImage(tmp, x, y);
     });
     if (furAt >= P.views.length) drawFur();
+    if (under) ctx.drawImage(under, 0, 0);   // add-on pieces: over the other views, already cut away where their own view covers their root
     if (P.overlayImg) ctx.drawImage(P.overlayImg, 0, 0);
     if (P.handlesPx && handleMat) {   // the tote's handles in their own leather: the white handles' shading, recoloured
       const src = P.handlesPx, out = ctx.getImageData(0, 0, P.w, P.h), o = out.data, c = handleMat.rgb;
@@ -2598,6 +2600,116 @@ export function createStudio({ materials, furs, templates, proofs }) {
       : "Custom shape · the circled pieces are sewn into the seam and stand off the cover · 3D preview not available for custom shapes", 60, 68);
     return c;
   }
+  /* Add-on pieces in 3D: each piece (an ear) is sewn into a seam, so where it meets the cut line is known on the flat.
+     The proof's own map says where that stretch of seam lands in each view; if it lands on the cover's outline, the
+     piece is drawn there standing straight out from the seam (scaled to that view, its outward side away from the
+     cover), under the cover so the seam edge covers its root. Pieces are drawn flat: a floppy piece looks stiffer. */
+  function addonLayer(P, T, art, pieces) {
+    const W = T.w, H = T.h, M = patternInside(T), ppi = T.pxPerInch || 60, N = W * H;
+    const ad = art.getContext("2d").getImageData(0, 0, W, H).data;
+    const ink = (i) => ad[i * 4 + 3] > 60 && Math.min(ad[i * 4], ad[i * 4 + 1], ad[i * 4 + 2]) < 225;
+    // panels: the connected inside areas, and for every pixel the nearest panel (so a piece belongs to one panel's seam)
+    const lab = new Int16Array(N).fill(-1); let nl = 0;
+    for (let i = 0; i < N; i++) { if (M[i] !== 1 || lab[i] >= 0) continue; const st = [i]; lab[i] = nl;
+      while (st.length) { const k = st.pop(), x = k % W, y = (k / W) | 0;
+        for (const j of [x > 0 ? k - 1 : -1, x < W - 1 ? k + 1 : -1, y > 0 ? k - W : -1, y < H - 1 ? k + W : -1]) if (j >= 0 && M[j] === 1 && lab[j] < 0) { lab[j] = nl; st.push(j); } }
+      nl++; }
+    const near = lab.slice(); let front = []; for (let i = 0; i < N; i++) if (near[i] >= 0) front.push(i);
+    while (front.length) { const nx = []; for (const k of front) { const x = k % W, y = (k / W) | 0;
+      for (const j of [x > 0 ? k - 1 : -1, x < W - 1 ? k + 1 : -1, y > 0 ? k - W : -1, y < H - 1 ? k + W : -1]) if (j >= 0 && near[j] < 0) { near[j] = near[k]; nx.push(j); } } front = nx; }
+    // each piece's own pixels: art outside the pattern, holes inside its outline included, the paper around it not
+    const parts = [];
+    pieces.forEach((pc) => {
+      const pad = Math.round(ppi * 0.3), x0 = Math.max(0, pc.x - pad), y0 = Math.max(0, pc.y - pad), x1 = Math.min(W - 1, pc.x + pc.w + pad), y1 = Math.min(H - 1, pc.y + pc.h + pad);
+      const bw = x1 - x0 + 1, bh = y1 - y0 + 1, bg = new Uint8Array(bw * bh), st = [];
+      const free = (x, y) => { const i = y * W + x; return M[i] === 0 && !ink(i); };
+      for (let x = x0; x <= x1; x++) { st.push([x, y0], [x, y1]); } for (let y = y0; y <= y1; y++) { st.push([x0, y], [x1, y]); }
+      while (st.length) { const [x, y] = st.pop(), b = (y - y0) * bw + (x - x0); if (bg[b] || !free(x, y)) continue; bg[b] = 1;
+        if (x > x0) st.push([x - 1, y]); if (x < x1) st.push([x + 1, y]); if (y > y0) st.push([x, y - 1]); if (y < y1) st.push([x, y + 1]); }
+      for (let l = 0; l < nl; l++) {
+        const px = []; let ax = [];
+        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * W + x; if (M[i] !== 0 || bg[(y - y0) * bw + (x - x0)] || near[i] !== l) continue; px.push(i); }
+        if (px.length < (ppi * 0.2) ** 2) continue;
+        const r = Math.max(2, Math.round(ppi * 0.12));
+        // the seam points: for piece pixels at the pattern's edge, the first spot just inside the pattern (that's what the 3D maps)
+        for (const i of px) { const x = i % W, y = (i / W) | 0;
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { if (!M[(y + dy * r) * W + x + dx * r] || x + dx * r < 0 || x + dx * r >= W || y + dy * r < 0 || y + dy * r >= H) continue;
+            for (let q = r; q < r * 4; q++) { const X = x + dx * q, Y = y + dy * q; if (X < 0 || Y < 0 || X >= W || Y >= H) break;
+              if (M[Y * W + X] === 1) {   // the seam point, plus a few spots further in (a view may only show the cover a little in from its seam)
+                const deep = [2, 6, 12, 20, 32].map((d) => [X + dx * d, Y + dy * d]).filter(([a, b]) => a >= 0 && b >= 0 && a < W && b < H && M[b * W + a] === 1);
+                if (deep.length) ax.push(deep); break; } }
+            break; } }
+        if (ax.length < 5) continue;   // not touching the pattern: nothing to sew it to
+        parts.push({ px, ax });
+      }
+    });
+    if (!parts.length) return null;
+    const out = makeCanvas(P.w, P.h), ctx = out.getContext("2d");
+    // where the views cover the page (all layers together): an outline point has empty page right next to it
+    const U = new Uint8Array(P.w * P.h);
+    P.views.forEach((v) => { if (v.draft || !v.basePx) return; const [bx, by, bw, bh] = v.bbox; for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) if (v.basePx[(y * bw + x) * 4 + 3] > 40) { const X = bx + x, Y = by + y; if (X >= 0 && Y >= 0 && X < P.w && Y < P.h) U[Y * P.w + X] = 1; } });
+    const covered = (x, y) => { const X = Math.round(x), Y = Math.round(y); return X >= 0 && Y >= 0 && X < P.w && Y < P.h && U[Y * P.w + X]; };
+    const kx = W / P.contentW, ky = H / P.contentH, cell = 3;
+    let drawn = 0;
+    parts.forEach((pt) => {
+      const step = Math.max(1, Math.floor(pt.ax.length / 60)), A = pt.ax.filter((_, i) => i % step === 0), want = new Map(), flatPts = [];
+      A.forEach((deep, i) => deep.forEach(([x, y], d) => { const id = flatPts.length; flatPts.push({ i, d, x, y }); const cx = Math.floor(x / cell), cy = Math.floor(y / cell);
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const key = (cy + dy) * 100000 + cx + dx; if (!want.has(key)) want.set(key, []); want.get(key).push(id); } }));
+      let best = null;
+      P.views.forEach((v) => {
+        if (v.draft || !v.uvArr) return;
+        const [bx, by, bw, bh] = v.bbox, uv = v.uvArr, sum = flatPts.map(() => [0, 0, 0]);
+        for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { const k = (y * bw + x) * 2, u = uv[k]; if (u === 65535 || v.basePx[(y * bw + x) * 4 + 3] < 40) continue;
+          const fx = u * kx, fy = uv[k + 1] * ky, key = Math.floor(fy / cell) * 100000 + Math.floor(fx / cell), hits = want.get(key); if (!hits) continue;
+          for (const id of hits) { const q = flatPts[id]; if (Math.abs(q.x - fx) <= cell && Math.abs(q.y - fy) <= cell) { sum[id][0] += bx + x; sum[id][1] += by + y; sum[id][2]++; } } }
+        // per seam point: the shallowest spot this view shows
+        const F = [], V = [], byI = new Map(); flatPts.forEach((q, id) => { if (sum[id][2] && (!byI.has(q.i) || flatPts[byI.get(q.i)].d > q.d)) byI.set(q.i, id); });
+        byI.forEach((id, i) => { F.push(A[i][0]); V.push([sum[id][0] / sum[id][2], sum[id][1] / sum[id][2]]); });
+        if (F.length < A.length * 0.5) return;   // that stretch of seam isn't in this view
+        // the seam must sit on (or just in from) this view's outline: the empty page is close by. Seen face-on (the side
+        // views), it's well inside the outline: the piece points at you there, so it isn't drawn in that view.
+        const reach = (x, y) => { let b2 = 99; for (let a = 0; a < 16; a++) { const t = (a / 16) * Math.PI * 2; for (let q = 1; q < 40; q += 2) if (!covered(x + Math.cos(t) * q, y + Math.sin(t) * q)) { if (q < b2) b2 = q; break; } } return b2; };
+        const ds = V.map(([x, y]) => reach(x, y)), ok = ds.filter((q) => q < 24).length;
+        if (ok < V.length * 0.6) return;
+        const md = ds.reduce((a, q) => a + Math.min(q, 24), 0) / ds.length;
+        if (!best || md < best.md - 2 || (Math.abs(md - best.md) <= 2 && F.length > best.F.length)) best = { F, V, md, view: v };
+      });
+      if (!best) return;
+      const { F, V } = best, mean = (L) => [L.reduce((a, p) => a + p[0], 0) / L.length, L.reduce((a, p) => a + p[1], 0) / L.length];
+      const aF = mean(F), aV = mean(V);
+      // the seam's direction on the flat (principal axis of the attachment points) and the same two ends in the view
+      let sxx = 0, sxy = 0, syy = 0; F.forEach(([x, y]) => { const dx = x - aF[0], dy = y - aF[1]; sxx += dx * dx; sxy += dx * dy; syy += dy * dy; });
+      const th = 0.5 * Math.atan2(2 * sxy, sxx - syy), tf = [Math.cos(th), Math.sin(th)];
+      let lo = 0, hi = 0; F.forEach((p, i) => { const s = (p[0] - aF[0]) * tf[0] + (p[1] - aF[1]) * tf[1]; if (s < (F[lo][0] - aF[0]) * tf[0] + (F[lo][1] - aF[1]) * tf[1]) lo = i; if (s > (F[hi][0] - aF[0]) * tf[0] + (F[hi][1] - aF[1]) * tf[1]) hi = i; });
+      const lf = Math.hypot(F[hi][0] - F[lo][0], F[hi][1] - F[lo][1]), tvRaw = [V[hi][0] - V[lo][0], V[hi][1] - V[lo][1]], lv = Math.hypot(...tvRaw);
+      if (lf < ppi * 0.15 || lv < 2) return;
+      const k = lv / lf, tv = [tvRaw[0] / lv, tvRaw[1] / lv], tfd = [(F[hi][0] - F[lo][0]) / lf, (F[hi][1] - F[lo][1]) / lf];
+      // outward: on the flat, toward the piece; in the view, toward the empty page
+      const pc = mean(pt.px.filter((_, i) => i % 7 === 0).map((i) => [i % W, (i / W) | 0]));
+      let nf = [-tfd[1], tfd[0]]; if ((pc[0] - aF[0]) * nf[0] + (pc[1] - aF[1]) * nf[1] < 0) nf = [-nf[0], -nf[1]];
+      let nv = [-tv[1], tv[0]]; const free = (sg) => V.reduce((a, [x, y]) => a + (covered(x + sg * nv[0] * 10, y + sg * nv[1] * 10) ? 0 : 1), 0);
+      if (free(-1) > free(1)) nv = [-nv[0], -nv[1]];
+      let push = 0; for (let q = 0; q < 40 && covered(aV[0] + nv[0] * q, aV[1] + nv[1] * q); q++) push = q;   // root at the outline
+      aV[0] += nv[0] * Math.max(0, push - 3); aV[1] += nv[1] * Math.max(0, push - 3);
+      // the piece's pixels, with the leather grain
+      let bx0 = W, by0 = H, bx1 = 0, by1 = 0; pt.px.forEach((i) => { const x = i % W, y = (i / W) | 0; if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y; });
+      const pw = bx1 - bx0 + 1, ph = by1 - by0 + 1, pcv = makeCanvas(pw, ph), px2 = pcv.getContext("2d"), id = px2.createImageData(pw, ph);
+      pt.px.forEach((i) => { const x = (i % W) - bx0, y = ((i / W) | 0) - by0, o = (y * pw + x) * 4; id.data[o] = ad[i * 4]; id.data[o + 1] = ad[i * 4 + 1]; id.data[o + 2] = ad[i * 4 + 2]; id.data[o + 3] = 255; });
+      px2.putImageData(id, 0, 0); px2.globalCompositeOperation = "source-atop"; px2.fillStyle = grain(px2); px2.fillRect(0, 0, pw, ph);
+      const sh = px2.createLinearGradient(0, 0, pw, ph); sh.addColorStop(0, "rgba(255,255,255,.06)"); sh.addColorStop(1, "rgba(0,0,0,.12)"); px2.fillStyle = sh; px2.fillRect(0, 0, pw, ph);
+      // flat -> view: along the seam scaled like the seam, outward away from the cover (no foreshortening)
+      const a = k * (tfd[0] * tv[0] + nf[0] * nv[0]), b = k * (tfd[0] * tv[1] + nf[0] * nv[1]), c = k * (tfd[1] * tv[0] + nf[1] * nv[0]), d = k * (tfd[1] * tv[1] + nf[1] * nv[1]);
+      const e = aV[0] - (a * aF[0] + c * aF[1]), f = aV[1] - (b * aF[0] + d * aF[1]);
+      const L = makeCanvas(P.w, P.h), lx = L.getContext("2d");
+      lx.save(); lx.setTransform(a, b, c, d, e, f); lx.shadowColor = "rgba(0,0,0,.28)"; lx.shadowBlur = 6; lx.shadowOffsetY = 3; lx.drawImage(pcv, bx0, by0); lx.restore();
+      const vw = best.view, [vx, vy, vw2, vh2] = vw.bbox, vm = makeCanvas(vw2, vh2), vmx = vm.getContext("2d"), vid = vmx.createImageData(vw2, vh2);
+      for (let i = 0; i < vw2 * vh2; i++) vid.data[i * 4 + 3] = vw.basePx[i * 4 + 3];
+      vmx.putImageData(vid, 0, 0); lx.globalCompositeOperation = "destination-out"; lx.drawImage(vm, vx, vy);   // its own cover sits over its root
+      ctx.drawImage(L, 0, 0);
+      drawn++;
+    });
+    return drawn ? out : null;
+  }
   async function renderCustom(T, P, spec, fur, flatDpi) {
     const C = spec.custom || {}, img = customArt(C.fileId);
     const art = makeCanvas(T.w, T.h), ax = art.getContext("2d");
@@ -2617,8 +2729,10 @@ export function createStudio({ materials, furs, templates, proofs }) {
     if (T.frameImg) { x.globalCompositeOperation = "multiply"; x.drawImage(T.frameImg, 0, 0); x.globalCompositeOperation = "source-over"; }   // cut lines over the art (the frame's white doesn't hide art past the pattern)
     if (flatDpi) return { flat, dpi: T.pxPerInch || 60 };
     const outside = { pieces: pieces.length, shape };
-    if (shape) { const canvas = shapePage(T, flat, pieces, shape); return { flat, canvas, proof: canvas, outside }; }
-    const canvas = P ? renderProof(P, flat, fur, null, furMaskOf(T, flat)) : flat;
+    let under = null;   // add-on pieces drawn in 3D where their seam shows; otherwise the flat page with the pieces circled
+    if (shape === "addon" && P) { try { under = addonLayer(P, T, art, pieces); } catch (e) { under = null; } }
+    if (shape && !under) { const canvas = shapePage(T, flat, pieces, shape); return { flat, canvas, proof: canvas, outside }; }
+    const canvas = P ? renderProof(P, flat, fur, null, furMaskOf(T, flat), under) : flat;
     return { flat, canvas, proof: canvas, outside };
   }
   async function renderFlat(spec, opts, dpi = 300) {
