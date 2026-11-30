@@ -330,7 +330,7 @@ function tint(mask, color, w, h) {
 }
 // More quilting patterns, generated for any template (the PSD only has the diamond): stitch lines in inches, then
 // a puffed shade from the same lines (dark in the seams, full in the middle of each pocket)
-export const QUILT_PATTERNS = [["diamond", "Diamond"], ["doublediamond", "Double Diamond"], ["viper", "Viper"], ["fountain", "Fountain"], ["longhex", "Long Hex"]];
+export const QUILT_PATTERNS = [["diamond", "Diamond"], ["doublediamond", "Double Diamond"], ["viper", "Viper"], ["fountain", "Regal"], ["longhex", "Long Hex"]];
 const quiltGen = new Map();
 // Fixed pixel sizes (hairlines, soft shadows) are tuned for the 60 ppi working flat. When a production flat renders at
 // 300 dpi they scale with it (PXK = ppi / 60), so the stitching and shadows look the same, just sharper.

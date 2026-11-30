@@ -42,7 +42,7 @@ export function howItsMade(spec, fur) {
       push({ title: "Camo", line: "Custom printed leather", dots: dots(all) });
       push(LOGO_EMB); break;
     case "quilted": {
-      const pat = String(spec.name || "").replace(/^Quilted\s*/i, "") || "Diamond";
+      const pat = String(spec.name || "").replace(/^Quilted\s*/i, "").replace(/^Fountain$/i, "Regal") || "Diamond";
       push(leatherRow("Leather", R(/leather|body/i)));
       push({ title: "Quilting", line: `${pat} quilting over a foam layer`, sub: "for a puffy, luxurious feel", icon: "needle", dots: dots(R(/thread/i)) });
       push(LOGO_EMB); break;

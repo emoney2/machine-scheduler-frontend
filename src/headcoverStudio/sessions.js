@@ -37,7 +37,10 @@ export const newId = () => `s${Date.now().toString(36)}${Math.random().toString(
 export const packSpec = (sp) => ({ ...sp, roles: sp.roles.map((r) => ({ label: r.label, id: r.mat && r.mat.id })) });
 export function unpackSpec(sp, matById) {
   const roles = sp.roles.map((r) => ({ label: r.label, mat: matById(r.id) }));
-  return roles.every((r) => r.mat) ? { ...sp, roles } : null;
+  if (!roles.every((r) => r.mat)) return null;
+  // the Fountain quilt is now called Regal (same pattern): older saved designs show the new name
+  const rn = (t) => (typeof t === "string" ? t.replace(/\bQuilted Fountain\b/g, "Quilted Regal") : t);
+  return { ...sp, roles, name: rn(sp.name), design: rn(sp.design) };
 }
 
 /** Small JPEG of a canvas for the session list. */
