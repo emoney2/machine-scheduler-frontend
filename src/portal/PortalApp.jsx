@@ -7,29 +7,41 @@ import "./portal.css";
 const BASE = /(^|\.)jrclientportal\.com$/i.test(window.location.hostname || "") ? "" : "/portal";
 const isVerifyPath = (p) => /\/verify\/?$/.test(p || "");
 
+// Brand direction: "bone" (black and bone), "black", "white" (black and white) or "saddle".
+const DEFAULT_THEME = "bone";
+function pickTheme() {
+  try {
+    const q = new URLSearchParams(window.location.search).get("theme");
+    if (q) return q;
+  } catch (_) {}
+  return DEFAULT_THEME;
+}
+const THEME = pickTheme();
+
 /* ─── small pieces ─────────────────────────────────────────────────────────── */
 
-function Patch() {
+function Logo({ big }) {
+  return <img className="pt-logo" src="/brand/jr-logo-white.png" alt="JR & Co." style={big ? { height: 64 } : null} />;
+}
+
+function Bar({ onSignOut }) {
   return (
-    <div className="pt-patch" aria-label="JR & Co.">
-      <span>JR&nbsp;&amp;&nbsp;Co.</span>
-    </div>
+    <header className="pt-bar">
+      <Logo />
+      {onSignOut ? (
+        <button type="button" className="pt-link" onClick={onSignOut}>
+          Sign out
+        </button>
+      ) : null}
+    </header>
   );
 }
 
-function Shell({ children, step, onSignOut }) {
+function Shell({ children, onSignOut, wide }) {
   return (
-    <div className="pt-page">
-      <header className="pt-head">
-        <Patch />
-        {step ? <p className="pt-steps">{step}</p> : null}
-        {onSignOut ? (
-          <button type="button" className="pt-link" onClick={onSignOut}>
-            Sign out
-          </button>
-        ) : null}
-      </header>
-      <main className="pt-main">{children}</main>
+    <div className="pt-page" data-theme={THEME}>
+      <Bar onSignOut={onSignOut} />
+      {wide ? children : <main className="pt-main">{children}</main>}
     </div>
   );
 }
@@ -44,8 +56,9 @@ function Field({ label, hint, children }) {
   );
 }
 
-function Choices({ label, options, value, onChange, multi = false, hint }) {
+function Choices({ label, options, value, onChange, multi = false, all = false, hint }) {
   const selected = multi ? value || [] : [value];
+  const allOn = multi && options.every((o) => selected.includes(o));
   function toggle(opt) {
     if (!multi) return onChange(opt);
     onChange(selected.includes(opt) ? selected.filter((o) => o !== opt) : [...selected, opt]);
@@ -54,6 +67,16 @@ function Choices({ label, options, value, onChange, multi = false, hint }) {
     <fieldset className="pt-field">
       <legend className="pt-label">{label}</legend>
       <div className="pt-chips" role={multi ? "group" : "radiogroup"}>
+        {all ? (
+          <button
+            type="button"
+            className={`pt-chip pt-chip-all${allOn ? " is-on" : ""}`}
+            aria-pressed={allOn}
+            onClick={() => onChange(allOn ? [] : [...options])}
+          >
+            All
+          </button>
+        ) : null}
         {options.map((opt) => {
           const on = selected.includes(opt);
           return (
@@ -101,16 +124,33 @@ function useSubmit() {
   return { busy, error, setError, run };
 }
 
-/* ─── sign in ──────────────────────────────────────────────────────────────── */
+function readFile(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve({ name: file.name, type: file.type || "application/octet-stream", data: String(r.result) });
+    r.onerror = () => reject(new Error("That file couldn't be read."));
+    r.readAsDataURL(file);
+  });
+}
 
-function SignIn({ onSignedIn }) {
+function formatPhone(v) {
+  const d = String(v || "").replace(/\D/g, "").slice(0, 10);
+  if (d.length < 4) return d;
+  if (d.length < 7) return `(${d.slice(0, 3)}) ${d.slice(3)}`;
+  return `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}`;
+}
+
+/* ─── home: sign in or create an account ───────────────────────────────────── */
+
+function Home({ onSignedIn }) {
+  const [mode, setMode] = useState("signin");
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
   const [code, setCode] = useState("");
   const { busy, error, setError, run } = useSubmit();
 
   async function send(e) {
-    e && e.preventDefault();
+    if (e) e.preventDefault();
     const ok = await run(() => api("auth/start", { method: "POST", body: { email } }));
     if (ok) setSent(true);
   }
@@ -121,74 +161,90 @@ function SignIn({ onSignedIn }) {
     if (r) onSignedIn(r);
   }
 
-  if (sent) {
-    return (
-      <Shell>
-        <h1 className="pt-title">Check your email</h1>
-        <p className="pt-lede">
-          We sent a sign-in link to <b>{email}</b>. Tap it on this device, or type the 6-digit code from the email.
-        </p>
-        <form onSubmit={verify} className="pt-form">
-          <Field label="Code">
-            <input
-              className="pt-input pt-code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
-              value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-              autoFocus
-            />
-          </Field>
-          <ErrorLine error={error} />
-          <button className="pt-btn" disabled={busy || code.length !== 6}>
-            {busy ? "Signing in…" : "Sign in"}
-          </button>
-        </form>
-        <div className="pt-row">
-          <button type="button" className="pt-link" onClick={send} disabled={busy}>
-            Send it again
-          </button>
-          <button
-            type="button"
-            className="pt-link"
-            onClick={() => {
-              setSent(false);
-              setCode("");
-              setError("");
-            }}
-          >
-            Use a different email
-          </button>
-        </div>
-      </Shell>
-    );
-  }
-
   return (
-    <Shell>
-      <h1 className="pt-title">Design and order your club's headcovers</h1>
-      <p className="pt-lede">Sign in with your email. No password — we'll send you a link.</p>
-      <form onSubmit={send} className="pt-form">
-        <Field label="Email">
-          <input
-            className="pt-input"
-            type="email"
-            autoComplete="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@yourclub.com"
-            autoFocus
-            required
-          />
-        </Field>
-        <ErrorLine error={error} />
-        <button className="pt-btn" disabled={busy || !email.trim()}>
-          {busy ? "Sending…" : "Email me a sign-in link"}
-        </button>
-      </form>
-      <p className="pt-fine">For golf clubs that buy wholesale from JR &amp; Co.</p>
-    </Shell>
+    <div className="pt-page pt-home" data-theme={THEME}>
+      <header className="pt-bar">
+        <Logo big />
+      </header>
+      <main className="pt-home-main">
+        {sent ? (
+          <>
+            <h1 className="pt-home-title">Check your email</h1>
+            <p className="pt-home-sub">
+              We sent a link to {email}. Tap it, or type the 6 digit code from the email.
+            </p>
+            <form onSubmit={verify} className="pt-home-card pt-form">
+              <input
+                className="pt-input pt-code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                aria-label="6 digit code"
+                autoFocus
+              />
+              <ErrorLine error={error} />
+              <button className="pt-btn" disabled={busy || code.length !== 6}>
+                {busy ? "Signing in" : "Sign in"}
+              </button>
+            </form>
+            <div className="pt-row">
+              <button type="button" className="pt-link" onClick={send} disabled={busy}>
+                Send it again
+              </button>
+              <button
+                type="button"
+                className="pt-link"
+                onClick={() => {
+                  setSent(false);
+                  setCode("");
+                  setError("");
+                }}
+              >
+                Use a different email
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <h1 className="pt-home-title">Client Portal</h1>
+            <p className="pt-home-sub">For JR &amp; Co. wholesale accounts</p>
+            <div className="pt-home-card">
+              <div className="pt-switch" role="tablist">
+                <button type="button" role="tab" aria-selected={mode === "signin"} className={mode === "signin" ? "is-on" : ""} onClick={() => setMode("signin")}>
+                  Sign in
+                </button>
+                <button type="button" role="tab" aria-selected={mode === "create"} className={mode === "create" ? "is-on" : ""} onClick={() => setMode("create")}>
+                  Create an account
+                </button>
+              </div>
+              <form onSubmit={send} className="pt-form">
+                <input
+                  className="pt-input"
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Your email"
+                  aria-label="Email"
+                  required
+                />
+                <ErrorLine error={error} />
+                <button className="pt-btn" disabled={busy || !email.trim()}>
+                  {busy ? "Sending" : mode === "signin" ? "Email me a sign in link" : "Create my account"}
+                </button>
+              </form>
+              <p className="pt-fine">
+                {mode === "signin"
+                  ? "No password needed. We'll email you a link to sign in."
+                  : "We'll email you a link to get started. It takes about two minutes."}
+              </p>
+            </div>
+          </>
+        )}
+      </main>
+    </div>
   );
 }
 
@@ -209,30 +265,30 @@ function VerifyLink({ onSignedIn }) {
       .catch((e) => setError(e.message));
   }, [loc.search, navigate, onSignedIn]);
   return (
-    <Shell>
-      {error ? (
-        <>
-          <h1 className="pt-title">That link didn't work</h1>
-          <p className="pt-lede">{error}</p>
-          <button className="pt-btn" onClick={() => navigate(BASE || "/", { replace: true })}>
-            Get a new link
-          </button>
-        </>
-      ) : (
-        <p className="pt-lede">Signing you in…</p>
-      )}
-    </Shell>
+    <div className="pt-page pt-home" data-theme={THEME}>
+      <header className="pt-bar">
+        <Logo big />
+      </header>
+      <main className="pt-home-main">
+        {error ? (
+          <>
+            <h1 className="pt-home-title">That link didn't work</h1>
+            <p className="pt-home-sub">{error}</p>
+            <div className="pt-home-card">
+              <button className="pt-btn" onClick={() => navigate(BASE || "/", { replace: true })}>
+                Get a new link
+              </button>
+            </div>
+          </>
+        ) : (
+          <p className="pt-home-sub">Signing you in</p>
+        )}
+      </main>
+    </div>
   );
 }
 
-/* ─── questionnaire, part 1: you ───────────────────────────────────────────── */
-
-function formatPhone(v) {
-  const d = String(v || "").replace(/\D/g, "").slice(0, 10);
-  if (d.length < 4) return d;
-  if (d.length < 7) return `(${d.slice(0, 3)}) ${d.slice(3)}`;
-  return `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}`;
-}
+/* ─── about you ────────────────────────────────────────────────────────────── */
 
 function Profile({ me, onMe, onSignOut }) {
   const m = me.member;
@@ -243,8 +299,6 @@ function Profile({ me, onMe, onSignOut }) {
     role: m.role || "",
     phone: formatPhone(m.phone),
     notify: m.notify_pref || "Text",
-    moved: m.prev_club ? "yes" : "",
-    prevClub: m.prev_club || "",
     acceptTerms: false,
   });
   const set = (k) => (v) => setF((s) => ({ ...s, [k]: v && v.target ? v.target.value : v }));
@@ -252,293 +306,434 @@ function Profile({ me, onMe, onSignOut }) {
 
   async function save(e) {
     e.preventDefault();
-    const body = { ...f, prevClub: f.moved === "yes" ? f.prevClub : "" };
-    const r = await run(() => api("profile", { method: "POST", body }));
+    const r = await run(() => api("profile", { method: "POST", body: f }));
     if (r) onMe(r.me);
   }
 
   return (
-    <Shell step={me.club ? null : "Step 1 of 2: About you"} onSignOut={onSignOut}>
-      <h1 className="pt-title">Welcome. Tell us who you are.</h1>
-      <p className="pt-lede">About 30 seconds. Signed in as {m.email}.</p>
+    <Shell onSignOut={onSignOut}>
+      <div className="pt-center">
+        <h1 className="pt-title">Tell us who you are</h1>
+        <p className="pt-lede">About 30 seconds. You're signed in as {m.email}.</p>
+      </div>
       <form onSubmit={save} className="pt-form">
-        <div className="pt-two">
-          <Field label="First name">
-            <input className="pt-input" autoComplete="given-name" value={f.firstName} onChange={set("firstName")} />
-          </Field>
-          <Field label="Last name">
-            <input className="pt-input" autoComplete="family-name" value={f.lastName} onChange={set("lastName")} />
-          </Field>
-        </div>
-        <Choices label="Your role" options={o.roles} value={f.role} onChange={set("role")} />
-        <Field label="Mobile number" hint="For order updates. We never share it.">
-          <input
-            className="pt-input"
-            type="tel"
-            autoComplete="tel"
-            value={f.phone}
-            onChange={(e) => setF((s) => ({ ...s, phone: formatPhone(e.target.value) }))}
-          />
-        </Field>
-        <Choices label="Send order updates by" options={o.notify} value={f.notify} onChange={set("notify")} />
-        <Choices
-          label="Were you at another club before this one?"
-          options={["No", "Yes"]}
-          value={f.moved === "yes" ? "Yes" : f.moved === "no" ? "No" : ""}
-          onChange={(v) => setF((s) => ({ ...s, moved: v === "Yes" ? "yes" : "no" }))}
-        />
-        {f.moved === "yes" ? (
-          <Field label="Which club?">
-            <input className="pt-input" value={f.prevClub} onChange={set("prevClub")} />
-          </Field>
-        ) : null}
-        {!m.terms_accepted_at ? (
-          <label className="pt-check">
+        <div className="pt-block">
+          <div className="pt-two">
+            <Field label="First name">
+              <input className="pt-input" autoComplete="given-name" value={f.firstName} onChange={set("firstName")} />
+            </Field>
+            <Field label="Last name">
+              <input className="pt-input" autoComplete="family-name" value={f.lastName} onChange={set("lastName")} />
+            </Field>
+          </div>
+          <Choices label="Your role" options={o.roles} value={f.role} onChange={set("role")} />
+          <Field label="Mobile number" hint="For order updates. We never share it.">
             <input
-              type="checkbox"
-              checked={f.acceptTerms}
-              onChange={(e) => setF((s) => ({ ...s, acceptTerms: e.target.checked }))}
+              className="pt-input"
+              type="tel"
+              autoComplete="tel"
+              value={f.phone}
+              onChange={(e) => setF((s) => ({ ...s, phone: formatPhone(e.target.value) }))}
             />
-            <span>
-              I understand the design tools, patterns and designs here belong to JR &amp; Co. and are for ordering
-              from JR &amp; Co. only.
-            </span>
-          </label>
-        ) : null}
+          </Field>
+          <Choices label="Send order updates by" options={o.notify} value={f.notify} onChange={set("notify")} />
+          {!m.terms_accepted_at ? (
+            <label className="pt-check">
+              <input type="checkbox" checked={f.acceptTerms} onChange={(e) => setF((s) => ({ ...s, acceptTerms: e.target.checked }))} />
+              <span>
+                I understand the design tools, patterns and designs here belong to JR &amp; Co. and are for ordering from
+                JR &amp; Co. only.
+              </span>
+            </label>
+          ) : null}
+        </div>
         <ErrorLine error={error} />
         <button className="pt-btn" disabled={busy}>
-          {busy ? "Saving…" : "Continue"}
+          {busy ? "Saving" : "Continue"}
         </button>
       </form>
     </Shell>
   );
 }
 
-/* ─── questionnaire, part 2: your club ─────────────────────────────────────── */
+/* ─── your club ────────────────────────────────────────────────────────────── */
 
-function ClubStep({ me, onMe, onSignOut }) {
-  const [q, setQ] = useState("");
-  const [results, setResults] = useState([]);
-  const [creating, setCreating] = useState(false);
-  const { busy, error, run } = useSubmit();
+const EMPTY_ACCOUNT = {
+  shipAddr1: "", shipAddr2: "", shipAddr3: "", city: "", state: "", zip: "",
+  shipEmail: "", shipPhone: "", billingSame: "yes",
+  billFirst: "", billLast: "", billAddr1: "", billAddr2: "", billAddr3: "", billCity: "", billState: "", billZip: "",
+  billPhone: "", billEmail1: "", billEmail2: "", billEmail3: "", paymentPreference: "", notTaxExempt: false, taxFile: null,
+};
 
-  useEffect(() => {
-    if (q.trim().length < 2) {
-      setResults([]);
-      return undefined;
-    }
-    const t = setTimeout(() => {
-      api(`clubs?q=${encodeURIComponent(q.trim())}`)
-        .then((r) => setResults(r.clubs || []))
-        .catch(() => setResults([]));
-    }, 250);
-    return () => clearTimeout(t);
-  }, [q]);
-
-  async function join(club) {
-    const r = await run(() => api("club/join", { method: "POST", body: { clubId: club.id } }));
-    if (r) onMe(r.me);
-  }
-
-  if (creating) return <NewClub me={me} onMe={onMe} onBack={() => setCreating(false)} initialName={q} onSignOut={onSignOut} />;
-
+function StateSelect({ value, onChange, states, label = "State" }) {
   return (
-    <Shell step="Step 2 of 2: Your club" onSignOut={onSignOut}>
-      <h1 className="pt-title">Which club are you with?</h1>
-      <p className="pt-lede">If your club already orders from us, join it and you'll see its logo and order history.</p>
-      <div className="pt-form">
-        <Field label="Club name">
-          <input className="pt-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Start typing" autoFocus />
-        </Field>
-        {results.length ? (
-          <ul className="pt-list">
-            {results.map((c) => (
-              <li key={c.id}>
-                <span>{c.name}</span>
-                <button type="button" className="pt-btn pt-btn-small" disabled={busy} onClick={() => join(c)}>
-                  Join
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        <ErrorLine error={error} />
-        <button type="button" className="pt-btn pt-btn-quiet" onClick={() => setCreating(true)}>
-          {q.trim().length >= 2 && !results.length ? `Set up ${q.trim()}` : "My club isn't listed — set it up"}
-        </button>
-      </div>
-    </Shell>
+    <select className="pt-input" value={value} onChange={onChange} aria-label={label}>
+      <option value="">{label}</option>
+      {states.map((s) => (
+        <option key={s}>{s}</option>
+      ))}
+    </select>
   );
 }
 
-const STATES = "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split(" ");
+function LogoPicker({ logos, onAdd, onRemove }) {
+  const input = useRef(null);
+  async function pickFiles(files) {
+    const list = [];
+    for (const file of Array.from(files || [])) list.push(await readFile(file));
+    if (list.length) onAdd(list);
+  }
+  return (
+    <>
+      <div
+        className="pt-drop"
+        role="button"
+        tabIndex={0}
+        onClick={() => input.current && input.current.click()}
+        onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && input.current && input.current.click()}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          pickFiles(e.dataTransfer.files);
+        }}
+      >
+        <input ref={input} type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp,application/pdf" multiple onChange={(e) => pickFiles(e.target.files)} />
+        Drop logo files here, or tap to choose. PNG, JPG, SVG or PDF.
+      </div>
+      {logos.length ? (
+        <div className="pt-logos">
+          {logos.map((l, i) => (
+            <div className="pt-logo-tile" key={i}>
+              {/^image\//.test(l.type) ? <img src={l.data} alt={l.name} /> : <span>{l.name}</span>}
+              <button type="button" className="pt-link pt-danger" style={{ position: "absolute", top: 2, right: 6, fontSize: 13 }} onClick={() => onRemove(i)}>
+                Remove
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </>
+  );
+}
 
-function NewClub({ me, onMe, onBack, initialName, onSignOut }) {
+function ClubStep({ me, onMe, onSignOut }) {
   const o = me.options;
-  const [f, setF] = useState({
-    name: initialName || "",
-    clubType: "",
-    holes: "",
-    shipTo: { line1: "", line2: "", city: "", state: "", zip: "" },
-    interests: [],
-    buySeasons: [],
-    heardFrom: "",
-    apEmail: "",
-    colors: [],
-  });
-  const [more, setMore] = useState(false);
+  const [f, setF] = useState({ name: "", city: "", state: "", hasAccount: false, clubType: "", holes: "", interests: [], buySeasons: [], heardFrom: "" });
+  const [acct, setAcct] = useState(EMPTY_ACCOUNT);
+  const [logos, setLogos] = useState([]);
   const set = (k) => (v) => setF((s) => ({ ...s, [k]: v && v.target ? v.target.value : v }));
-  const ship = (k) => (e) => setF((s) => ({ ...s, shipTo: { ...s.shipTo, [k]: e.target.value } }));
+  const a = (k) => (e) => setAcct((s) => ({ ...s, [k]: e && e.target ? e.target.value : e }));
+  const phone = (k) => (e) => setAcct((s) => ({ ...s, [k]: formatPhone(e.target.value) }));
   const { busy, error, run } = useSubmit();
 
   async function save(e) {
     e.preventDefault();
-    const r = await run(() => api("club/create", { method: "POST", body: f }));
+    const body = { ...f, logos, account: f.hasAccount ? null : acct };
+    const r = await run(() => api("club/claim", { method: "POST", body }));
     if (r) onMe(r.me);
   }
 
   return (
-    <Shell step="Step 2 of 2: Your club" onSignOut={onSignOut}>
-      <h1 className="pt-title">Set up your club</h1>
-      <p className="pt-lede">About a minute. You only do this once — everyone else at your club just joins.</p>
+    <Shell onSignOut={onSignOut}>
+      <div className="pt-center">
+        <h1 className="pt-title">Your club</h1>
+        <p className="pt-lede">Tell us where you work. We'll confirm you with your club before anything opens up.</p>
+      </div>
       <form onSubmit={save} className="pt-form">
-        <Field label="Club name">
-          <input className="pt-input" value={f.name} onChange={set("name")} />
-        </Field>
-        <Choices label="Club type" options={o.clubTypes} value={f.clubType} onChange={set("clubType")} />
-        <fieldset className="pt-field">
-          <legend className="pt-label">Shipping address</legend>
-          <input className="pt-input" placeholder="Street address" autoComplete="address-line1" value={f.shipTo.line1} onChange={ship("line1")} />
-          <input className="pt-input" placeholder="Suite, building (optional)" autoComplete="address-line2" value={f.shipTo.line2} onChange={ship("line2")} />
-          <div className="pt-three">
-            <input className="pt-input" placeholder="City" autoComplete="address-level2" value={f.shipTo.city} onChange={ship("city")} />
-            <select className="pt-input" value={f.shipTo.state} onChange={ship("state")} autoComplete="address-level1">
-              <option value="">State</option>
-              {STATES.map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-            </select>
-            <input className="pt-input" placeholder="ZIP" inputMode="numeric" autoComplete="postal-code" value={f.shipTo.zip} onChange={ship("zip")} />
-          </div>
-        </fieldset>
-
-        {!more ? (
-          <button type="button" className="pt-link pt-more" onClick={() => setMore(true)}>
-            Add a few optional details (helps us show you the right things)
-          </button>
-        ) : (
-          <div className="pt-optional">
-            <Choices label="Holes" options={o.holes} value={f.holes} onChange={set("holes")} />
-            <Choices label="Products you're interested in" options={o.products} value={f.interests} onChange={set("interests")} multi />
-            <Choices label="When do you usually buy?" options={o.seasons} value={f.buySeasons} onChange={set("buySeasons")} multi />
-            <ColorPicks value={f.colors} onChange={set("colors")} />
-            <Choices label="How did you hear about us?" options={o.heardFrom} value={f.heardFrom} onChange={set("heardFrom")} />
-            <Field label="Accounts payable email" hint="Where invoices should go.">
-              <input className="pt-input" type="email" value={f.apEmail} onChange={set("apEmail")} />
+        <div className="pt-block">
+          <Field label="Club name">
+            <input className="pt-input" value={f.name} onChange={set("name")} autoComplete="organization" />
+          </Field>
+          <div className="pt-two">
+            <Field label="City">
+              <input className="pt-input" value={f.city} onChange={set("city")} />
+            </Field>
+            <Field label="State">
+              <StateSelect value={f.state} onChange={set("state")} states={o.states} />
             </Field>
           </div>
-        )}
+        </div>
+
+        <div className="pt-block">
+          <h2 className="pt-block-title">Wholesale account</h2>
+          <p className="pt-block-note">Shipping, billing and payment, so we can invoice and ship your orders.</p>
+          <label className="pt-check">
+            <input type="checkbox" checked={f.hasAccount} onChange={(e) => setF((s) => ({ ...s, hasAccount: e.target.checked }))} />
+            <span>My club already has a JR &amp; Co. wholesale account. Skip this part.</span>
+          </label>
+          {!f.hasAccount ? (
+            <>
+              <Field label="Shipping address">
+                <input className="pt-input" autoComplete="address-line1" value={acct.shipAddr1} onChange={a("shipAddr1")} />
+              </Field>
+              <input className="pt-input" placeholder="Address line 2 (optional)" aria-label="Address line 2" autoComplete="address-line2" value={acct.shipAddr2} onChange={a("shipAddr2")} />
+              <input className="pt-input" placeholder="Address line 3 (optional)" aria-label="Address line 3" autoComplete="address-line3" value={acct.shipAddr3} onChange={a("shipAddr3")} />
+              <div className="pt-three">
+                <input className="pt-input" placeholder="City" aria-label="Shipping city" autoComplete="address-level2" value={acct.city} onChange={a("city")} />
+                <StateSelect value={acct.state} onChange={a("state")} states={o.states} />
+                <input className="pt-input" placeholder="ZIP" aria-label="Shipping ZIP" inputMode="numeric" autoComplete="postal-code" value={acct.zip} onChange={a("zip")} />
+              </div>
+              <div className="pt-two">
+                <Field label="Shipping email">
+                  <input className="pt-input" type="email" value={acct.shipEmail} onChange={a("shipEmail")} />
+                </Field>
+                <Field label="Shipping phone">
+                  <input className="pt-input" type="tel" value={acct.shipPhone} onChange={phone("shipPhone")} />
+                </Field>
+              </div>
+              <Choices
+                label="Is your billing address the same as your shipping address?"
+                options={["Yes", "No"]}
+                value={acct.billingSame === "no" ? "No" : "Yes"}
+                onChange={(v) => setAcct((s) => ({ ...s, billingSame: v === "No" ? "no" : "yes" }))}
+              />
+              {acct.billingSame === "no" ? (
+                <>
+                  <div className="pt-two">
+                    <Field label="Billing first name">
+                      <input className="pt-input" value={acct.billFirst} onChange={a("billFirst")} />
+                    </Field>
+                    <Field label="Billing last name">
+                      <input className="pt-input" value={acct.billLast} onChange={a("billLast")} />
+                    </Field>
+                  </div>
+                  <Field label="Billing address">
+                    <input className="pt-input" value={acct.billAddr1} onChange={a("billAddr1")} />
+                  </Field>
+                  <input className="pt-input" placeholder="Address line 2 (optional)" aria-label="Billing address line 2" value={acct.billAddr2} onChange={a("billAddr2")} />
+                  <input className="pt-input" placeholder="Address line 3 (optional)" aria-label="Billing address line 3" value={acct.billAddr3} onChange={a("billAddr3")} />
+                  <div className="pt-three">
+                    <input className="pt-input" placeholder="City" aria-label="Billing city" value={acct.billCity} onChange={a("billCity")} />
+                    <StateSelect value={acct.billState} onChange={a("billState")} states={o.states} />
+                    <input className="pt-input" placeholder="ZIP" aria-label="Billing ZIP" value={acct.billZip} onChange={a("billZip")} />
+                  </div>
+                </>
+              ) : null}
+              <Field label="Billing phone">
+                <input className="pt-input" type="tel" value={acct.billPhone} onChange={phone("billPhone")} />
+              </Field>
+              <Field label="Billing email">
+                <input className="pt-input" type="email" value={acct.billEmail1} onChange={a("billEmail1")} />
+              </Field>
+              <div className="pt-two">
+                <input className="pt-input" type="email" placeholder="Second billing email (optional)" aria-label="Second billing email" value={acct.billEmail2} onChange={a("billEmail2")} />
+                <input className="pt-input" type="email" placeholder="Third billing email (optional)" aria-label="Third billing email" value={acct.billEmail3} onChange={a("billEmail3")} />
+              </div>
+              <fieldset className="pt-field">
+                <legend className="pt-label">How would you like to pay?</legend>
+                <div className="pt-radios">
+                  {o.payment.map((p) => (
+                    <label className="pt-radio" key={p.value}>
+                      <input type="radio" name="pay" checked={acct.paymentPreference === p.value} onChange={() => setAcct((s) => ({ ...s, paymentPreference: p.value }))} />
+                      <span>{p.label}</span>
+                    </label>
+                  ))}
+                </div>
+                <span className="pt-hint">Credit card adds 3% to your invoice to cover processing fees.</span>
+              </fieldset>
+              <fieldset className="pt-field">
+                <legend className="pt-label">Sales tax exempt certificate</legend>
+                <input
+                  className="pt-input"
+                  type="file"
+                  accept="application/pdf,image/*"
+                  onChange={async (e) => {
+                    const file = e.target.files && e.target.files[0];
+                    setAcct((s) => ({ ...s, taxFile: null }));
+                    if (file) {
+                      const r = await readFile(file);
+                      setAcct((s) => ({ ...s, taxFile: r, notTaxExempt: false }));
+                    }
+                  }}
+                />
+                <label className="pt-check">
+                  <input type="checkbox" checked={acct.notTaxExempt} disabled={!!acct.taxFile} onChange={(e) => setAcct((s) => ({ ...s, notTaxExempt: e.target.checked }))} />
+                  <span>We're not tax exempt.</span>
+                </label>
+              </fieldset>
+            </>
+          ) : null}
+        </div>
+
+        <div className="pt-block">
+          <h2 className="pt-block-title">Club logos</h2>
+          <p className="pt-block-note">Add every version you use. They'll be ready whenever you design.</p>
+          <LogoPicker logos={logos} onAdd={(list) => setLogos((l) => [...l, ...list].slice(0, 12))} onRemove={(i) => setLogos((l) => l.filter((_, j) => j !== i))} />
+        </div>
+
+        <div className="pt-block">
+          <h2 className="pt-block-title">A few more details</h2>
+          <Choices label="Club type" options={o.clubTypes} value={f.clubType} onChange={set("clubType")} />
+          <Choices label="Holes" options={o.holes} value={f.holes} onChange={set("holes")} />
+          <Choices label="Products you're interested in" options={o.products} value={f.interests} onChange={set("interests")} multi all />
+          <Choices label="When do you usually buy?" options={o.seasons} value={f.buySeasons} onChange={set("buySeasons")} multi />
+          <Choices label="How did you hear about us?" options={o.heardFrom} value={f.heardFrom} onChange={set("heardFrom")} />
+        </div>
+
         <ErrorLine error={error} />
         <button className="pt-btn" disabled={busy}>
-          {busy ? "Sending…" : "Send for approval"}
-        </button>
-        <button type="button" className="pt-link" onClick={onBack}>
-          Back to search
+          {busy ? "Sending" : "Submit for approval"}
         </button>
       </form>
     </Shell>
-  );
-}
-
-function ColorPicks({ value, onChange }) {
-  const colors = value || [];
-  return (
-    <fieldset className="pt-field">
-      <legend className="pt-label">Club colors (up to 3)</legend>
-      <div className="pt-swatches">
-        {colors.map((c, i) => (
-          <span className="pt-swatch" key={i}>
-            <input
-              type="color"
-              value={c}
-              aria-label={`Club color ${i + 1}`}
-              onChange={(e) => onChange(colors.map((x, j) => (j === i ? e.target.value : x)))}
-            />
-            <button type="button" className="pt-x" aria-label="Remove color" onClick={() => onChange(colors.filter((_, j) => j !== i))}>
-              ×
-            </button>
-          </span>
-        ))}
-        {colors.length < 3 ? (
-          <button type="button" className="pt-chip" onClick={() => onChange([...colors, "#1f3a2e"])}>
-            Add a color
-          </button>
-        ) : null}
-      </div>
-    </fieldset>
   );
 }
 
 /* ─── waiting ──────────────────────────────────────────────────────────────── */
 
 function Pending({ me, onMe, onSignOut }) {
-  const clubWaiting = me.club && me.club.status === "pending";
-  const declined = me.club && me.club.status === "declined";
   useEffect(() => {
     const t = setInterval(() => {
       api("me").then((r) => onMe(r.me)).catch(() => {});
     }, 60000);
     return () => clearInterval(t);
   }, [onMe]);
+  const name = me.pendingClubName || "your club";
   return (
     <Shell onSignOut={onSignOut}>
-      <h1 className="pt-title">{declined ? "We couldn't set up this account" : "You're almost in"}</h1>
-      <p className="pt-lede">
-        {declined
-          ? "Give us a call and we'll sort it out."
-          : clubWaiting
-          ? `We're setting up ${me.club.name}. You'll get an email the moment it's ready — usually the same business day.`
-          : `We're confirming you with ${me.club ? me.club.name : "your club"}. You'll get an email as soon as you're in.`}
-      </p>
+      <div className="pt-center">
+        <h1 className="pt-title">You're almost in</h1>
+        <p className="pt-lede">
+          Thanks, {me.member.first_name}. We're confirming you with <b>{name}</b>. You'll get an email as soon as you're
+          in, usually the same business day.
+        </p>
+      </div>
     </Shell>
   );
 }
 
 /* ─── dashboard ────────────────────────────────────────────────────────────── */
 
+const SECTIONS = [
+  ["designs", "Designs in progress"],
+  ["open", "Open orders"],
+  ["past", "Past orders"],
+  ["team", "Your team"],
+  ["logos", "Logos"],
+  ["details", "Club details"],
+];
+
+function Modal({ title, children, onClose }) {
+  useEffect(() => {
+    const k = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
+  return (
+    <div className="pt-modal-back" onClick={onClose}>
+      <div className="pt-modal" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <h2>{title}</h2>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function Dashboard({ me, onMe, onSignOut }) {
   const club = me.club;
-  const m = me.member;
+  const [section, setSection] = useState("designs");
+  const [pickingLogo, setPickingLogo] = useState(false);
+  const primary = (club.logos || []).find((l) => l.id === club.primaryLogo);
+  const label = SECTIONS.find((s) => s[0] === section)[1];
+
   return (
-    <Shell onSignOut={onSignOut}>
-      <h1 className="pt-title">{club.name}</h1>
-      <p className="pt-lede">Hi {m.first_name}. Everything your club has designed and ordered lives here.</p>
-
-      <section className="pt-section">
-        <h2 className="pt-h2">Designs in progress</h2>
-        <p className="pt-empty">
-          The Headcover Studio is coming to this page next. You'll pick a cover, add your logo and approve the proof
-          right here.
-        </p>
-      </section>
-      <section className="pt-section">
-        <h2 className="pt-h2">Open orders</h2>
-        <p className="pt-empty">Nothing in production right now.</p>
-      </section>
-      <section className="pt-section">
-        <h2 className="pt-h2">Past orders</h2>
-        <p className="pt-empty">Your club's past orders will show here, with a one-tap reorder.</p>
-      </section>
-
-      <Team me={me} />
-      <ClubDetails me={me} onMe={onMe} />
+    <Shell onSignOut={onSignOut} wide>
+      <div className="pt-dash">
+        <aside className="pt-side">
+          <div className="pt-side-top">
+            {primary ? (
+              <button type="button" className="pt-club-logo" onClick={() => setPickingLogo(true)} title="Change logo">
+                <img src={primary.url} alt={`${club.name} logo`} />
+              </button>
+            ) : null}
+            <p className="pt-club-name">{club.name}</p>
+          </div>
+          <nav className="pt-nav" aria-label="Sections">
+            {SECTIONS.map(([id, name]) => (
+              <button key={id} type="button" className={section === id ? "is-on" : ""} aria-current={section === id ? "page" : undefined} onClick={() => setSection(id)}>
+                {name}
+              </button>
+            ))}
+          </nav>
+        </aside>
+        <main className="pt-dash-main">
+          <h1 className="pt-title">{label}</h1>
+          {section === "designs" ? (
+            <div className="pt-empty-state">The Headcover Studio is coming here next. You'll pick a cover, add your logo and approve the proof right on this page.</div>
+          ) : null}
+          {section === "open" ? <div className="pt-empty-state">Nothing in production right now.</div> : null}
+          {section === "past" ? <div className="pt-empty-state">Your club's past orders will show here, with a one tap reorder.</div> : null}
+          {section === "team" ? <Team me={me} /> : null}
+          {section === "logos" ? <Logos me={me} onMe={onMe} /> : null}
+          {section === "details" ? <ClubDetails me={me} onMe={onMe} /> : null}
+        </main>
+      </div>
+      {pickingLogo ? (
+        <Modal title="Choose your logo" onClose={() => setPickingLogo(false)}>
+          <LogoGrid
+            me={me}
+            onMe={(next) => {
+              onMe(next);
+              setPickingLogo(false);
+            }}
+          />
+        </Modal>
+      ) : null}
     </Shell>
+  );
+}
+
+function LogoGrid({ me, onMe }) {
+  const club = me.club;
+  const { busy, error, run } = useSubmit();
+  async function choose(id) {
+    const r = await run(() => api("club/logo/primary", { method: "POST", body: { logoId: id } }));
+    if (r) onMe(r.me);
+  }
+  return (
+    <>
+      <div className="pt-logos">
+        {(club.logos || []).map((l) => (
+          <button type="button" key={l.id} className={`pt-logo-tile${l.id === club.primaryLogo ? " is-on" : ""}`} onClick={() => choose(l.id)} disabled={busy} title={l.name}>
+            <img src={l.url} alt={l.name} />
+            {l.id === club.primaryLogo ? <span className="pt-logo-tag">Main</span> : null}
+          </button>
+        ))}
+      </div>
+      <ErrorLine error={error} />
+    </>
+  );
+}
+
+function Logos({ me, onMe }) {
+  const { busy, error, run } = useSubmit();
+  async function add(list) {
+    let latest = null;
+    for (const item of list) {
+      latest = await run(() => api("club/logo", { method: "POST", body: item }));
+      if (!latest) break;
+    }
+    if (latest) onMe(latest.me);
+  }
+  return (
+    <>
+      <p className="pt-lede" style={{ margin: "0 0 20px" }}>
+        Tap a logo to make it your main one. It shows at the top of your portal.
+      </p>
+      {(me.club.logos || []).length ? <LogoGrid me={me} onMe={onMe} /> : <div className="pt-empty-state">No logos yet. Add one below.</div>}
+      <div style={{ marginTop: 20 }}>
+        <LogoPicker logos={[]} onAdd={add} onRemove={() => {}} />
+      </div>
+      {busy ? <p className="pt-note">Uploading</p> : null}
+      <ErrorLine error={error} />
+    </>
   );
 }
 
 function Team({ me }) {
   const [members, setMembers] = useState(null);
   const [email, setEmail] = useState("");
+  const [confirming, setConfirming] = useState(false);
   const [note, setNote] = useState("");
   const { busy, error, run } = useSubmit();
 
@@ -547,15 +742,11 @@ function Team({ me }) {
   }, []);
   useEffect(load, [load]);
 
-  async function invite(e) {
-    e.preventDefault();
+  async function invite() {
+    setConfirming(false);
     const r = await run(() => api("club/invite", { method: "POST", body: { email } }));
     if (r) {
-      setNote(
-        r.needsApproval
-          ? `We'll confirm ${email} and email them once they're approved.`
-          : `${email} is in. We emailed them a link.`
-      );
+      setNote(r.needsApproval ? `We'll confirm ${email} and email them once they're approved.` : `${email} is in. We emailed them a link.`);
       setEmail("");
       load();
     }
@@ -569,10 +760,9 @@ function Team({ me }) {
   }
 
   return (
-    <section className="pt-section">
-      <h2 className="pt-h2">Your team</h2>
+    <>
       {members === null ? (
-        <p className="pt-empty">Loading…</p>
+        <p className="pt-note">Loading</p>
       ) : (
         <ul className="pt-people">
           {members.map((p) => (
@@ -581,8 +771,8 @@ function Team({ me }) {
                 <b>{p.first_name ? `${p.first_name} ${p.last_name || ""}` : p.email}</b>
                 <span className="pt-meta">
                   {p.role || "Hasn't signed in yet"}
-                  {p.status === "pending" ? " · waiting for approval" : ""}
-                  {p.status === "invited" ? " · invited" : ""}
+                  {p.status === "pending" ? ", waiting for approval" : ""}
+                  {p.status === "invited" ? ", invited" : ""}
                 </span>
               </div>
               {me.canManage && p.id !== me.member.id ? (
@@ -594,40 +784,54 @@ function Team({ me }) {
           ))}
         </ul>
       )}
-      <form onSubmit={invite} className="pt-invite">
-        <input
-          className="pt-input"
-          type="email"
-          placeholder="Coworker's email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          aria-label="Coworker's email"
-        />
+      <form
+        className="pt-invite"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setConfirming(true);
+        }}
+      >
+        <input className="pt-input" type="email" placeholder="Coworker's email" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="Coworker's email" />
         <button className="pt-btn pt-btn-small" disabled={busy || !email.trim()}>
-          Invite
+          Add
         </button>
       </form>
       <ErrorLine error={error} />
       {note ? <p className="pt-note">{note}</p> : null}
-    </section>
+      {confirming ? (
+        <Modal title="Add someone to your club" onClose={() => setConfirming(false)}>
+          <p>
+            By adding {email}, you're giving them the authority to make buying decisions on behalf of {me.club.name}.
+          </p>
+          <div className="pt-row">
+            <button type="button" className="pt-btn pt-btn-small pt-btn-quiet" onClick={() => setConfirming(false)}>
+              Cancel
+            </button>
+            <button type="button" className="pt-btn pt-btn-small" onClick={invite}>
+              Add them
+            </button>
+          </div>
+        </Modal>
+      ) : null}
+    </>
   );
 }
 
 function ClubDetails({ me, onMe }) {
   const c = me.club;
+  const acct = c.account || {};
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({
-    shipTo: c.ship_to || {},
-    apEmail: c.ap_email || "",
-    colors: c.colors || [],
-  });
+  const [f, setF] = useState({ ...acct });
   const [saved, setSaved] = useState(false);
   const { busy, error, run } = useSubmit();
-  const ship = (k) => (e) => setF((s) => ({ ...s, shipTo: { ...s.shipTo, [k]: e.target.value } }));
+  const set = (k) => (e) => setF((s) => ({ ...s, [k]: e.target.value }));
 
   async function save(e) {
     e.preventDefault();
-    const r = await run(() => api("club/update", { method: "POST", body: f }));
+    const keys = ["shipAddr1", "shipAddr2", "shipAddr3", "city", "state", "zip", "shipEmail", "shipPhone", "billPhone", "billEmail1", "billEmail2", "billEmail3"];
+    const account = {};
+    keys.forEach((k) => (account[k] = f[k] || ""));
+    const r = await run(() => api("club/update", { method: "POST", body: { account } }));
     if (r) {
       onMe(r.me);
       setSaved(true);
@@ -635,54 +839,78 @@ function ClubDetails({ me, onMe }) {
     }
   }
 
-  const s = c.ship_to || {};
+  const ship = [acct.shipAddr1, acct.shipAddr2, acct.shipAddr3].filter(Boolean).join(", ");
+  const town = [acct.city, [acct.state, acct.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+  const billEmails = [acct.billEmail1, acct.billEmail2, acct.billEmail3].filter(Boolean).join(", ");
+  const pay = (me.options.payment.find((p) => p.value === acct.paymentPreference) || {}).label;
+
+  if (!open) {
+    return (
+      <>
+        {ship ? (
+          <dl className="pt-details">
+            <dt>Ships to</dt>
+            <dd>{ship}, {town}</dd>
+            <dt>Shipping contact</dt>
+            <dd>{[acct.shipEmail, formatPhone(acct.shipPhone)].filter(Boolean).join(", ")}</dd>
+            <dt>Invoices to</dt>
+            <dd>{billEmails}</dd>
+            <dt>Billing phone</dt>
+            <dd>{formatPhone(acct.billPhone)}</dd>
+            {pay ? (
+              <>
+                <dt>Payment</dt>
+                <dd>{pay}</dd>
+              </>
+            ) : null}
+          </dl>
+        ) : (
+          <div className="pt-empty-state" style={{ marginBottom: 18 }}>We have your club's account on file. Add your shipping and billing details here any time.</div>
+        )}
+        {saved ? <p className="pt-note">Saved. Your account is updated everywhere.</p> : null}
+        <button type="button" className="pt-btn pt-btn-small pt-btn-quiet" onClick={() => setOpen(true)}>
+          Edit club details
+        </button>
+      </>
+    );
+  }
   return (
-    <section className="pt-section">
-      <h2 className="pt-h2">Club details</h2>
-      {!open ? (
-        <>
-          <p className="pt-empty">
-            Ships to {s.line1}
-            {s.line2 ? `, ${s.line2}` : ""}, {s.city}, {s.state} {s.zip}
-            {c.ap_email ? <><br />Invoices to {c.ap_email}</> : null}
-          </p>
-          {saved ? <p className="pt-note">Saved.</p> : null}
-          <button type="button" className="pt-link" onClick={() => setOpen(true)}>
-            Edit club details
-          </button>
-        </>
-      ) : (
-        <form onSubmit={save} className="pt-form">
-          <Field label="Street address">
-            <input className="pt-input" value={f.shipTo.line1 || ""} onChange={ship("line1")} />
-          </Field>
-          <input className="pt-input" placeholder="Suite, building (optional)" value={f.shipTo.line2 || ""} onChange={ship("line2")} />
-          <div className="pt-three">
-            <input className="pt-input" placeholder="City" value={f.shipTo.city || ""} onChange={ship("city")} />
-            <select className="pt-input" value={f.shipTo.state || ""} onChange={ship("state")}>
-              <option value="">State</option>
-              {STATES.map((st) => (
-                <option key={st}>{st}</option>
-              ))}
-            </select>
-            <input className="pt-input" placeholder="ZIP" value={f.shipTo.zip || ""} onChange={ship("zip")} />
-          </div>
-          <Field label="Accounts payable email">
-            <input className="pt-input" type="email" value={f.apEmail} onChange={(e) => setF((x) => ({ ...x, apEmail: e.target.value }))} />
-          </Field>
-          <ColorPicks value={f.colors} onChange={(v) => setF((x) => ({ ...x, colors: v }))} />
-          <ErrorLine error={error} />
-          <div className="pt-row">
-            <button className="pt-btn" disabled={busy}>
-              {busy ? "Saving…" : "Save changes"}
-            </button>
-            <button type="button" className="pt-link" onClick={() => setOpen(false)}>
-              Cancel
-            </button>
-          </div>
-        </form>
-      )}
-    </section>
+    <form onSubmit={save} className="pt-form">
+      <Field label="Shipping address">
+        <input className="pt-input" value={f.shipAddr1 || ""} onChange={set("shipAddr1")} />
+      </Field>
+      <input className="pt-input" placeholder="Address line 2 (optional)" aria-label="Address line 2" value={f.shipAddr2 || ""} onChange={set("shipAddr2")} />
+      <div className="pt-three">
+        <input className="pt-input" placeholder="City" aria-label="City" value={f.city || ""} onChange={set("city")} />
+        <StateSelect value={f.state || ""} onChange={set("state")} states={me.options.states} />
+        <input className="pt-input" placeholder="ZIP" aria-label="ZIP" value={f.zip || ""} onChange={set("zip")} />
+      </div>
+      <div className="pt-two">
+        <Field label="Shipping email">
+          <input className="pt-input" type="email" value={f.shipEmail || ""} onChange={set("shipEmail")} />
+        </Field>
+        <Field label="Shipping phone">
+          <input className="pt-input" type="tel" value={formatPhone(f.shipPhone)} onChange={set("shipPhone")} />
+        </Field>
+      </div>
+      <div className="pt-two">
+        <Field label="Billing email">
+          <input className="pt-input" type="email" value={f.billEmail1 || ""} onChange={set("billEmail1")} />
+        </Field>
+        <Field label="Billing phone">
+          <input className="pt-input" type="tel" value={formatPhone(f.billPhone)} onChange={set("billPhone")} />
+        </Field>
+      </div>
+      <ErrorLine error={error} />
+      <div className="pt-row" style={{ justifyContent: "flex-start" }}>
+        <button className="pt-btn" disabled={busy}>
+          {busy ? "Saving" : "Save changes"}
+        </button>
+        <button type="button" className="pt-link" onClick={() => setOpen(false)}>
+          Cancel
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -695,13 +923,13 @@ export default function PortalApp() {
   const [loading, setLoading] = useState(!!getSession());
 
   useEffect(() => {
-    document.title = "JR & Co. Portal";
-    // Load the typeface on its own so a slow or blocked font server never blocks the page.
+    document.title = "JR & Co. Client Portal";
+    // Load the brand typefaces on their own so a slow font server never blocks the page.
     if (!document.getElementById("pt-font")) {
       const link = document.createElement("link");
       link.id = "pt-font";
       link.rel = "stylesheet";
-      link.href = "https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap";
+      link.href = "https://fonts.googleapis.com/css2?family=Assistant:wght@400;600&family=Barlow:wght@300;400;500&display=swap";
       document.head.appendChild(link);
     }
   }, []);
@@ -713,7 +941,10 @@ export default function PortalApp() {
       return;
     }
     api("me")
-      .then((r) => setMe(r.me))
+      .then((r) => {
+        if (r.session) setSession(r.session); // stays signed in for a year on this device
+        setMe(r.me);
+      })
       .catch(() => setMe(null))
       .finally(() => setLoading(false));
   }, []);
@@ -732,12 +963,14 @@ export default function PortalApp() {
   if (isVerifyPath(loc.pathname)) return <VerifyLink onSignedIn={onSignedIn} />;
   if (loading) {
     return (
-      <Shell>
-        <p className="pt-lede">Loading…</p>
-      </Shell>
+      <div className="pt-page pt-home" data-theme={THEME}>
+        <header className="pt-bar">
+          <Logo big />
+        </header>
+      </div>
     );
   }
-  if (!me) return <SignIn onSignedIn={onSignedIn} />;
+  if (!me) return <Home onSignedIn={onSignedIn} />;
   const props = { me, onMe: setMe, onSignOut: signOut };
   if (me.step === "profile") return <Profile {...props} />;
   if (me.step === "club") return <ClubStep {...props} />;

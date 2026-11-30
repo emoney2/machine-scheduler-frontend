@@ -10,7 +10,8 @@ const KIND = {
   join_request: { title: "Asked to join a club", yes: "Let them in", no: "Decline" },
   new_member: { title: "New person joined", yes: "OK", yesAction: "dismiss", no: "Remove them", noAction: "remove" },
   moved: { title: "Pro moved clubs", yes: "Got it", yesAction: "dismiss" },
-  inactive: { title: "No sign-in for 6 months", yes: "Keep", yesAction: "dismiss", no: "Remove", noAction: "remove" },
+  inactive: { title: "No sign in for 6 months", yes: "Keep", yesAction: "dismiss", no: "Remove", noAction: "remove" },
+  club_updated: { title: "Club changed their details", yes: "Got it", yesAction: "dismiss" },
 };
 
 const S = {
@@ -51,17 +52,29 @@ function Alert({ a, onDecide, busy }) {
   const c = a.club;
   const ship = (c && c.ship_to) || {};
   let detail = "";
-  if (a.kind === "new_club") detail = `${personName(m)} (${(m && m.role) || "role not set"}) · ${c.club_type || ""} · ${ship.city || ""}, ${ship.state || ""}`;
-  else if (a.kind === "outside_invite") detail = `${m && m.email} · invited by ${a.payload.invitedBy || "a coworker"}`;
-  else if (a.kind === "join_request") detail = `${personName(m)} · ${m && m.email} · ${(m && m.role) || ""}`;
+  const claim = a.payload.claim || {};
+  const extra = [];
+  if (a.kind === "new_club") {
+    detail = `${personName(m)}, ${(m && m.role) || "role not set"}, ${m && m.email}. ${ship.city || ""}, ${ship.state || ""}`;
+    const d = a.payload.directoryMatch;
+    extra.push(d ? `In your Directory as ${d.company}${d.city ? ` (${d.city}, ${d.state})` : ""}` : "Not found in your Directory");
+    extra.push(a.payload.accountSubmitted ? "Account details sent to your Directory" : claim.hasAccount ? "Says the club already has an account" : "No account details");
+  } else if (a.kind === "outside_invite") detail = `${m && m.email}, invited by ${a.payload.invitedBy || "a coworker"}`;
+  else if (a.kind === "join_request") {
+    detail = `${personName(m)}, ${(m && m.role) || ""}, ${m && m.email}`;
+    if (claim.name) extra.push(`They typed "${claim.name}" in ${claim.city}, ${claim.state}`);
+  } else if (a.kind === "club_updated") detail = `${personName(m)} changed ${(a.payload.changes || []).join(", ")}. ${a.payload.synced && a.payload.synced.indexOf("Directory") === 0 ? `Updated in ${a.payload.synced}.` : "Update the Directory by hand."}`;
   else if (a.kind === "moved") detail = `${personName(m)} moved from ${a.payload.fromClub || "another club"}. ${a.payload.fromClub || "Their old club"} has someone new to win over.`;
-  else if (a.kind === "new_member") detail = `${personName(m)} · ${m && m.email} (${a.payload.how || "joined"})`;
-  else if (a.kind === "inactive") detail = `${personName(m)} · last seen ${when(a.payload.lastSeen)}`;
+  else if (a.kind === "new_member") detail = `${personName(m)}, ${m && m.email} (${a.payload.how || "joined"})`;
+  else if (a.kind === "inactive") detail = `${personName(m)}, last seen ${when(a.payload.lastSeen)}`;
   return (
     <div style={S.card}>
-      <p style={S.kind}>{k.title} · {when(a.createdAt)}</p>
+      <p style={S.kind}>{k.title}, {when(a.createdAt)}</p>
       <p style={S.name}>{c ? c.name : personName(m)}</p>
       <p style={S.meta}>{detail}</p>
+      {extra.map((x) => (
+        <p key={x} style={S.meta}>{x}</p>
+      ))}
       <div style={S.row}>
         <button style={S.yes} disabled={busy} onClick={() => onDecide(a.id, k.yesAction || "approve")}>
           {k.yes}
@@ -87,7 +100,7 @@ function Clubs({ clubs, onRemove }) {
       <p style={S.meta}>
         {[c.club_type, c.holes && `${c.holes} holes`, c.ship_to && c.ship_to.city && `${c.ship_to.city}, ${c.ship_to.state}`, c.email_domain && `@${c.email_domain}`]
           .filter(Boolean)
-          .join(" · ")}
+          .join(", ")}
       </p>
       {(c.interests || []).length ? <p style={S.meta}>Interested in: {c.interests.join(", ")}</p> : null}
       {(c.buy_seasons || []).length ? <p style={S.meta}>Buys: {c.buy_seasons.join(", ")}</p> : null}
@@ -96,7 +109,7 @@ function Clubs({ clubs, onRemove }) {
         {c.people.map((p) => (
           <li key={p.id} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", borderTop: "1px solid #eef0ec" }}>
             <span>
-              <b>{personName(p)}</b> <span style={S.meta}>{p.role || ""} · {p.email} · {p.phone || "no phone"} · {p.status}</span>
+              <b>{personName(p)}</b> <span style={S.meta}>{[p.role, p.email, p.phone || "no phone", p.status].filter(Boolean).join(", ")}</span>
             </span>
             <button style={{ ...S.no, padding: "4px 10px" }} onClick={() => onRemove(p)}>
               Remove
@@ -156,9 +169,9 @@ export default function PortalAdmin() {
 
   return (
     <div style={S.page}>
-      <h1 style={S.h1}>Wholesale portal</h1>
+      <h1 style={S.h1}>Client Portal</h1>
       <p style={S.sub}>
-        Customers sign in at <a href="/portal">/portal</a>. Approvals also arrive by email with one-tap buttons.
+        Customers sign in at <a href="https://jrclientportal.com">jrclientportal.com</a>. Approvals also arrive by email with one tap buttons.
       </p>
       <div style={S.tabs}>
         <button style={S.tab(tab === "inbox")} onClick={() => setTab("inbox")}>
