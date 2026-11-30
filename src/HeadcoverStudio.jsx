@@ -814,7 +814,8 @@ function HeadcoverStudioInner() {
   const setRole = async (k, m) => {
     if (!cur) return;
     await ensureTiles([m]);
-    const spec = { ...cur.spec, roles: cur.spec.roles.map((r, i) => (i === k ? { ...r, mat: m } : r)) };
+    const spec0 = { ...cur.spec, roles: cur.spec.roles.map((r, i) => (i === k ? { ...r, mat: m } : r)) };
+    const spec = spec0.kind === "custom" ? { ...spec0, custom: { ...spec0.custom, leatherSet: true } } : spec0;   // custom: the leather is now a real pick
     updateDesign(cur.uid, { spec, locked: true });
     setPickRole(null);
     const r = await S.renderSpec(spec, optsFor(spec));
@@ -1048,6 +1049,7 @@ function HeadcoverStudioInner() {
   const furInvName = (f) => (f && (f.inventoryName || (furStock && furStock[f.id]))) || (f ? `${f.name} Fur` : "");
   const designTitle = (spec) => String(spec.design || "").replace(new RegExp(`^${String(spec.product).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*·\\s*`), "");   // "Driver · Camo Text" -> "Camo Text"
   const designMaterials = (spec) => {
+    if (spec.kind === "custom" && !(spec.custom && spec.custom.leatherSet)) return [];   // custom art: no leather claimed unless picked in Edit
     const seen = new Set(), out = [];
     spec.roles.forEach((r) => {
       const m = r.mat;
@@ -1073,7 +1075,8 @@ function HeadcoverStudioInner() {
       if (d.spec.altLogo && d.spec.altLogo.png) logo = await loadImage(d.spec.altLogo.png);
       else if (S.hasLogo()) logo = S.logoWith(S.mergeMaps(S.logoMap(), d.spec.logoColors || []));
     } catch { logo = null; }
-    drawHowMade(g, howItsMade(d.spec, furOf(d.spec), { shape: d.spec.kind === "custom" ? S.customShapeOf(d.spec.custom || {}, (d.outside && d.outside.pieces) ? [1] : []) : "" }), 60 * sc, H - band - 6 * sc, W - 120 * sc, sc, logo);
+    const artColors = d.spec.kind === "custom" ? await S.customArtColors(d.spec).catch(() => []) : [];
+    drawHowMade(g, howItsMade(d.spec, furOf(d.spec), { artColors, shape: d.spec.kind === "custom" ? S.customShapeOf(d.spec.custom || {}, (d.outside && d.outside.pieces) ? [1] : []) : "" }), 60 * sc, H - band - 6 * sc, W - 120 * sc, sc, logo);
     if (label) { g.font = `600 ${Math.round(18 * sc)}px Helvetica, Arial, sans-serif`; g.fillStyle = "#9a9a9a"; g.textBaseline = "alphabetic"; g.textAlign = "right"; g.fillText(label, W - 28 * sc, H - 16 * sc); }
     return new Promise((r) => c.toBlob(r, "image/jpeg", 0.92));
   };
@@ -1555,7 +1558,7 @@ function HeadcoverStudioInner() {
                       {cur.letter && orders[cur.letter] ? <span className="dstat ordered">Ordered #{orders[cur.letter]}</span>
                         : cur.locked ? <span className="dstat approved">Approved</span> : <span className="dstat">Concept</span>}</div>
                     <div className="chips">
-                      {cur.spec.roles.map((r, k) => (
+                      {(cur.spec.kind === "custom" && !cur.spec.custom?.leatherSet ? [] : cur.spec.roles).map((r, k) => (
                         <span key={k} className="mchip" title={`${r.label}: ${r.mat.name} · ${r.mat.line}`}><span className="dot" style={tileBg(r.mat)} />{r.mat.name}</span>
                       ))}
                     </div>
@@ -1595,7 +1598,9 @@ function HeadcoverStudioInner() {
                   {cur.spec.roles.map((r, k) => (<React.Fragment key={k}>
                     <div className={"role" + (pickRole === k ? " on" : "")} onClick={() => setPickRole(pickRole === k ? null : k)} data-role={k}>
                       <span className="sw" style={tileBg(r.mat)} />
-                      <span className="rl"><span className="small">{r.label}</span><br /><b>{r.mat.name}</b> <span className="small">{r.mat.line}</span></span>
+                      {cur.spec.kind === "custom" && !cur.spec.custom?.leatherSet
+                        ? <span className="rl"><span className="small">{r.label} (optional)</span><br /><b>Not set</b> <span className="small">pick one to list it on the page</span></span>
+                        : <span className="rl"><span className="small">{r.label}</span><br /><b>{r.mat.name}</b> <span className="small">{r.mat.line}</span></span>}
                       <span className="chev">{pickRole === k ? "▾" : "▸"}</span>
                     </div>
                     {pickRole === k && (

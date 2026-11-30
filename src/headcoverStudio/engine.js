@@ -2710,6 +2710,23 @@ export function createStudio({ materials, furs, templates, proofs }) {
     });
     return drawn ? out : null;
   }
+  /** The main colours of a custom design's art inside the pattern (for the page's How it's made dots): [{hex, share}] */
+  async function customArtColors(spec) {
+    const T = templates.find((t) => t.id === spec.tpl), C = spec.custom || {}, img = customArt(C.fileId);
+    if (!T || !img) return [];
+    await loadTemplateAssets(T);
+    const art = makeCanvas(T.w, T.h); drawCustomArt(art.getContext("2d"), img, C.fit || (await fitCustomArt(T.id, img)) || { x: 0, y: 0, w: T.w, rot: 0 });
+    const M = T.frameImg ? patternInside(T) : null, d = art.getContext("2d").getImageData(0, 0, T.w, T.h).data, px = [];
+    for (let i = 0; i < T.w * T.h; i += 7) if ((!M || M[i] === 1) && d[i * 4 + 3] > 200) px.push([d[i * 4], d[i * 4 + 1], d[i * 4 + 2]]);
+    if (!px.length) return [];
+    const K = 6; px.sort((a, b) => lum(a) - lum(b));
+    let cent = [...Array(K)].map((_, k) => px[Math.floor(((k + 0.5) / K) * px.length)].slice()); const asg = new Array(px.length);
+    for (let it = 0; it < 8; it++) { const sum = [...Array(K)].map(() => [0, 0, 0, 0]);
+      px.forEach((q, j) => { let b = 0, bd = 1e9; cent.forEach((cc, k) => { const dd = (q[0] - cc[0]) ** 2 + (q[1] - cc[1]) ** 2 + (q[2] - cc[2]) ** 2; if (dd < bd) { bd = dd; b = k; } }); asg[j] = b; sum[b][0] += q[0]; sum[b][1] += q[1]; sum[b][2] += q[2]; sum[b][3]++; });
+      cent = cent.map((cc, k) => (sum[k][3] ? [sum[k][0] / sum[k][3], sum[k][1] / sum[k][3], sum[k][2] / sum[k][3]] : cc)); }
+    const cl = []; cent.forEach((cc, k) => { const n = asg.filter((a) => a === k).length; if (!n) return; const m = cl.find((q) => dE(q.rgb, cc) < 16); if (m) m.n += n; else cl.push({ rgb: cc, n }); });
+    return cl.sort((a, b) => b.n - a.n).filter((c) => c.n / px.length > 0.06).slice(0, 4).map((c) => ({ hex: rgbToHex(c.rgb.map(Math.round)), share: c.n / px.length }));
+  }
   async function renderCustom(T, P, spec, fur, flatDpi) {
     const C = spec.custom || {}, img = customArt(C.fileId);
     const art = makeCanvas(T.w, T.h), ax = art.getContext("2d");
@@ -3082,7 +3099,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     brushStart, brushAt, brushEnd, setLogoColors, logoWith, mergeMaps, logoSnapshot, logoRestore, trimLogo,
     loadBlob, processLogo, eraseAt, undoErase, resetLogo, nearest, generate, sheet,
     plan, renderSpec, renderFlat, restoreLogo, makeAltLogo, matById, toneMark,
-    setCustomArt, customArt, customTemplate, customProducts, fitCustomArt, customShapeOf,
+    setCustomArt, customArt, customTemplate, customProducts, fitCustomArt, customShapeOf, customArtColors,
     // Riveted Plate: the plate's cut file (outline + rivet holes)
     async plateCutFile(spec) {
       const T = templates.find((t) => t.id === spec.tpl); if (!T) return null;
