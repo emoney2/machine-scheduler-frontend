@@ -144,6 +144,18 @@ function extendToPanels(T) {
     const b = makeCanvas(W, H), bx = b.getContext("2d"); bx.filter = `blur(${(R / 2).toFixed(1)}px)`; bx.drawImage(c, 0, 0); bx.filter = "none";
     const d = bx.getImageData(0, 0, W, H).data, out = new Uint8Array(N); for (let i = 0; i < N; i++) out[i] = a[i] || (d[i * 4 + 3] > 6 && allowed(i)) ? 1 : 0; return out;
   };
+  // chamfer distance from each set pixel to the nearest unset pixel
+  const dist = (on) => { const D = new Float32Array(N), s2 = Math.SQRT2; for (let i = 0; i < N; i++) D[i] = on[i] ? 1e9 : 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (!D[i]) continue; let v = D[i];
+      if (x > 0) v = Math.min(v, D[i - 1] + 1); if (y > 0) { v = Math.min(v, D[i - W] + 1); if (x > 0) v = Math.min(v, D[i - W - 1] + s2); if (x < W - 1) v = Math.min(v, D[i - W + 1] + s2); } D[i] = v; }
+    for (let y = H - 1; y >= 0; y--) for (let x = W - 1; x >= 0; x--) { const i = y * W + x; if (!D[i]) continue; let v = D[i];
+      if (x < W - 1) v = Math.min(v, D[i + 1] + 1); if (y < H - 1) { v = Math.min(v, D[i + W] + 1); if (x < W - 1) v = Math.min(v, D[i + W + 1] + s2); if (x > 0) v = Math.min(v, D[i + W - 1] + s2); } D[i] = v; }
+    return D; };
+  // the parts of an area too thin to survive an opening of radius r (slivers), as a 0/1 array
+  const slivers = (inArea, r) => { const U = new Uint8Array(N); for (let i = 0; i < N; i++) U[i] = inArea(i) ? 1 : 0;
+    const D1 = dist(U), core = new Uint8Array(N); for (let i = 0; i < N; i++) core[i] = D1[i] > r ? 0 : 1;   // core = pixels deeper than r -> 0
+    const D2 = dist(core), out = new Uint8Array(N); for (let i = 0; i < N; i++) out[i] = U[i] && D2[i] > r + 1 ? 1 : 0;   // not within r of a core pixel
+    return out; };
   const toCanvas = (a) => { const c = makeCanvas(W, H), x = c.getContext("2d"), im = x.createImageData(W, H); for (let i = 0; i < N; i++) if (a[i]) { im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = 255; im.data[i * 4 + 3] = 255; } x.putImageData(im, 0, 0); return c; };
   const panelsOf = (a) => { if (!panel) return null; const s = new Set(); for (let i = 0; i < N; i += 7) if (a[i] && panel[i]) s.add(panel[i]); return s; };
   const ext = (img) => { if (!img) return img; const a = alphaOf(img), ps = panelsOf(a);
@@ -153,7 +165,9 @@ function extendToPanels(T) {
       const as = T.slotImgs.map((im) => (im ? alphaOf(im) : null)), cover = new Uint8Array(N);
       as.forEach((a) => { if (a) for (let i = 0; i < N; i++) if (a[i]) cover[i] = 1; });
       const ps = panelsOf(cover);
-      if (panel) {   // every uncovered bit of a camo panel goes to the nearest camo shape (grown outward step by step)
+      if (panel) {   // thin uncovered slivers (gaps at the panel edge, hairlines between shapes) go to the nearest camo shape;
+        // real uncovered areas wider than ~0.1" are the camo's base colour (the back panel leather) and stay as they are
+        const fill = slivers((i) => !cover[i] && panel[i] && ps.has(panel[i]), Math.max(3, ppi * 0.1));
         // flag: the stars sit inside the canton and must not grow out to the panel edge (the canton does)
         const noGrow = (k) => T.design === "flag" && T.slots && T.slots[k] && /star/i.test(T.slots[k].name || "");
         const ownr = new Int8Array(N).fill(-1); as.forEach((a, k) => { if (a && !noGrow(k)) for (let i = 0; i < N; i++) if (a[i]) ownr[i] = k; });
@@ -161,7 +175,7 @@ function extendToPanels(T) {
         while (front.length) { const nx = [];
           for (const i of front) { const y = (i / W) | 0, xx = i - y * W, k = ownr[i];
             for (const j of [xx > 0 ? i - 1 : -1, xx < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1])
-              if (j >= 0 && ownr[j] < 0 && panel[j] && ps.has(panel[j])) { ownr[j] = k; nx.push(j); } }
+              if (j >= 0 && ownr[j] < 0 && fill[j]) { ownr[j] = k; nx.push(j); } }
           front = nx; }
         T.slotImgs = as.map((a, k) => { if (!a) return T.slotImgs[k]; const b = new Uint8Array(N); for (let i = 0; i < N; i++) b[i] = a[i] || ownr[i] === k ? 1 : 0; return toCanvas(b); });
       } else T.slotImgs = as.map((a, k) => (a ? toCanvas(grow(a, (i) => !cover[i])) : T.slotImgs[k]));
