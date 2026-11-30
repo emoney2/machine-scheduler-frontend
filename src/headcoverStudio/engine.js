@@ -1322,13 +1322,14 @@ export function createStudio({ materials, furs, templates, proofs }) {
     ctx.save(); ctx.lineJoin = "round"; ctx.lineCap = "round";
     loops.forEach((ls, i) => {
       const m = mats[(i + 1) % mats.length]; if (!m) return;
-      const thread = rgbToHex(m.rgb.map((v) => v * (lum(m.rgb) > 0.3 ? 0.86 : 0.78)));
+      if (T.design === "flag" && T.slots[i] && /star/i.test(T.slots[i].name || "")) return;   // embroidered stars: no zigzag
+      const thread = tonalThread(m.rgb);
       // every shape is sewn all the way round on its own side, except along the panel's outline (that's the seam)
       const keep = (px, py, nx, ny) => { const o = at(px - nx * far, py - ny * far); if (o < 0 || o === i) return false;
         if (at(px + nx * far, py + ny * far) !== i || at(px + nx * far * 0.5, py + ny * far * 0.5) !== i) return false;   // edge hidden under a piece sewn on top (flag stripes under the canton)
         return at(px - nx * edge, py - ny * edge) >= 0 && at(px + nx * edge * 1.5, py + ny * edge * 1.5) >= 0; };
       ls.forEach((lp) => {
-        zigzagAlong(ctx, lp.map(([a, b]) => [a + ppi * 0.006, b + ppi * 0.012]), ppi, keep); ctx.strokeStyle = "rgba(0,0,0,.28)"; ctx.lineWidth = lw * 1.5; ctx.stroke();
+        zigzagAlong(ctx, lp.map(([a, b]) => [a + ppi * 0.006, b + ppi * 0.012]), ppi, keep); ctx.strokeStyle = threadShadow(m.rgb); ctx.lineWidth = lw * 1.5; ctx.stroke();
         zigzagAlong(ctx, lp, ppi, keep); ctx.strokeStyle = thread; ctx.lineWidth = lw; ctx.stroke();
       });
     });
@@ -1342,10 +1343,10 @@ export function createStudio({ materials, furs, templates, proofs }) {
     if (clip) { x.globalCompositeOperation = "destination-in"; x.drawImage(clip, 0, 0, T.w, T.h); x.globalCompositeOperation = "source-over"; }
     const d = x.getImageData(0, 0, T.w, T.h).data, loops = [];
     traceMark(d, T.w, T.h, 0.7, loops);
-    const thread = rgbToHex(mat.rgb.map((v) => v * (lum(mat.rgb) > 0.3 ? 0.86 : 0.78)));
+    const thread = tonalThread(mat.rgb);
     const lw = Math.max(1, ppi * 0.024);
     x.save(); x.lineJoin = "round"; x.lineCap = "round";
-    loops.forEach((lp) => { zigzagAlong(x, lp.map(([a, b]) => [a + ppi * 0.006, b + ppi * 0.012]), ppi); x.strokeStyle = "rgba(0,0,0,.3)"; x.lineWidth = lw * 1.5; x.stroke(); });
+    loops.forEach((lp) => { zigzagAlong(x, lp.map(([a, b]) => [a + ppi * 0.006, b + ppi * 0.012]), ppi); x.strokeStyle = threadShadow(mat.rgb); x.lineWidth = lw * 1.5; x.stroke(); });
     loops.forEach((lp) => { zigzagAlong(x, lp, ppi); x.strokeStyle = thread; x.lineWidth = lw; x.stroke(); });
     x.restore();
     ctx.save(); ctx.shadowColor = "rgba(0,0,0,.4)"; ctx.shadowBlur = pxk(3); ctx.shadowOffsetY = pxk(1.5); ctx.drawImage(c, 0, 0); ctx.restore();
@@ -1504,15 +1505,19 @@ export function createStudio({ materials, furs, templates, proofs }) {
     engraveCache.clear(); engraveCache.set(src, c);
     return c;
   }
+  // zigzag thread is tonal: matched to the leather it sews down, only just darker, so it blends in from arm's length
+  // (white leather gets a very light grey). Its little shadow is just as soft on light leathers.
+  function tonalThread(rgb) { const L = lum(rgb), k = L > 0.75 ? 0.955 : L > 0.45 ? 0.92 : L > 0.2 ? 0.86 : 0.8; return rgbToHex(rgb.map((v) => v * k)); }
+  function threadShadow(rgb) { const L = lum(rgb); return `rgba(0,0,0,${L > 0.75 ? 0.07 : L > 0.45 ? 0.12 : 0.22})`; }
   function zigzagRing(x, cx, cy, rIn, rOut, per) {
     const rm = (rIn + rOut) / 2, n = Math.max(12, Math.round((2 * Math.PI * rm) / (per / 2)) & ~1);
     x.beginPath();
     for (let i = 0; i <= n; i++) { const a = (i / n) * Math.PI * 2, r = i % 2 ? rOut : rIn; const px = cx + Math.cos(a) * r, py = cy + Math.sin(a) * r; if (i) x.lineTo(px, py); else x.moveTo(px, py); }
   }
-  function stitchRing(ctx, cx, cy, r, ppi, thread) {   // zigzag over the patch edge: mostly on the patch, just over the edge
+  function stitchRing(ctx, cx, cy, r, ppi, thread, under) {   // zigzag over the patch edge: mostly on the patch, just over the edge
     const amp = ppi * 0.075, per = ppi * 0.085, lw = Math.max(1, ppi * 0.024);
     ctx.save(); ctx.lineJoin = "miter";
-    zigzagRing(ctx, cx + 0.5, cy + 0.9, r - amp, r + ppi * 0.015, per); ctx.strokeStyle = "rgba(0,0,0,.35)"; ctx.lineWidth = lw * 1.5; ctx.stroke();
+    zigzagRing(ctx, cx + 0.5, cy + 0.9, r - amp, r + ppi * 0.015, per); ctx.strokeStyle = under ? threadShadow(under) : "rgba(0,0,0,.2)"; ctx.lineWidth = lw * 1.5; ctx.stroke();
     zigzagRing(ctx, cx, cy, r - amp, r + ppi * 0.015, per); ctx.strokeStyle = thread; ctx.lineWidth = lw; ctx.stroke();
     ctx.restore();
     return amp;
@@ -1553,8 +1558,8 @@ export function createStudio({ materials, furs, templates, proofs }) {
     // bottom patch, zigzag-stitched on
     disc(R, P.bottom, Math.max(2, ppi * 0.05));
     // zigzag in a thread close to the patch's own leather (a touch darker so the stitch still reads)
-    const near = (m) => rgbToHex(m.rgb.map((v) => v * (lum(m.rgb) > 0.3 ? 0.86 : 0.78)));
-    stitchRing(x, cx, cy, R, ppi, P.thread || near(P.bottom));
+    const near = (m) => tonalThread(m.rgb);
+    stitchRing(x, cx, cy, R, ppi, P.thread || near(P.bottom), P.bottom.rgb);
     // top patch (engraved), zigzag-stitched on
     const R2 = R * (1 - (P.ring == null ? 0.18 : P.ring));
     disc(R2, P.top, Math.max(1.5, ppi * 0.035));
@@ -1669,6 +1674,22 @@ export function createStudio({ materials, furs, templates, proofs }) {
   ];
 
   /* ----- PSD templates (flat layout) ----- */
+  // embroidery fill (satin stitch): the shape in thread, fine slanted stitch lines with a soft sheen, slightly raised
+  function embroideryFill(ctx, T, img, mat, ppi) {
+    const W = T.w, H = T.h, c = makeCanvas(W, H), x = c.getContext("2d"), [r, g, b] = mat.rgb;
+    x.drawImage(img, 0, 0, W, H); x.globalCompositeOperation = "source-in";
+    x.fillStyle = mat.hex || rgbToHex(mat.rgb); x.fillRect(0, 0, W, H); x.globalCompositeOperation = "source-atop";
+    // satin stitches: thin parallel lines across the shape, alternating a touch lighter / darker
+    const per = Math.max(1.2, ppi * 0.018), L = W + H;
+    x.save(); x.translate(W / 2, H / 2); x.rotate(-Math.PI / 3.2); x.lineWidth = per * 0.5;
+    const dk = `rgba(${Math.round(r * 0.72)},${Math.round(g * 0.72)},${Math.round(b * 0.72)},0.55)`, lt = "rgba(255,255,255,0.35)";
+    for (let k = -L, i = 0; k < L; k += per, i++) { x.strokeStyle = i % 2 ? dk : lt; x.beginPath(); x.moveTo(k, -L); x.lineTo(k, L); x.stroke(); }
+    x.restore();
+    // a soft sheen from the top left, darker toward the bottom right (the thread is raised)
+    const sh = x.createLinearGradient(0, 0, W, H); sh.addColorStop(0, "rgba(255,255,255,0.10)"); sh.addColorStop(1, "rgba(0,0,0,0.10)");
+    x.fillStyle = sh; x.fillRect(0, 0, W, H);
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = pxk(1.6); ctx.shadowOffsetX = pxk(0.4); ctx.shadowOffsetY = pxk(0.8); ctx.drawImage(c, 0, 0); ctx.restore();
+  }
   function maskFill(ctx, T, img, style, shadow = true) {
     const c = makeCanvas(T.w, T.h), x = c.getContext("2d");
     x.drawImage(img, 0, 0); x.globalCompositeOperation = "source-in"; x.fillStyle = style; x.fillRect(0, 0, T.w, T.h);
@@ -1895,7 +1916,10 @@ export function createStudio({ materials, furs, templates, proofs }) {
     if (opts.perf && T.frameImg) drawPerforation(ctx, T, opts.perf, ppi);
     if (opts.plate && T.frameImg && T.logo) drawRivetedPlate(ctx, T, opts.plate, ppi);
     if (opts.backMat && T.patternImgs && T.patternImgs.back) maskFill(ctx, T, T.patternImgs.back, matStyle(ctx, opts.backMat, ppi), false);   // logo pattern: back panel in its own leather
-    T.slotImgs.forEach((im, i) => { if (im) maskFill(ctx, T, im, matStyle(ctx, mats[(i + 1) % mats.length], ppi), !T.printed); });   // printed camo: no raised edges
+    const isStars = (i) => T.design === "flag" && T.slots && T.slots[i] && /star/i.test(T.slots[i].name || "");
+    T.slotImgs.forEach((im, i) => { if (!im) return;
+      if (isStars(i)) embroideryFill(ctx, T, im, mats[(i + 1) % mats.length], ppi);   // the flag's stars are embroidered, not leather
+      else maskFill(ctx, T, im, matStyle(ctx, mats[(i + 1) % mats.length], ppi), !T.printed); });   // printed camo: no raised edges
     if (T.slotImgs.length && !T.printed && (!T.design || T.design === "flag") && opts.camoStitch !== false) drawCamoStitches(ctx, T, mats, ppi);   // sewn camo and the flag: zigzag round every shape
     if (T.patternImgs && opts.pattern && LOGO.canvas) drawLogoPattern(ctx, T, opts.pattern, ppi);
     if (T.camotext && opts.camotext && T.camoTile) drawCamoText(ctx, T, opts.camotext, ppi);
@@ -1912,8 +1936,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
         const m = opts.stripes[i % opts.stripes.length];
         x.fillStyle = matStyle(x, m, ppi); x.fillRect(off, -L, w, 2 * L);
         // each stripe is zigzag-stitched along both edges in a slightly darker shade of its own colour
-        const [r, g, b] = m.rgb, k = isLight(m) ? 0.91 : 0.82;   // same colour, a shade darker
-        x.strokeStyle = `rgb(${Math.round(r * k)},${Math.round(g * k)},${Math.round(b * k)})`;
+        x.strokeStyle = tonalThread(m.rgb);   // tonal: the same colour, just a touch darker
         [off + amp * 1.1, off + w - amp * 1.1].forEach((e) => {
           x.beginPath();
           for (let y = -L, j = 0; y <= L; y += per / 2, j++) { const xx = e + (j % 2 ? amp : -amp); if (j === 0) x.moveTo(xx, y); else x.lineTo(xx, y); }
