@@ -867,7 +867,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
   }
   /** The logo with an outline of the given colour and width (px) around it; returns {img, pad}. */
   function stroked(img, color, wpx) {
-    const pad = Math.ceil(wpx) + 1, c = makeCanvas(img.width + pad * 2, img.height + pad * 2), x = c.getContext("2d");
+    const pad = Math.ceil(wpx) + 1 + Math.round(Math.max(img.width, img.height) * 0.1), c = makeCanvas(img.width + pad * 2, img.height + pad * 2), x = c.getContext("2d");   // room around it for closing the gaps
     const sil = silhouetteOf(img, color), n = Math.max(16, Math.round(wpx * 6));
     for (let a = 0; a < n; a++) { const t = (a / n) * Math.PI * 2; x.drawImage(sil, pad + Math.cos(t) * wpx, pad + Math.sin(t) * wpx); }
     x.drawImage(sil, pad, pad);
@@ -875,8 +875,25 @@ export function createStudio({ materials, furs, templates, proofs }) {
     // the open spaces inside the logo), so the logo sits on a solid patch instead of showing the leather through
     { const W = c.width, H = c.height, d = x.getImageData(0, 0, W, H), p = d.data, out = new Uint8Array(W * H), st = [];
       for (let i = 0; i < W; i++) st.push(i, (H - 1) * W + i); for (let j = 0; j < H; j++) st.push(j * W, j * W + W - 1);
-      while (st.length) { const k = st.pop(); if (out[k] || p[k * 4 + 3] > 40) continue; out[k] = 1; const xx = k % W, yy = (k / W) | 0;
+      // the outside is found with the gaps in the logo's edge closed first (a wreath open at the top, keys crossing):
+      // grow the shape by R, flood the outside, then pull the outside back in by R
+      const R = Math.max(2, Math.round(Math.max(W, H) * 0.09)), D = new Float32Array(W * H), s2 = Math.SQRT2;
+      for (let k = 0; k < W * H; k++) D[k] = p[k * 4 + 3] > 40 ? 0 : 1e9;   // distance to the shape
+      for (let yy = 0; yy < H; yy++) for (let xx = 0; xx < W; xx++) { const k = yy * W + xx; if (!D[k]) continue; let v = D[k];
+        if (xx > 0) v = Math.min(v, D[k - 1] + 1); if (yy > 0) { v = Math.min(v, D[k - W] + 1); if (xx > 0) v = Math.min(v, D[k - W - 1] + s2); if (xx < W - 1) v = Math.min(v, D[k - W + 1] + s2); } D[k] = v; }
+      for (let yy = H - 1; yy >= 0; yy--) for (let xx = W - 1; xx >= 0; xx--) { const k = yy * W + xx; if (!D[k]) continue; let v = D[k];
+        if (xx < W - 1) v = Math.min(v, D[k + 1] + 1); if (yy < H - 1) { v = Math.min(v, D[k + W] + 1); if (xx < W - 1) v = Math.min(v, D[k + W + 1] + s2); if (xx > 0) v = Math.min(v, D[k + W - 1] + s2); } D[k] = v; }
+      const far = new Uint8Array(W * H);
+      for (let i = 0; i < W; i++) st.push(i, (H - 1) * W + i); for (let j = 0; j < H; j++) st.push(j * W, j * W + W - 1);
+      while (st.length) { const k = st.pop(); if (far[k] || D[k] <= R) continue; far[k] = 1; const xx = k % W, yy = (k / W) | 0;
         if (xx > 0) st.push(k - 1); if (xx < W - 1) st.push(k + 1); if (yy > 0) st.push(k - W); if (yy < H - 1) st.push(k + W); }
+      // outside = within R of the far-outside region (and not part of the shape itself)
+      const E = new Float32Array(W * H); for (let k = 0; k < W * H; k++) E[k] = far[k] ? 0 : 1e9;
+      for (let yy = 0; yy < H; yy++) for (let xx = 0; xx < W; xx++) { const k = yy * W + xx; if (!E[k]) continue; let v = E[k];
+        if (xx > 0) v = Math.min(v, E[k - 1] + 1); if (yy > 0) { v = Math.min(v, E[k - W] + 1); if (xx > 0) v = Math.min(v, E[k - W - 1] + s2); if (xx < W - 1) v = Math.min(v, E[k - W + 1] + s2); } E[k] = v; }
+      for (let yy = H - 1; yy >= 0; yy--) for (let xx = W - 1; xx >= 0; xx--) { const k = yy * W + xx; if (!E[k]) continue; let v = E[k];
+        if (xx < W - 1) v = Math.min(v, E[k + 1] + 1); if (yy < H - 1) { v = Math.min(v, E[k + W] + 1); if (xx < W - 1) v = Math.min(v, E[k + W + 1] + s2); if (xx > 0) v = Math.min(v, E[k + W - 1] + s2); } E[k] = v; }
+      for (let k = 0; k < W * H; k++) if (p[k * 4 + 3] <= 40 && E[k] <= R + 0.5) out[k] = 1;
       const rgb = hexToRgb(color);
       for (let k = 0; k < W * H; k++) if (!out[k] && p[k * 4 + 3] < 255) { const a0 = p[k * 4 + 3] / 255; for (let ch = 0; ch < 3; ch++) p[k * 4 + ch] = p[k * 4 + ch] * a0 + rgb[ch] * (1 - a0); p[k * 4 + 3] = 255; }
       x.putImageData(d, 0, 0); }

@@ -1274,10 +1274,11 @@ function HeadcoverStudioInner() {
   useEffect(() => { try { localStorage.removeItem("hcs-flat-busy"); localStorage.removeItem("hcs-flat-dpi"); } catch { /* ignore */ } }, []);   // from the old flat-at-save version
 
   const latestSave = useRef(null);
+  const [askName, setAskName] = useState(null);   // the "Which customer?" box when saving without a club name
   const saveToFolder = async () => {
     crumb("save", { n: designs.length });
     const name = club.trim();
-    if (!name) return showToast("Type the club name first. It picks the customer folder.");
+    if (!name) return setAskName("");   // no club name yet: ask for it right here, then save
     if (artUploads.current.size) {   // custom art still going up: save once it's all in Drive (with this screen's latest state)
       showToast(`Finishing ${artUploads.current.size} art upload${artUploads.current.size > 1 ? "s" : ""}, then saving…`, null, null, 60000);
       await Promise.allSettled([...artUploads.current.values()]);
@@ -2163,6 +2164,19 @@ function HeadcoverStudioInner() {
         </div>
       )}
 
+      {askName !== null && (
+        <div className="modal" onClick={(e) => { if (e.target.classList.contains("modal")) setAskName(null); }}>
+          <form className="box custombox" onSubmit={(e) => { e.preventDefault(); const v = askName.trim(); if (!v) return; setClub(v); setAskName(null); setTimeout(() => latestSave.current && latestSave.current(), 60); }}>
+            <h3>Save to customer folder</h3>
+            <div className="small">Which club is this for? The name picks (or makes) their folder and goes on the PDF.</div>
+            <input type="text" autoFocus value={askName} onChange={(e) => setAskName(e.target.value)} placeholder="Club name (e.g. Peachtree Golf Club)" style={{ width: "100%", margin: "10px 0" }} />
+            <div className="row" style={{ gap: 8 }}>
+              <button type="submit" className="primary" disabled={!askName.trim()}>Save</button>
+              <button type="button" onClick={() => setAskName(null)}>Cancel</button>
+            </div>
+          </form>
+        </div>
+      )}
       {addProd && (
         <div className="modal" onClick={(e) => { if (e.target.classList.contains("modal")) setAddProd(null); }}>
           <div className="box custombox">
