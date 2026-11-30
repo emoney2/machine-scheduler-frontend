@@ -2336,13 +2336,16 @@ export function createStudio({ materials, furs, templates, proofs }) {
         if (MONOGRAM_ON) specs.push({ tpl: T.id, product: T.product, name: "Monogram", design: `${T.product} · Monogram`, cw, kind: "monogram",
           roles: [{ label: "Leather", mat: mb }], pattern: { ...PATTERN_DEFAULT, size: 0.9, gapX: 0.32, gapY: 0.22 } });
       }
-      else if (kind === "camotext") {   // camo is printed: use the logo's own colours exactly (Oakmont: logo green + gold)
-        const w = special.scatter.A, lp = (LOGO.palette || []).filter((c) => { const l = toLab(c.rgb)[0]; return l < 92 && l > 6; }).sort((a, b) => b.share - a.share);
-        const pm = (i, fb) => (lp[i] ? stockMat(lp[i].hex, `Logo colour ${i + 1}`) : fb);
-        const others = picks.map(smoothFor).filter((m) => dE(m.rgb, w.body.rgb) > 25 && dE(m.rgb, w.ink.rgb) > 25);
-        let c1 = pm(0, w.ink), c2 = pm(1, others[0] || bestContrast(w.ink));
-        if (lum(c2.rgb) < lum(c1.rgb)) { const t = c1; c1 = c2; c2 = t; }   // the darker logo colour leads and outlines (Oakmont: green)
-        r = [w.body, c1, c2, c1];
+      else if (kind === "camotext") {   // embroidered camo in the chosen colourway: lightest pick = background, the other picks = the camo
+        // (darkest leads and outlines); with fewer than 3 picks the logo's own colours fill in
+        const w = special.scatter.A, P = picks.map(smoothFor), byL = P.slice().sort((a, b) => lum(b.rgb) - lum(a.rgb));
+        const body = byL[0] || w.body, rest = P.filter((m) => m !== body);
+        const lp = (LOGO.palette || []).filter((c) => { const l = toLab(c.rgb)[0]; return l < 92 && l > 6; }).sort((a, b) => b.share - a.share)
+          .map((c, i) => stockMat(c.hex, `Logo colour ${i + 1}`)).filter((m) => dE(m.rgb, body.rgb) > 25);
+        const pool = [...rest, ...lp.filter((m) => rest.every((x) => dE(x.rgb, m.rgb) > 25))];
+        let c1 = pool[0] || w.ink, c2 = pool[1] || bestContrast(c1);
+        if (lum(c2.rgb) < lum(c1.rgb)) { const t = c1; c1 = c2; c2 = t; }   // the darker colour leads and outlines
+        r = [body, c1, c2, c1];
       }
       else if (kind === "patch" && (pushPerf(T, cw), pushPlate(T, cw)) === "skip") return;
       else if (kind === "patch") {   // A: dark body (Peachtree navy), B: light body; ring in a club colour; tan top patch, engraved
