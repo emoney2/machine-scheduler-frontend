@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import axios from "axios";
 import { API_ROOT } from "./apiRoot";
 import {
-  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, COLORBLOCK_DEFAULT, PAINT_DEFAULT, CAMOTEXT_DEFAULT, PATCH_DEFAULT, PATCH_ENGRAVE_DEFAULT, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
+  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, COLORBLOCK_DEFAULT, PERF_DEFAULT, PAINT_DEFAULT, CAMOTEXT_DEFAULT, PATCH_DEFAULT, PATCH_ENGRAVE_DEFAULT, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
 } from "./headcoverStudio/engine";
 import { matchInventory } from "./headcoverStudio/inventory";
 import { saveSession, getSession, deleteSession, listSessions, newId, packSpec, unpackSpec, thumbOf } from "./headcoverStudio/sessions";
@@ -1473,6 +1473,22 @@ function HeadcoverStudioInner() {
                     );
                   })()}
                   {cur.spec.kind === "custom" && customEditor()}
+                  {cur.spec.kind === "perforated" && (() => {   // Perforated: how quickly the grid dissolves; the laser file
+                    const P = { ...PERF_DEFAULT, ...(cur.spec.perf || {}) };
+                    return (
+                      <div className="patctl">
+                        <div className="small">Perforation · 0.8 mm holes on a 1/8" grid, 0.6" clear of the seams, 1,000 holes max</div>
+                        <label className="patrow"><span>Fade<b>{P.fade < 0.9 ? "longer" : P.fade > 1.1 ? "shorter" : "standard"}</b></span>
+                          <input type="range" min="0.6" max="1.6" step="0.05" value={P.fade} onChange={(e) => liveSpec({ ...cur.spec, perf: { ...P, fade: +e.target.value } })} /></label>
+                        <button className="ghost" onClick={async () => {
+                          const r = await S.perforation(cur.spec, optsFor(cur.spec).logoScale);
+                          if (!r) return;
+                          downloadBlob(new Blob([r.svg], { type: "image/svg+xml" }), `${slug(club)}_${slug(cur.spec.product)}_perforation_${r.count}-holes.svg`);
+                          showToast(`Laser file: ${r.count} holes.`);
+                        }}>Download laser file (SVG)</button>
+                      </div>
+                    );
+                  })()}
                   {cur.spec.kind === "colorblock" && (() => {   // Color Block Split: French seam angle and height; cut pieces for production
                     const C = { ...COLORBLOCK_DEFAULT, ...(cur.spec.colorblock || {}) };
                     const setCB = (p) => liveSpec({ ...cur.spec, colorblock: { ...C, ...p } });

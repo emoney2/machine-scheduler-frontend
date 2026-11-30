@@ -610,7 +610,16 @@ export function patchLines(name) {
 // Color Block Split: the front panel in two leathers joined by a French seam (clean sunken line, no zigzag);
 // angle in degrees (+ rises to the right), height = where the seam crosses the panel's centre (0 top .. 1 bottom)
 export const COLORBLOCK_DEFAULT = { angle: 12, height: 0.56 };
-export const SEAM_ALLOWANCE_IN = 0.375;   // 3/8" past the seam on each piece
+export const SEAM_ALLOWANCE_IN = 0.375;
+// Perforated: light leather laser-perforated over a club-colour underlay. One hole size (0.8 mm) on a straight 1/8"
+// grid, nothing within 0.6" of a seam, never more than 1,000 holes. The grid dissolves toward the logo: up from the
+// bottom (head covers, alignment stick, valuables pouch), down from the tabs (mallets), up the two sides only (blade,
+// mid mallet) or in from both ends (zipper pouch). fade: how quickly it thins (higher = sooner)
+export const PERF_DEFAULT = { fade: 1 };
+export const PERF_HOLE_MM = 0.8, PERF_PITCH_IN = 0.125, PERF_INSET_IN = 0.6, PERF_MAX = 1000;
+const PERF_MODE = { "Driver": "up", "Fairway": "up", "Hybrid": "up", "Alignment Stick Cover": "up", "Valuables Pouch": "up",
+  "Mallet": "down", "Center Shaft Mallet": "down", "DF3 Mallet": "down", "Blade": "sides", "Mid Mallet": "sides", "Zipper Pouch": "sides" };
+export const PERF_PRODUCTS = Object.keys(PERF_MODE);   // 3/8" past the seam on each piece
 export const PATTERN_DEFAULT = { size: 1.4, gapX: 0.45, gapY: 0.3, flip: true, front: true, orig: true };   // front: the pattern on the front panel only   // orig: logo in its own colours (false = one colour)
 export function createStudio({ materials, furs, templates, proofs }) {
   const SW = materials;
@@ -1732,11 +1741,79 @@ export function createStudio({ materials, furs, templates, proofs }) {
     x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(out[0], 0, 0); x.drawImage(out[1], 0, out[0].height + gap);
     return c;
   }
+  // distance (in px) from every front-panel pixel to the panel edge: two-pass chamfer, working size, cached
+  function panelDistance(B) {
+    if (B._frontDist) return B._frontDist;
+    const F = frontPanel(B), W = B.w, H = B.h, c = makeCanvas(W, H), x = c.getContext("2d"); x.drawImage(F.img, 0, 0, W, H);
+    const a = x.getImageData(0, 0, W, H).data, D = new Float32Array(W * H), INF = 1e9;
+    for (let i = 0; i < W * H; i++) D[i] = a[i * 4 + 3] > 127 ? INF : 0;
+    const s2 = Math.SQRT2;
+    for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) { const i = y * W + xx; if (!D[i]) continue; let v = D[i];
+      if (xx > 0) v = Math.min(v, D[i - 1] + 1); if (y > 0) { v = Math.min(v, D[i - W] + 1); if (xx > 0) v = Math.min(v, D[i - W - 1] + s2); if (xx < W - 1) v = Math.min(v, D[i - W + 1] + s2); } D[i] = v; }
+    for (let y = H - 1; y >= 0; y--) for (let xx = W - 1; xx >= 0; xx--) { const i = y * W + xx; if (!D[i]) continue; let v = D[i];
+      if (xx < W - 1) v = Math.min(v, D[i + 1] + 1); if (y < H - 1) { v = Math.min(v, D[i + W] + 1); if (xx < W - 1) v = Math.min(v, D[i + W + 1] + s2); if (xx > 0) v = Math.min(v, D[i + W - 1] + s2); } D[i] = v; }
+    return (B._frontDist = D);
+  }
+  // the hole centres, in working-size template px (scaled up for print-size flats)
+  function perfHoles(T, P, logoScale) {
+    const B = T._lo || T, key = [P.fade || 1, logoScale].join("|");
+    if (B._perf && B._perf.key === key) return B._perf.holes;
+    const W = B.w, H = B.h, ppi = B.pxPerInch || 60, D = panelDistance(B), F = frontPanel(B), bx = F.box;
+    const mode = PERF_MODE[B.product] || "up", pw = P.fade || 1;
+    const L = B.logo, lw = L.w * logoScale, lh = L.h * logoScale, lcx = L.x + L.w / 2, lcy = L.y + L.h / 2;
+    const at = (x, y) => { const xi = Math.round(x), yi = Math.round(y); return xi < 0 || yi < 0 || xi >= W || yi >= H ? 0 : D[yi * W + xi]; };
+    const dlogo = (x, y) => { const e = Math.hypot((x - lcx) / (lw / 2), (y - lcy) / (lh / 2)); return (Math.max(0, e - 1) * Math.min(lw, lh) / 2) / ppi; };
+    let top = bx.y, bot = bx.y + bx.h;
+    let fold = null; if (B.product === "Valuables Pouch") { fold = (top + bot) / 2; bot = fold; }   // one piece folded at the bottom: front = top half
+    const dseam = (x, y) => { let d = at(x, y) / ppi; if (fold != null) d = Math.min(d, (fold - y) / ppi); return d; };
+    const p = PERF_PITCH_IN * ppi, cx = bx.x + bx.w / 2;
+    let ytop = mode === "up" ? Math.min(bot, lcy + lh / 2 + 0.15 * ppi) : top; const span = Math.max(1, bot - ytop);
+    const ylog = lcy - lh / 2 - 0.2 * ppi;
+    const topW = B.product === "Zipper Pouch" ? lw + 0.5 * ppi : 1.85 * ppi;
+    const rowEdge = (y) => { let a = W, b = -1; const yi = Math.round(y); for (let x = 0; x < W; x++) if (D[yi * W + x] > 0) { if (x < a) a = x; b = x; } return Math.max(Math.abs(a - lcx), Math.abs(b - lcx)); };
+    const cands = [];
+    for (let r = 0; ; r++) {
+      const y = bot - r * p; if (y < ytop) break;
+      const t = (y - ytop) / span, edge = mode === "sides" ? rowEdge(y) - topW / 2 : 0;
+      for (let c = -80; c <= 80; c++) {
+        const x = cx + c * p;
+        if (dseam(x, y) < PERF_INSET_IN || dlogo(x, y) < 0.25) continue;
+        let dens;
+        if (mode === "up") dens = Math.pow(Math.min(1, t * 1.05), 2.2 * pw);
+        else if (mode === "down") { if (y > ylog) continue; dens = Math.pow(Math.min(1, ((ylog - y) / Math.max(1, ylog - top)) * 1.15), 1.3 * pw); }
+        else { const ax = Math.abs(x - lcx) - topW / 2; if (ax < 0.15 * ppi) continue; dens = Math.pow(Math.min(1, (ax / Math.max(1, edge)) * 1.1), 2.2 * pw); }
+        cands.push([x, y, (((c * 0.7548776662 + r * 0.569840291) % 1) + 1) % 1, dens]);   // an evenly spread order over the grid
+      }
+    }
+    let m = 1; const count = () => cands.reduce((n, q) => n + (q[2] < m * q[3] ? 1 : 0), 0);
+    while (count() > PERF_MAX && m > 0.01) m *= 0.97;   // never more than 1,000 holes: thin it all evenly
+    const holes = cands.filter((q) => q[2] < m * q[3]).map((q) => [q[0], q[1]]);
+    B._perf = { key, holes };
+    return holes;
+  }
+  function drawPerforation(ctx, T, P, ppi) {
+    const holes = perfHoles(T, P, P.logoScale || 2.2), k = T.w / (T._lo || T).w, R = Math.max(0.55, (PERF_HOLE_MM / 25.4 / 2) * ppi), u = P.under.rgb;
+    const dark = `rgb(${u.map((v) => Math.round(v * 0.45)).join(",")})`, col = `rgb(${u.join(",")})`;
+    ctx.save();
+    holes.forEach(([x0, y0]) => { const x = x0 * k, y = y0 * k;
+      ctx.fillStyle = dark; ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(x, y + R * 0.18, R * 0.8, R * 0.8, 0, 0, Math.PI * 2); ctx.fill(); });
+    ctx.restore();
+  }
+  // laser file: every hole at its exact place on the flat, 0.8 mm circles, inches (LightBurn / Illustrator)
+  function perforationSvg(T, P) {
+    const B = T._lo || T, ppi = B.pxPerInch || 60, holes = perfHoles(B, P, P.logoScale || 2.2), r = PERF_HOLE_MM / 25.4 / 2;
+    const f = (v) => (v / ppi).toFixed(4);
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${f(B.w)}in" height="${f(B.h)}in" viewBox="0 0 ${f(B.w)} ${f(B.h)}">\n` +
+      `<!-- ${B.product} Perforated: ${holes.length} holes, ${PERF_HOLE_MM} mm, positions on the flat layout -->\n<g fill="none" stroke="#000" stroke-width="0.001">\n` +
+      holes.map(([x, y]) => `<circle cx="${f(x)}" cy="${f(y)}" r="${r.toFixed(4)}"/>`).join("\n") + "\n</g>\n</svg>\n";
+  }
   function renderTemplate(T, mats, opts) {
     const cv = makeCanvas(T.w, T.h), ctx = cv.getContext("2d"), ppi = T.pxPerInch || 60;
     // mats = [back panel, camo base, camo mid, camo top]; body fill first, then the camo pieces
     ctx.fillStyle = matStyle(ctx, mats[0], ppi); ctx.fillRect(0, 0, T.w, T.h); ctx.fillStyle = grain(ctx); ctx.fillRect(0, 0, T.w, T.h);
     if (opts.colorblock && T.frameImg) drawColorBlock(ctx, T, opts.colorblock, ppi);
+    if (opts.perf && T.frameImg) drawPerforation(ctx, T, opts.perf, ppi);
     if (opts.backMat && T.patternImgs && T.patternImgs.back) maskFill(ctx, T, T.patternImgs.back, matStyle(ctx, opts.backMat, ppi), false);   // logo pattern: back panel in its own leather
     T.slotImgs.forEach((im, i) => { if (im) maskFill(ctx, T, im, matStyle(ctx, mats[(i + 1) % mats.length], ppi), !T.printed); });   // printed camo: no raised edges
     if (T.slotImgs.length && !T.printed && (!T.design || T.design === "flag") && opts.camoStitch !== false) drawCamoStitches(ctx, T, mats, ppi);   // sewn camo and the flag: zigzag round every shape
@@ -1818,7 +1895,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       const L = numberLayout(T, opts.number, T.pxPerInch || 60), s = opts.logoScale / 2.2;
       drawLogo(ctx, L.cx, L.logoY, Math.min(L.B.w * 0.68, L.logoW * 1.6) * s, L.logoW * s, mats[0], { tint: opts.oneColor ? pickThread({ body: mats[0], accent: mats[1], trim: mats[2], extra: mats[3] }) : null });
     }
-    if (T.logo && LOGO.canvas && (!T.patternImgs || (opts.pattern && opts.pattern.emboss)) && !opts.noLogo && !T.patch) {
+    if (T.logo && LOGO.canvas && (!T.patternImgs || (opts.pattern && opts.pattern.emboss)) && !opts.noLogo && (!T.patch || opts.perf)) {
       const s = opts.logoScale, g = T.logoGround >= 0 ? mats[(T.logoGround + 1) % mats.length] : mats[0];
       const c = { body: mats[0], accent: mats[1], trim: mats[2], extra: mats[3] };
       // T.logos: more than one logo spot (painted blade: one on each side; painted mallet: on the tab, upside down)
@@ -2021,6 +2098,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     pattern: (T) => (T && T.pattern && T.pattern.back ? ["Front leather", "Logo colour", "Back leather"] : ["Background", "Logo colour"]),
     painted: () => ["Back / sides"],
     colorblock: () => ["Top leather", "Bottom leather", "Back leather"],
+    perforated: () => ["Leather", "Underlay"],
     camotext: () => ["Background", "Camo 1", "Camo 2", "Letter outline"],
     patch: () => ["Body", "Bottom patch", "Top patch"],
     flagtext: () => ["Background", "Letter outline"],
@@ -2079,6 +2157,17 @@ export function createStudio({ materials, furs, templates, proofs }) {
       specs.push({ tpl: T.id, product: T.product, name: "Color Block Split", design: `${T.product} · Color Block Split`, cw, kind: "colorblock",
         roles: KIND_ROLES.colorblock().map((label, i) => ({ label, mat: [top, bottom, top][i] })), colorblock: { ...COLORBLOCK_DEFAULT } });
     };
+    // Perforated: always on a light leather, the club's darkest colour behind the holes; one colourway. The valuables
+    // pouch has no plain layout, so it uses the patch layout's cut lines (the patch itself isn't drawn)
+    const pushPerf = (T, cw) => {
+      if (cw !== tways[0][0] || !PERF_MODE[T.product]) return;
+      if (T.product === "Valuables Pouch" ? T.id !== "patch-valuables-pouch" : !/^exotic-/.test(T.id)) return;
+      const pool = [...picks.map(smoothFor), WHITE];
+      const light = pool.filter((m) => lum(m.rgb) > 0.72).sort((a, b) => lum(b.rgb) - lum(a.rgb))[0] || WHITE;
+      const under = picks.map(smoothFor).filter((m) => dE(m.rgb, light.rgb) > 40).sort((a, b) => lum(a.rgb) - lum(b.rgb))[0] || NAVY;
+      specs.push({ tpl: T.id, product: T.product, name: "Perforated", design: `${T.product} · Perforated`, cw, kind: "perforated",
+        roles: [{ label: "Leather", mat: light }, { label: "Underlay", mat: under }], perf: { ...PERF_DEFAULT } });
+    };
     const specs = [];
     // quilted: a leather / thread pairing for each pattern, spread across the picks so no two match;
     // the two usual colourways first, then every other pick-on-pick (or white / black thread) pairing,
@@ -2115,7 +2204,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
         });
         return;
       }
-      else if (kind === "exotic") { r = [special[cw].body]; if (T.product === "Alignment Stick Cover") pushPin(T, cw); else pushColorBlock(T, cw); }   // alignment stick has no quilted layout
+      else if (kind === "exotic") { r = [special[cw].body]; pushPerf(T, cw); if (T.product === "Alignment Stick Cover") pushPin(T, cw); else pushColorBlock(T, cw); }   // alignment stick has no quilted layout
       else if (kind === "stripes") r = [special.stripes[cw].body, ...special.stripes[cw].stripes];
       else if (kind === "tartan") r = [special.tartan[cw].body, ...special.tartan[cw].threads];
       else if (kind === "flag") r = [special.flag[cw].blue, special.flag[cw].red, special.flag[cw].white];
@@ -2145,6 +2234,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
         if (lum(c2.rgb) < lum(c1.rgb)) { const t = c1; c1 = c2; c2 = t; }   // the darker logo colour leads and outlines (Oakmont: green)
         r = [w.body, c1, c2, c1];
       }
+      else if (kind === "patch" && pushPerf(T, cw) === "skip") return;
       else if (kind === "patch") {   // A: dark body (Peachtree navy), B: light body; ring in a club colour; tan top patch, engraved
         const w = special.scatter.A, body = cw === "A" ? w.ink : w.body;
         const lp = (LOGO.palette || []).filter((c) => { const l = toLab(c.rgb)[0]; return l < 90 && l > 8; }).sort((a, b) => b.share - a.share).map((c) => nearestSmooth(c.hex));
@@ -2298,11 +2388,12 @@ export function createStudio({ materials, furs, templates, proofs }) {
     if (spec.kind === "custom") return renderCustom(T, P, spec, fur, flatDpi);
     if (flatDpi) T = await hiTemplate(T60, flatDpi);
     CUR = { mats: r };
-    let mats, thread = null, stripes = null, tartan = null, pattern = null, paint = null, camotext = null, patch = null, quilt = null, pinstripe = null, stockPrint = null, number = null, backMat = null, colorblock = null;
+    let mats, thread = null, stripes = null, tartan = null, pattern = null, paint = null, camotext = null, patch = null, quilt = null, pinstripe = null, stockPrint = null, number = null, backMat = null, colorblock = null, perf = null;
     switch (spec.kind) {
       case "quilted": mats = [r[0], r[0], r[0], r[0]]; thread = r[1].hex; quilt = { pattern: "diamond", size: 1, ...(spec.quilt || {}) }; break;
       case "pinstripe": mats = [r[0], r[0], r[0], r[0]]; pinstripe = { gap: 0.4, width: 0.025, ...(spec.pinstripe || {}), color: r[1].hex }; break;
       case "exotic": mats = [r[0], r[0], r[0], r[0]]; break;
+      case "perforated": mats = [r[0], r[0], r[0], r[0]]; perf = { ...PERF_DEFAULT, ...(spec.perf || {}), under: r[1] || NAVY, logoScale: spec.logoScale || logoScale || 2.2 }; break;
       case "colorblock": { const bk = r[2] || r[0]; mats = [bk, bk, bk, bk]; colorblock = { ...COLORBLOCK_DEFAULT, ...(spec.colorblock || {}), top: r[0], bottom: r[1] || r[0], logoScale: spec.logoScale || logoScale || 1 }; break; }
       case "stripes": mats = [r[0], r[0], r[0], r[0]]; stripes = r.slice(1); break;
       case "tartan": mats = [r[0], r[0], r[0], r[0]]; tartan = r.slice(1).map((m) => m.hex); break;
@@ -2333,7 +2424,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     STROKE = spec.logoStroke && spec.logoStroke.width > 0 ? spec.logoStroke : null; PPI = T.pxPerInch || 60;
     let flat;
     PXK = (T.pxPerInch || 60) / 60;
-    try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, stockPrint, number, backMat, colorblock, handles: handleRole && handleRole.mat }); }
+    try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, stockPrint, number, backMat, colorblock, perf, handles: handleRole && handleRole.mat }); }
     finally { ACTIVE = null; STROKE = null; PXK = 1; }
     if (flatDpi) return { flat, dpi: T.pxPerInch };
     const canvas = P ? renderProof(P, flat, fur, handleRole && handleRole.mat) : flat;
@@ -2594,6 +2685,13 @@ export function createStudio({ materials, furs, templates, proofs }) {
     loadBlob, processLogo, eraseAt, undoErase, resetLogo, nearest, generate, sheet,
     plan, renderSpec, renderFlat, restoreLogo, matById, toneMark,
     setCustomArt, customArt, customTemplate, customProducts, fitCustomArt,
+    // Perforated: the laser file (SVG, inches) and the hole count for a design
+    async perforation(spec, logoScale = 2.2) {
+      const T = templates.find((t) => t.id === spec.tpl); if (!T) return null;
+      await loadTemplateAssets(T);
+      const P = { ...PERF_DEFAULT, ...(spec.perf || {}), logoScale: spec.logoScale || logoScale };
+      return { svg: perforationSvg(T, P), count: perfHoles(T, P, P.logoScale).length };
+    },
     // Color Block Split: the two front pieces with 3/8" seam allowance, at print size
     async colorBlockPieces(spec, dpi = 300, logoScale = 1) {
       const T0 = templates.find((t) => t.id === spec.tpl); if (!T0) return null;
