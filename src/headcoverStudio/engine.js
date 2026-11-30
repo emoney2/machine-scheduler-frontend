@@ -117,7 +117,7 @@ export async function loadStudioData(base) {
 
 const CAMO_ASSETS = { tile: null, font: null };
 let OE_DIGITS = null;   // Old English glyphs: { '0': {w, d}, 'A': ... } in units where 1000 = number height
-// (digits traced from the reference sheet, X from New Rocker, the other letters and & from UnifrakturMaguntia, both OFL)
+// (digits traced from the reference sheet, letters and & from Canterbury by Dieter Steffmann, free for commercial use per its 1001fonts licence)
 const PATCH_FONTS = { p: null };
 // The design-area masks in the templates (camo shapes, logo-pattern / number areas, stripe areas, painted areas) stop
 // a little short of the panel outline in places. Grow each one out to the panel's edge, never across into another

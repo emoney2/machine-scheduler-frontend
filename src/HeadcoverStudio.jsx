@@ -57,6 +57,70 @@ function CanvasView({ canvas, onClick, className }) {
   return <div ref={ref} className={className} onClick={onClick} />;
 }
 
+/** The big carousel picture. The renders are 1536 px wide and tablets show them at a third of that or less; letting the
+ *  browser shrink a canvas that far (Android/Silk does it in one cheap pass) leaves the picture soft and fuzzy. So the
+ *  picture is drawn into a canvas exactly the size of its box in real screen pixels, shrunk in halving steps with high
+ *  quality smoothing, then given a light sharpen. Redrawn when the box changes size (rotate, full screen). */
+function sharpCopy(src, W, H) {
+  let cur = src, cw = src.width, ch = src.height;
+  while (cw / 2 >= W && ch / 2 >= H) {   // halve until one step away
+    const n = document.createElement("canvas"); n.width = Math.round(cw / 2); n.height = Math.round(ch / 2);
+    const g = n.getContext("2d"); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high"; g.drawImage(cur, 0, 0, n.width, n.height);
+    if (cur !== src) cur.width = cur.height = 0;
+    cur = n; cw = n.width; ch = n.height;
+  }
+  const out = document.createElement("canvas"); out.width = W; out.height = H;
+  const x = out.getContext("2d"); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = "high"; x.drawImage(cur, 0, 0, W, H);
+  if (cur !== src) cur.width = cur.height = 0;
+  if (W < src.width * 0.9) {   // shrunk: unsharp mask (radius 1, amount 0.45) to bring back stitch and grain detail
+    try {
+      const im = x.getImageData(0, 0, W, H), d = im.data, o = new Uint8ClampedArray(d), k = 0.45, row = W * 4;
+      for (let yy = 1; yy < H - 1; yy++) for (let xx = 1; xx < W - 1; xx++) {
+        const i = yy * row + xx * 4;
+        for (let c = 0; c < 3; c++) {
+          const b = (o[i - 4 + c] + o[i + 4 + c] + o[i - row + c] + o[i + row + c] + o[i + c] * 4) / 8;
+          d[i + c] = o[i + c] + (o[i + c] - b) * k;
+        }
+      }
+      x.putImageData(im, 0, 0);
+    } catch (e) { /* keep the plain shrink */ }
+  }
+  return out;
+}
+function StageView({ canvas, className }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !canvas || !canvas.width) return undefined;
+    let shown = null, last = "", raf = 0;
+    const draw = () => {
+      const bw = el.clientWidth, bh = el.clientHeight;
+      if (!bw || !bh) return;
+      const dpr = Math.min(3, window.devicePixelRatio || 1), k = Math.min(bw / canvas.width, bh / canvas.height, 1);
+      const cssW = Math.round(canvas.width * k), cssH = Math.round(canvas.height * k);
+      const W = Math.min(canvas.width, Math.round(cssW * dpr)), H = Math.min(canvas.height, Math.round(cssH * dpr)), key = `${W}x${H}`;
+      if (key === last) return;
+      last = key;
+      const c = W >= canvas.width ? null : sharpCopy(canvas, W, H);
+      const node = c || canvas;
+      node.style.width = cssW + "px"; node.style.height = cssH + "px";
+      if (shown && shown !== node) { if (shown.parentNode === el) el.removeChild(shown); if (shown !== canvas) shown.width = shown.height = 0; }
+      if (node.parentNode !== el) el.appendChild(node);
+      shown = node;
+    };
+    draw();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); }) : null;
+    if (ro) ro.observe(el);
+    return () => {
+      if (ro) ro.disconnect(); cancelAnimationFrame(raf);
+      if (shown && shown.parentNode === el) el.removeChild(shown);
+      if (shown && shown !== canvas) shown.width = shown.height = 0;
+      canvas.style.width = canvas.style.height = "";
+    };
+  }, [canvas]);
+  return <div ref={ref} className={className} />;
+}
+
 /** Copies a canvas so the same image can be shown in two places (e.g. card + lightbox). */
 function copyCanvas(src) {
   const c = document.createElement("canvas");
@@ -134,7 +198,7 @@ function Carousel({ designs, idx, setIdx, flat, children }) {
           {designs.map((d, i) => (
             <div key={d.uid} className="slide">
               {Math.abs(i - idx) <= 1 && (d.canvas
-                ? <CanvasView canvas={flat && d.flat ? d.flat : d.canvas} className="stage" />
+                ? <StageView canvas={flat && d.flat ? d.flat : d.canvas} className="stage" />
                 : <div className="stage pending">{d.parked ? "" : "Rendering…"}</div>)}
             </div>
           ))}
