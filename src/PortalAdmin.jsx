@@ -119,6 +119,101 @@ function StudioName({ club, onSaved }) {
   );
 }
 
+function ImportCustomers({ onDone }) {
+  const [rows, setRows] = useState(null);
+  const [picked, setPicked] = useState({});
+  const [filter, setFilter] = useState("all");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const r = await axios.get(`${API_ROOT}/portal/admin/import/candidates`);
+      const list = r.data.customers || [];
+      setRows(list);
+      const p = {};
+      list.forEach((c) => { if (c.suggest) p[c.company] = true; });
+      setPicked(p);
+    } catch (e) {
+      setError((e.response && e.response.data && e.response.data.error) || "Couldn't read the Directory.");
+      setRows([]);
+    }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  if (rows === null) return <p style={S.empty}>Reading your Directory and orders</p>;
+  const chosen = rows.filter((c) => picked[c.company] && !c.hasAccount);
+  const shown = rows.filter((c) => filter === "all" || (filter === "in" ? picked[c.company] : !picked[c.company]));
+
+  async function create() {
+    if (!window.confirm(`Create portal accounts for ${chosen.length} customers? Nothing is emailed to them.`)) return;
+    setBusy(true);
+    try {
+      const r = await axios.post(`${API_ROOT}/portal/admin/import`, { companies: chosen.map((c) => c.company) });
+      setResult(r.data);
+      onDone();
+      load();
+    } catch (e) {
+      setError((e.response && e.response.data && e.response.data.error) || "That didn't go through.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const cell = { padding: "8px 10px", borderBottom: "1px solid #e6e6e3", verticalAlign: "top", fontSize: 14 };
+  return (
+    <div>
+      <p style={S.sub}>
+        Your Directory customers. Tick who gets a portal account. Their details come straight from the Directory and the
+        buyer's email gets a ready login. <b>Nothing is emailed</b>; you'll send the launch invite separately.
+      </p>
+      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 12 }}>
+        <button style={S.tab(filter === "all")} onClick={() => setFilter("all")}>All ({rows.length})</button>
+        <button style={S.tab(filter === "in")} onClick={() => setFilter("in")}>Ticked ({rows.filter((c) => picked[c.company]).length})</button>
+        <button style={S.tab(filter === "out")} onClick={() => setFilter("out")}>Left out</button>
+        <span style={{ flex: 1 }} />
+        <button style={S.yes} disabled={busy || !chosen.length} onClick={create}>
+          {busy ? "Creating" : `Create ${chosen.length} accounts`}
+        </button>
+      </div>
+      {error ? <p style={{ color: "#a13a2a", fontWeight: 600 }}>{error}</p> : null}
+      {result ? (
+        <div style={{ ...S.card, background: "#f4f7f4" }}>
+          <b>Created {result.created.length} accounts.</b>
+          {result.skipped.length ? <p style={S.meta}>Skipped: {result.skipped.map((x) => `${x.company} (${x.why})`).join(", ")}</p> : null}
+        </div>
+      ) : null}
+      <div style={{ overflowX: "auto", background: "#fff", border: "1px solid #d7ddd3", borderRadius: 10 }}>
+        <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 760 }}>
+          <thead>
+            <tr style={{ textAlign: "left", background: "#f6f6f4" }}>
+              <th style={cell}></th><th style={cell}>Customer</th><th style={cell}>Buyer</th><th style={cell}>Where</th>
+              <th style={cell}>Last order</th><th style={cell}>Why</th><th style={cell}>Missing</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((c) => (
+              <tr key={c.company} style={{ opacity: c.hasAccount ? 0.55 : 1 }}>
+                <td style={cell}>
+                  <input type="checkbox" disabled={c.hasAccount || !c.email} checked={!!picked[c.company] && !c.hasAccount}
+                    onChange={(e) => setPicked((p) => ({ ...p, [c.company]: e.target.checked }))} aria-label={`Include ${c.company}`} />
+                </td>
+                <td style={cell}><b>{c.company}</b></td>
+                <td style={cell}>{c.contact}<br /><span style={S.meta}>{c.email || "no email"}</span></td>
+                <td style={cell}>{[c.city, c.state].filter(Boolean).join(", ")}</td>
+                <td style={cell}>{c.lastOrder ? when(c.lastOrder) : ""}</td>
+                <td style={cell}>{c.why}</td>
+                <td style={{ ...cell, color: c.missing.length ? "#a13a2a" : "#56645a" }}>{c.missing.join(", ")}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function Clubs({ clubs, onRemove, onSaved }) {
   if (!clubs.length) return <p style={S.empty}>No clubs yet. They'll show here as soon as someone signs up.</p>;
   return clubs.map((c) => (
@@ -211,9 +306,12 @@ export default function PortalAdmin() {
         <button style={S.tab(tab === "clubs")} onClick={() => setTab("clubs")}>
           Clubs ({clubs.length})
         </button>
+        <button style={S.tab(tab === "import")} onClick={() => setTab("import")}>
+          Import customers
+        </button>
       </div>
       {error ? <p style={{ color: "#a13a2a", fontWeight: 600 }}>{error}</p> : null}
-      {tab === "inbox" ? (
+      {tab === "import" ? <ImportCustomers onDone={load} /> : tab === "inbox" ? (
         alerts === null ? (
           <p style={S.empty}>Loading…</p>
         ) : alerts.length ? (

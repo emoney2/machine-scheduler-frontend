@@ -676,6 +676,7 @@ const STATUS = {
   updated: "New version ready",
   approved: "Approved",
   changes: "Changes requested",
+  ordered: "Ordered",
 };
 
 function when(v) {
@@ -724,7 +725,7 @@ function Designs({ me }) {
     <>
       <div className="pt-designs">
         {designs.map((d) => {
-          const done = d.status === "approved";
+          const done = d.status === "approved" || d.status === "ordered";
           return (
             <article className="pt-design" key={d.number}>
               <a className="pt-design-pic" href={d.proofUrl} target="_blank" rel="noopener noreferrer" aria-label={`View proofs for ${d.number}`}>
