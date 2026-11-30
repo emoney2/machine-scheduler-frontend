@@ -522,9 +522,9 @@ function HeadcoverStudioInner() {
       if (LOWMEM && Math.abs(at - idxRef.current) > 1) {   // off screen on a tablet: straight to compressed files, nothing big kept
         const thumb = thumbOf(r.canvas, 200), proof = await blobOf(r.canvas, "image/jpeg", 0.92), flat = await blobOf(r.flat, "image/jpeg", 0.92);
         r.canvas.width = r.canvas.height = 0; r.flat.width = r.flat.height = 0;
-        if (proof) { PARKED.set(d.uid, { proof, flat }); setDesigns((cur) => cur.map((x) => (x.uid === d.uid ? { ...x, canvas: null, flat: null, parked: true, thumb } : x))); continue; }
+        if (proof) { PARKED.set(d.uid, { proof, flat }); setDesigns((cur) => cur.map((x) => (x.uid === d.uid ? { ...x, canvas: null, flat: null, parked: true, thumb, outside: r.outside } : x))); continue; }
       }
-      setDesigns((cur) => cur.map((x) => (x.uid === d.uid ? { ...x, canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200) } : x)));
+      setDesigns((cur) => cur.map((x) => (x.uid === d.uid ? { ...x, canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200), outside: r.outside } : x)));
     }
     setBusy(false);
   }, [renderOpts, furOf, optsFor]);
@@ -711,7 +711,7 @@ function HeadcoverStudioInner() {
           changed = { ...d.spec, custom: C };
           return { ...d, spec: changed, orig: d.orig && d.orig.kind === "custom" ? { ...d.orig, custom: C } : d.orig };
         }));
-        if (needFit && changed) { const r = await S.renderSpec(changed, optsFor(changed)); if (r) updateDesign(duid, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200) }); }
+        if (needFit && changed) { const r = await S.renderSpec(changed, optsFor(changed)); if (r) updateDesign(duid, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200), outside: r.outside }); }
       } catch (e) {
         setDesigns((p) => p.map((d) => (d.uid === duid ? { ...d, spec: { ...d.spec, custom: { ...d.spec.custom, uploading: "failed" } } } : d)));
         showToast(`${file.name}: ${e?.response?.data?.error || e.message || "the art didn't upload"}. Replace it in Edit.`);
@@ -737,7 +737,7 @@ function HeadcoverStudioInner() {
         roles: [{ label: "Leather", mat: S.WHITE }],
         custom: { fileId: tmp, file: file.name, w: pv ? pv.w : 0, h: pv ? pv.h : 0, dpi: 0, fit, fit0: fit, status: "sketch", note: "", uploading: "yes" } };
       const d = { uid: uid(), spec, orig: spec, locked: true };
-      if (pv) { const r = await S.renderSpec(spec, optsFor(spec)); if (r) Object.assign(d, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200) }); }
+      if (pv) { const r = await S.renderSpec(spec, optsFor(spec)); if (r) Object.assign(d, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200), outside: r.outside }); }
       added.push(d);
       setDesigns((p) => { if (added.length === 1) setIdx(p.length); return [...p, d]; });
       queueArtUpload(d.uid, file, !pv);
@@ -760,7 +760,7 @@ function HeadcoverStudioInner() {
       const fit = pv ? await S.fitCustomArt(d0.spec.tpl, pv.canvas) : d0.spec.custom.fit;
       const spec = { ...d0.spec, custom: { ...d0.spec.custom, fileId: pv ? tmp : d0.spec.custom.fileId, file: file.name, w: pv ? pv.w : 0, h: pv ? pv.h : 0, dpi: 0, fit, fit0: fit, uploading: "yes" } };
       updateDesign(d0.uid, { spec, locked: true });
-      if (pv) { const r = await S.renderSpec(spec, optsFor(spec)); if (r) updateDesign(d0.uid, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200) }); }
+      if (pv) { const r = await S.renderSpec(spec, optsFor(spec)); if (r) updateDesign(d0.uid, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200), outside: r.outside }); }
       queueArtUpload(d0.uid, file, !pv);
     } catch (e) { showToast(e.message || "That art couldn't be added."); }
     finally { setCustomBusy(null); }
@@ -777,6 +777,23 @@ function HeadcoverStudioInner() {
         <div className="lines" style={{ margin: "4px 0 8px" }}>
           {Object.entries(ART_STATUS).map(([k, n]) => <button key={k} className={(C.status || "sketch") === k ? "on" : ""} onClick={() => setCustom({ status: k })}>{n}</button>)}
         </div>
+        {(() => {   // art that breaks the walls of the pattern: how it's made
+          const n = (cur.outside && cur.outside.pieces) || 0, eff = S.customShapeOf(C, n ? [1] : []);
+          if (!n && !C.shape) return null;
+          const opt = (k, label, tip) => <button key={k} className={(k === "trim" ? C.shape === "trim" : eff === k) ? "on" : ""} title={tip} onClick={() => setCustom({ shape: k })}>{label}</button>;
+          return (
+            <div className="shapebox">
+              <b>{n ? "Art goes past the pattern" : "Art fits the pattern"}</b>
+              <div className="lines" style={{ margin: "6px 0 2px", flexWrap: "wrap" }}>
+                {opt("addon", "Add-on pieces", "Cut separately and sewn into the seam so they stand off the cover (priced higher)")}
+                {opt("trim", "Trim to the pattern", "A normal cover: the art is cut off at the seams")}
+                {opt("custom", "Custom pattern", "The whole cover gets a new shape: quote as a custom build")}
+              </div>
+              <div className="small">{eff === "addon" ? "The circled pieces are sewn into the seam. The page shows the flat art (no 3D) and the order form flags the up-charge."
+                : eff === "custom" ? "New cover shape. The page shows the flat art (no 3D) and the order form flags it to quote." : "Trimmed at the seams: a normal cover with a 3D proof."}</div>
+            </div>
+          );
+        })()}
         <div className="small">Line the drawing up with the grey cut lines (switch to Flat layout to see them).</div>
         {sl("Size", Math.round((F.w / Math.max(1, (C.fit0 || F).w || F.w)) * 100), 50, 200, 1, (v) => setCustomFit({ w: ((C.fit0 || F).w || F.w) * (v / 100) }), (v) => `${v}%`)}
         {sl("Move left / right", Math.round(F.x), -Math.round(T.w / 2), Math.round(T.w), 1, (v) => setCustomFit({ x: v }), (v) => `${v}`)}
@@ -801,7 +818,7 @@ function HeadcoverStudioInner() {
     updateDesign(cur.uid, { spec, locked: true });
     setPickRole(null);
     const r = await S.renderSpec(spec, optsFor(spec));
-    if (r) updateDesign(cur.uid, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200) });
+    if (r) updateDesign(cur.uid, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200), outside: r.outside });
   };
   // edit: this design's fur lining (null = follow the session fur)
   // edit: logo pattern size / spacing; drags re-render the newest values without queueing every step
@@ -833,7 +850,7 @@ function HeadcoverStudioInner() {
       while (patNext.current) {
         const job = patNext.current; patNext.current = null;
         const r = await S.renderSpec(job.spec, optsFor(job.spec));
-        if (r) updateDesign(job.uid, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200) });
+        if (r) updateDesign(job.uid, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200), outside: r.outside });
       }
       patBusy.current = false;
     })();
@@ -844,7 +861,7 @@ function HeadcoverStudioInner() {
     const spec = { ...cur.spec, furId: f ? f.id : undefined };
     updateDesign(cur.uid, { spec, locked: true });
     const r = await S.renderSpec(spec, optsFor(spec));
-    if (r) updateDesign(cur.uid, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200) });
+    if (r) updateDesign(cur.uid, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200), outside: r.outside });
   };
 
   // painted course: the customer's clubhouse / course photo
@@ -1053,7 +1070,7 @@ function HeadcoverStudioInner() {
       if (d.spec.altLogo && d.spec.altLogo.png) logo = await loadImage(d.spec.altLogo.png);
       else if (S.hasLogo()) logo = S.logoWith(S.mergeMaps(S.logoMap(), d.spec.logoColors || []));
     } catch { logo = null; }
-    drawHowMade(g, howItsMade(d.spec, furOf(d.spec)), 60 * sc, H - band - 6 * sc, W - 120 * sc, sc, logo);
+    drawHowMade(g, howItsMade(d.spec, furOf(d.spec), { shape: d.spec.kind === "custom" ? S.customShapeOf(d.spec.custom || {}, (d.outside && d.outside.pieces) ? [1] : []) : "" }), 60 * sc, H - band - 6 * sc, W - 120 * sc, sc, logo);
     if (label) { g.font = `600 ${Math.round(18 * sc)}px Helvetica, Arial, sans-serif`; g.fillStyle = "#9a9a9a"; g.textBaseline = "alphabetic"; g.textAlign = "right"; g.fillText(label, W - 28 * sc, H - 16 * sc); }
     return new Promise((r) => c.toBlob(r, "image/jpeg", 0.92));
   };
@@ -1245,6 +1262,11 @@ function HeadcoverStudioInner() {
             quantity: Number(d.order?.qty) > 0 ? Number(d.order.qty) : null,
             dueDate: d.order?.due || "",
             designLetter: letters[d.uid],
+            ...(() => {   // custom art past the pattern: the order form flags the up-charge
+              if (d.spec.kind !== "custom") return {};
+              const n = (d.outside && d.outside.pieces) || 0, sh = S.customShapeOf(d.spec.custom || {}, n ? [1] : []);
+              return sh ? { customShape: sh, customShapeNote: sh === "addon" ? "add-on pieces sewn into the seam (circled on the page)" : "custom pattern" } : {};
+            })(),
             // everything needed to redraw this design exactly, at any size
             studio: { spec: JSON.parse(JSON.stringify(packSpec(d.spec))), oneColor: !!o.oneColor, logoScale: o.logoScale, furId: f ? f.id : null },
           } });

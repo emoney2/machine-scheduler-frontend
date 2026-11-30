@@ -356,3 +356,6 @@
 .hcs .logomove b{color:var(--ink);margin-left:6px}
 .hcs .logomove .pad{display:inline-flex;gap:4px}
 .hcs .logomove .pad button{width:34px;height:30px;padding:0}
+
+/* custom art past the pattern */
+.hcs .shapebox{border:1px solid #e3c9b8;background:#fbf4ef;border-radius:8px;padding:8px 10px;margin:6px 0 10px;font-size:13px}

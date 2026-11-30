@@ -2534,18 +2534,92 @@ export function createStudio({ materials, furs, templates, proofs }) {
     ctx.save(); ctx.translate(f.x * k + w / 2, f.y * k + h / 2); ctx.rotate(((f.rot || 0) * Math.PI) / 180);
     ctx.drawImage(img, -w / 2, -h / 2, w, h); ctx.restore();
   }
+  /* Custom art that breaks the walls of the pattern (bulldog ears past the driver's outline): found by looking for
+     art outside the cut lines (the labels, fur edge and lines of the template itself don't count). Such a design is
+     made with add-on pieces sewn into the seam (or as a custom pattern), so its page shows the flat art with the
+     standard outline instead of a 3D proof that would quietly cut those pieces off. */
+  function patternInside(T) {   // working size: 1 = inside a cut piece, 2 = on / next to the template's own drawing
+    const B = T._lo || T;
+    if (B._inside) return B._inside;
+    const W = B.w, H = B.h, N = W * H, c = makeCanvas(W, H), x = c.getContext("2d"); x.drawImage(B.frameImg, 0, 0, W, H);
+    const d = x.getImageData(0, 0, W, H).data, wall = new Uint8Array(N); for (let i = 0; i < N; i++) wall[i] = d[i * 4 + 3] > 20 && Math.min(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]) < 215 ? 1 : 0;   // the drawn lines (some frames are white outside the pieces)
+    const out = new Uint8Array(N), st = [];
+    for (let xx = 0; xx < W; xx++) st.push(xx, (H - 1) * W + xx);
+    for (let y = 0; y < H; y++) st.push(y * W, y * W + W - 1);
+    while (st.length) { const k = st.pop(); if (out[k] || wall[k]) continue; out[k] = 1; const xx = k % W, y = (k / W) | 0;
+      if (xx > 0) st.push(k - 1); if (xx < W - 1) st.push(k + 1); if (y > 0) st.push(k - W); if (y < H - 1) st.push(k + W); }
+    const r = Math.max(3, Math.round((B.pxPerInch || 60) * 0.1)), M = new Uint8Array(N);   // the template's drawing, widened 0.1"
+    for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) { const i = y * W + xx; if (!out[i] && !wall[i]) M[i] = 1; }
+    for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) if (wall[y * W + xx])
+      for (let dy = -r; dy <= r; dy += 2) for (let dx = -r; dx <= r; dx += 2) { const X = xx + dx, Y = y + dy; if (X >= 0 && Y >= 0 && X < W && Y < H && M[Y * W + X] !== 1) M[Y * W + X] = 2; }
+    return (B._inside = M);
+  }
+  // the art's pieces outside the pattern: [{x, y, w, h, area}] in working px, biggest first (specks ignored)
+  function artOutside(T, artC) {
+    const B = T._lo || T, W = B.w, H = B.h, M = patternInside(T), ppi = B.pxPerInch || 60;
+    const c = makeCanvas(W, H), x = c.getContext("2d"); x.drawImage(artC, 0, 0, W, H);
+    const d = x.getImageData(0, 0, W, H).data, hit = new Uint8Array(W * H);
+    for (let i = 0; i < W * H; i++) if (!M[i] && d[i * 4 + 3] > 60 && Math.min(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]) < 225) hit[i] = 1;
+    // grouped on a coarse grid (~1/8") so a piece's outline and its fill count as one piece
+    const g = Math.max(3, Math.round(ppi * 0.125)), gw = Math.ceil(W / g), gh = Math.ceil(H / g), G = new Uint16Array(gw * gh);
+    for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) if (hit[y * W + xx]) G[((y / g) | 0) * gw + ((xx / g) | 0)]++;
+    const seen = new Uint8Array(gw * gh), out = [], minA = (ppi * 0.2) ** 2;
+    for (let i = 0; i < gw * gh; i++) {
+      if (!G[i] || seen[i]) continue;
+      let a = 0, x0 = gw, y0 = gh, x1 = 0, y1 = 0; const st = [i]; seen[i] = 1;
+      while (st.length) { const k = st.pop(), xx = k % gw, y = (k / gw) | 0; a += G[k]; if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = xx + dx, Y = y + dy, j = Y * gw + X; if (X >= 0 && Y >= 0 && X < gw && Y < gh && G[j] && !seen[j]) { seen[j] = 1; st.push(j); } } }
+      if (a >= minA) out.push({ x: x0 * g, y: y0 * g, w: (x1 - x0 + 1) * g, h: (y1 - y0 + 1) * g, area: a });
+    }
+    // pieces whose boxes touch (an ear's outline split by its white fill) are one piece
+    for (let merged = true; merged;) { merged = false;
+      for (let i = 0; i < out.length && !merged; i++) for (let j = i + 1; j < out.length && !merged; j++) {
+        const A = out[i], B2 = out[j], pad = g * 2;
+        if (A.x - pad < B2.x + B2.w && B2.x - pad < A.x + A.w && A.y - pad < B2.y + B2.h && B2.y - pad < A.y + A.h) {
+          const x0 = Math.min(A.x, B2.x), y0 = Math.min(A.y, B2.y), x1 = Math.max(A.x + A.w, B2.x + B2.w), y1 = Math.max(A.y + A.h, B2.y + B2.h);
+          out[i] = { x: x0, y: y0, w: x1 - x0, h: y1 - y0, area: A.area + B2.area }; out.splice(j, 1); merged = true; } } }
+    return out.sort((a, b) => b.area - a.area);
+  }
+  // what a custom design is made as: "addon" / "custom" (art past the pattern) or "" (a normal cover; "trim" = cut to it)
+  const customShapeOf = (C, pieces) => (C.shape === "trim" ? "" : C.shape === "addon" || C.shape === "custom" ? C.shape : pieces && pieces.length ? "addon" : "");
+  // the page for a custom shape: the flat art large, the standard cover outline dashed over it, and a short note
+  function shapePage(T, flat, pieces, shape) {
+    const W = 1536, H = 1024, c = makeCanvas(W, H), x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, W, H);
+    const k = Math.min((W - 120) / flat.width, (H - 200) / flat.height), fw = flat.width * k, fh = flat.height * k, ox = (W - fw) / 2, oy = 110;
+    x.drawImage(flat, ox, oy, fw, fh);
+    const B = T._lo || T, M = patternInside(T), s = fw / B.w;   // pieces outside the standard pattern, ringed
+    x.save(); x.strokeStyle = "#c0392b"; x.lineWidth = 3; x.setLineDash([10, 7]);
+    pieces.forEach((p) => { x.beginPath(); x.ellipse(ox + (p.x + p.w / 2) * s, oy + (p.y + p.h / 2) * s, (p.w / 2) * s + 14, (p.h / 2) * s + 14, 0, 0, Math.PI * 2); x.stroke(); });
+    x.restore();
+    x.fillStyle = "#1a1a1a"; x.font = "600 30px Helvetica, Arial, sans-serif"; x.textBaseline = "top";
+    x.fillText(T.product.toUpperCase(), 60, 30);
+    x.fillStyle = "#8a8378"; x.font = "400 20px Helvetica, Arial, sans-serif";
+    x.fillText(shape === "custom" ? "Custom pattern · the cover is cut to this shape · 3D preview not available for custom shapes"
+      : "Custom shape · the circled pieces are sewn into the seam and stand off the cover · 3D preview not available for custom shapes", 60, 68);
+    return c;
+  }
   async function renderCustom(T, P, spec, fur, flatDpi) {
     const C = spec.custom || {}, img = customArt(C.fileId);
-    const flat = makeCanvas(T.w, T.h), x = flat.getContext("2d");
-    x.fillStyle = "#fff"; x.fillRect(0, 0, T.w, T.h);
+    const art = makeCanvas(T.w, T.h), ax = art.getContext("2d");
     // designs placed before the exact fit (fit never moved by hand, art on the template canvas): line up exactly now
     const old = C.fit && !C.fit.v && C.fit0 && JSON.stringify(C.fit) === JSON.stringify(C.fit0) && img && sameCanvas(T, img);
-    if (img) drawCustomArt(x, img, (!old && C.fit) || (await fitCustomArt(T.id, img)) || { x: 0, y: 0, w: T.w, rot: 0 });
+    if (img) drawCustomArt(ax, img, (!old && C.fit) || (await fitCustomArt(T.id, img)) || { x: 0, y: 0, w: T.w, rot: 0 });
+    const pieces = img && T.frameImg ? artOutside(T, art) : [], shape = customShapeOf(C, pieces);
+    if (img && C.shape === "trim" && T.frameImg) {   // trimmed to the pattern: everything outside the cut pieces goes
+      const B = T._lo || T, M = patternInside(T), m = makeCanvas(B.w, B.h), mx = m.getContext("2d"), id = mx.createImageData(B.w, B.h);
+      for (let i = 0; i < B.w * B.h; i++) if (M[i]) id.data[i * 4 + 3] = 255;
+      mx.putImageData(id, 0, 0); ax.globalCompositeOperation = "destination-in"; ax.drawImage(m, 0, 0, T.w, T.h); ax.globalCompositeOperation = "source-over";
+    }
+    const flat = makeCanvas(T.w, T.h), x = flat.getContext("2d");
+    x.fillStyle = "#fff"; x.fillRect(0, 0, T.w, T.h);
+    if (img) x.drawImage(art, 0, 0);
     else { x.fillStyle = "#999"; x.font = `${Math.round(T.w / 24)}px Helvetica, Arial, sans-serif`; x.textAlign = "center"; x.fillText("Custom art loading…", T.w / 2, T.h / 2); }
-    if (T.frameImg) x.drawImage(T.frameImg, 0, 0);
+    if (T.frameImg) { x.globalCompositeOperation = "multiply"; x.drawImage(T.frameImg, 0, 0); x.globalCompositeOperation = "source-over"; }   // cut lines over the art (the frame's white doesn't hide art past the pattern)
     if (flatDpi) return { flat, dpi: T.pxPerInch || 60 };
+    const outside = { pieces: pieces.length, shape };
+    if (shape) { const canvas = shapePage(T, flat, pieces, shape); return { flat, canvas, proof: canvas, outside }; }
     const canvas = P ? renderProof(P, flat, fur, null, furMaskOf(T, flat)) : flat;
-    return { flat, canvas, proof: canvas };
+    return { flat, canvas, proof: canvas, outside };
   }
   async function renderFlat(spec, opts, dpi = 300) {
     return renderSpec(spec, { ...opts, flatDpi: dpi });
@@ -2894,7 +2968,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     brushStart, brushAt, brushEnd, setLogoColors, logoWith, mergeMaps, logoSnapshot, logoRestore, trimLogo,
     loadBlob, processLogo, eraseAt, undoErase, resetLogo, nearest, generate, sheet,
     plan, renderSpec, renderFlat, restoreLogo, makeAltLogo, matById, toneMark,
-    setCustomArt, customArt, customTemplate, customProducts, fitCustomArt,
+    setCustomArt, customArt, customTemplate, customProducts, fitCustomArt, customShapeOf,
     // Riveted Plate: the plate's cut file (outline + rivet holes)
     async plateCutFile(spec) {
       const T = templates.find((t) => t.id === spec.tpl); if (!T) return null;

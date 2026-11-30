@@ -19,7 +19,7 @@ function leatherRow(title, ms) {
   return { title, line: lines.length === 1 ? lines[0] : "Leather", sub: names(u), dots: dots(u) };
 }
 
-export function howItsMade(spec, fur) {
+export function howItsMade(spec, fur, extra = {}) {
   const k = spec.kind, R = (re) => matsOf(spec, re), all = (spec.roles || []).map((r) => r.mat).filter(Boolean);
   const rows = [];
   const push = (r) => r && rows.push(r);
@@ -93,7 +93,10 @@ export function howItsMade(spec, fur) {
       push(leatherRow("Back / sides", R(/back/i))); push(LOGO_EMB); break;
     case "custom":
       push({ title: "Artwork", line: "Custom artwork", sub: "made from your art", icon: "print" });
-      push(leatherRow("Leather", all)); break;
+      if (extra.shape === "addon") push({ title: "Custom shape", line: "Add-on pieces sewn into the seam", sub: "they stand off the cover" });
+      else if (extra.shape === "custom") push({ title: "Custom pattern", line: "Cut to a custom shape" });
+      else push(leatherRow("Leather", all));
+      break;
     default:
       push(leatherRow("Leather", all)); push(LOGO_EMB);
   }

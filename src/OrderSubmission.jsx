@@ -378,6 +378,11 @@ function buildPresentationAutofill(design, materialNames, productNames) {
   const dueDate = /^\d{4}-\d{2}-\d{2}$/.test(String(design?.dueDate || "")) ? String(design.dueDate) : "";
   if (quantity) bits.push(`Qty ${quantity}`);
   if (dueDate) bits.push(`Due ${dueDate}`);
+  // Headcover Studio custom art that goes past the standard pattern: priced as a custom build
+  const shape = String(design?.customShape || "");
+  const orderNotes = shape === "addon" ? `CUSTOM SHAPE: ${design?.customShapeNote || "add-on pieces sewn into the seam"}. Price with the custom-shape up-charge.`
+    : shape === "custom" ? "CUSTOM PATTERN: new cover shape. Quote as a custom build." : "";
+  if (orderNotes) bits.push(shape === "addon" ? "custom shape (add-on pieces): up-charge" : "custom pattern: quote");
   let note = `${pageLabel}: ${bits.join("; ")}.`;
   if (materials.length) note += " Enter the material % before submit.";
   if (unmatched.length) note += ` Not in inventory yet: ${unmatched.join(", ")}.`;
@@ -392,6 +397,7 @@ function buildPresentationAutofill(design, materialNames, productNames) {
     quantity,
     dueDate,
     note,
+    orderNotes,
   };
 }
 
@@ -1860,6 +1866,7 @@ const materialNames = materialsInv;
       quantity: fill.quantity,
       dueDate: fill.dueDate,
       company: fill.company,
+      orderNotes: fill.orderNotes,
       id: String(design.designId || ""),
       materials: fill.materials,
       furColor: fill.furColor,
@@ -1881,6 +1888,7 @@ const materialNames = materialsInv;
       if (owns(prev.quantity, auto.quantity) && (fill.quantity || auto.quantity)) next.quantity = fill.quantity || "";
       if (owns(prev.dueDate, auto.dueDate) && (fill.dueDate || auto.dueDate)) next.dueDate = fill.dueDate || "";
       if (fill.company && owns(prev.company, auto.company)) next.company = fill.company;
+      if (owns(prev.notes, auto.orderNotes) && (fill.orderNotes || auto.orderNotes)) next.notes = fill.orderNotes || "";
       if (owns(prev.product, auto.product)) {
         if (fill.product) next.product = fill.product;
         else if (String(auto.product || "").trim()) next.product = "";
@@ -1917,6 +1925,7 @@ const materialNames = materialsInv;
       quantity: fill.quantity || "",
       dueDate: fill.dueDate || "",
       company: fill.company || "",
+      orderNotes: fill.orderNotes || "",
     };
     setMaterialSuggestNote(fill.note);
     setMaterialSuggestErr("");
