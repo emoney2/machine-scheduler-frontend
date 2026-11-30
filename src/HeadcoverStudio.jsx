@@ -255,6 +255,7 @@ function HeadcoverStudioInner() {
   const [designNo, setDesignNo] = useState(null);      // the session's design number (D1042): open it again on any device
   const [openNo, setOpenNo] = useState("");
   const [orders, setOrders] = useState({});            // design letter -> order # (designs that became orders)
+  const [addProd, setAddProd] = useState(null);       // "Add products" pop-up: { uid, options: [{product, spec|null}], sel: [] }
   const [designList, setDesignList] = useState(null);  // the Designs list (saved design projects)
   const [designQuery, setDesignQuery] = useState("");
   const [course, setCourseInfo] = useState(null);     // clubhouse / course photo for Painted Course {url, width, height}
@@ -639,6 +640,44 @@ function HeadcoverStudioInner() {
         const u = URL.createObjectURL(r.data); S.setCustomArt(id, await loadImage(u));
       } catch (e) { console.warn("[HeadcoverStudio] custom art not loaded", id, e); }
     }));
+  };
+  /* Add products: the same design (style, colours, options) on other products, as new pages right after this one */
+  const SAME_KEYS_SKIP = new Set(["tpl", "product", "design", "name", "roles", "kind", "cw", "numberSlot", "custom"]);
+  const sameDesignOn = (src, cand) => {   // cand: the plan's version of this design on the other product
+    const roles = cand.roles.map((r, i) => { const m = src.roles.find((q) => q.label === r.label) || src.roles[i]; return m && m.mat ? { ...r, mat: m.mat } : r; });
+    const sp = { ...cand, roles };
+    Object.keys(src).forEach((k) => { if (!SAME_KEYS_SKIP.has(k) && src[k] !== undefined) sp[k] = src[k]; });
+    if (src.kind === "number" && cand.number) {   // keep that club's own number (3 on a fairway) unless a custom one was typed
+      const t = String((src.number && src.number.text) || "").trim();
+      sp.number = { ...src.number, text: /^[0-9X]$/i.test(t) || !t ? cand.number.text : t };
+    }
+    return sp;
+  };
+  const openAddProducts = async () => {
+    if (!cur || !S) return;
+    const src = cur.spec;
+    if (src.kind === "custom") return showToast("Custom art is drawn for one product. Add it again with + Custom design.");
+    setAddProd({ uid: cur.uid, options: null, sel: [] });
+    const options = [];
+    for (const p of S.products) {
+      if (p === src.product) continue;
+      const plan = await S.plan({ slots, swapped, products: [p], variant: 0 });
+      const same = (x) => x.kind === src.kind && (src.kind !== "quilted" || (x.quilt && src.quilt && x.quilt.pattern === src.quilt.pattern))
+        && (!["stockcamo", "camotext"].includes(src.kind) || x.name === src.name);
+      const cands = plan.filter(same), c = cands.find((x) => x.cw === src.cw) || cands[0];
+      options.push({ product: p, spec: c ? sameDesignOn(src, c) : null });
+    }
+    setAddProd((v) => (v && v.uid === cur.uid ? { ...v, options } : v));
+  };
+  const confirmAddProducts = () => {
+    const A = addProd; if (!A || !A.sel.length) return setAddProd(null);
+    const at = designs.findIndex((d) => d.uid === A.uid), base = designs[at];
+    const add = A.options.filter((o) => o.spec && A.sel.includes(o.product)).map((o) => ({ uid: uid(), spec: o.spec, orig: o.spec, locked: !!(base && base.locked) }));
+    const list = [...designs.slice(0, at + 1), ...add, ...designs.slice(at + 1)];
+    setDesigns(list); setIdx(at + 1); setAddProd(null); setEditing(false); setPickRole(null);
+    setStatus(`${list.length} designs`);
+    renderAll(list, new Set(add.map((d) => d.uid)));
+    showToast(`Added ${add.map((d) => d.spec.product).join(", ")}.`);
   };
   const addCustomDesign = async (product, file, title) => {
     if (!file) return;
@@ -1428,6 +1467,7 @@ function HeadcoverStudioInner() {
                     </div>
                     <div className="acts">
                       <button className={editing ? "on" : ""} onClick={() => { setEditing((v) => !v); setPickRole(null); }}>✎ Edit</button>
+                      <button onClick={openAddProducts} title="Show this same design on other products (new pages right after this one)">＋ Products</button>
                       <button onClick={() => removeDesign(cur)}>🗑 Delete</button>
                       <button className={cur.locked ? "on lock" : "lock"} onClick={() => toggleLock(cur)}>{cur.locked ? "🔒 Locked" : "🔓 Lock"}</button>
                       <button onClick={() => setFlatView((v) => !v)}>{flatView ? "3D proof" : "Flat layout"}</button>
@@ -1909,6 +1949,26 @@ function HeadcoverStudioInner() {
         </div>
       )}
 
+      {addProd && (
+        <div className="modal" onClick={(e) => { if (e.target.classList.contains("modal")) setAddProd(null); }}>
+          <div className="box custombox">
+            <h3>Add this design on other products</h3>
+            <div className="small">Same style, colours and settings, as new pages right after this one. Products this design isn't made on are greyed out.</div>
+            {!addProd.options ? <div className="small" style={{ padding: "16px 0" }}>Checking the products…</div> : (
+              <div className="lines" style={{ margin: "12px 0", flexWrap: "wrap" }}>
+                {addProd.options.map((o) => (
+                  <button key={o.product} disabled={!o.spec} className={addProd.sel.includes(o.product) ? "on" : ""} title={o.spec ? "" : `This design isn't made on the ${o.product}`}
+                    onClick={() => setAddProd((v) => ({ ...v, sel: v.sel.includes(o.product) ? v.sel.filter((x) => x !== o.product) : [...v.sel, o.product] }))}>{o.product}</button>
+                ))}
+              </div>
+            )}
+            <div className="row" style={{ gap: 8 }}>
+              <button className="primary" disabled={!addProd.sel.length} onClick={confirmAddProducts}>Add {addProd.sel.length ? addProd.sel.length : ""} page{addProd.sel.length === 1 ? "" : "s"}</button>
+              <button onClick={() => setAddProd(null)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
       {customOpen && (
         <div className="modal">
           <div className="box custombox">
