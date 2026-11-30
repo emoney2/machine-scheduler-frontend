@@ -706,8 +706,9 @@ export default function PortalApp() {
     }
   }, []);
 
+  const startPath = useRef(loc.pathname);
   useEffect(() => {
-    if (!getSession() || isVerifyPath(loc.pathname)) {
+    if (!getSession() || isVerifyPath(startPath.current)) {
       setLoading(false);
       return;
     }
@@ -715,7 +716,6 @@ export default function PortalApp() {
       .then((r) => setMe(r.me))
       .catch(() => setMe(null))
       .finally(() => setLoading(false));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const onSignedIn = useCallback((r) => {
