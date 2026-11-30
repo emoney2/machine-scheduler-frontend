@@ -1948,7 +1948,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       const g = ctx.createLinearGradient(x - r, y - r, x + r, y + r); g.addColorStop(0, f[2]); g.addColorStop(0.5, f[0]); g.addColorStop(1, f[1]);
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 0.86, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = f[0]; ctx.beginPath(); ctx.arc(x, y, r * 0.74, 0, Math.PI * 2); ctx.fill();   // flat face
-      const a = [0.6, 2.1, 1.2, 2.6][i % 4], sw = r * 0.16, sl = r * 0.62;   // slot, each turned a little differently
+      const a = ((b.logo && b.logo.rot) || 0) * Math.PI / 180, sw = r * 0.16, sl = r * 0.62;   // slots all lined up horizontally (with the logo, when the logo is turned)
       ctx.save(); ctx.translate(x, y); ctx.rotate(a);
       ctx.fillStyle = f[1]; ctx.fillRect(-sl, -sw / 2, sl * 2, sw);
       ctx.fillStyle = f[2]; ctx.globalAlpha = 0.6; ctx.fillRect(-sl, sw / 2, sl * 2, Math.max(0.5, sw * 0.25)); ctx.restore();
