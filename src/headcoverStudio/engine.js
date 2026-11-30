@@ -2729,10 +2729,10 @@ export function createStudio({ materials, furs, templates, proofs }) {
     if (T.frameImg) { x.globalCompositeOperation = "multiply"; x.drawImage(T.frameImg, 0, 0); x.globalCompositeOperation = "source-over"; }   // cut lines over the art (the frame's white doesn't hide art past the pattern)
     if (flatDpi) return { flat, dpi: T.pxPerInch || 60 };
     const outside = { pieces: pieces.length, shape };
-    let under = null;   // add-on pieces drawn in 3D where their seam shows; otherwise the flat page with the pieces circled
-    if (shape === "addon" && P) { try { under = addonLayer(P, T, art, pieces); } catch (e) { under = null; } }
-    if (shape && !under) { const canvas = shapePage(T, flat, pieces, shape); return { flat, canvas, proof: canvas, outside }; }
-    const canvas = P ? renderProof(P, flat, fur, null, furMaskOf(T, flat), under) : flat;
+    // add-on pieces / custom pattern: the page is the flat art with the pieces circled (flat, not 3D).
+    // addonLayer() can draw add-on pieces in 3D if that's wanted again: renderProof(P, flat, fur, null, furMaskOf(T, flat), addonLayer(P, T, art, pieces))
+    if (shape) { const canvas = shapePage(T, flat, pieces, shape); return { flat, canvas, proof: canvas, outside }; }
+    const canvas = P ? renderProof(P, flat, fur, null, furMaskOf(T, flat)) : flat;
     return { flat, canvas, proof: canvas, outside };
   }
   async function renderFlat(spec, opts, dpi = 300) {
