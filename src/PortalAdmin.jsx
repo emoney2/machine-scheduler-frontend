@@ -43,7 +43,8 @@ function personName(m) {
 function when(v) {
   if (!v) return "";
   try {
-    return new Date(v).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(`${v}T12:00:00`) : new Date(v);
+    return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
   } catch (_) {
     return "";
   }

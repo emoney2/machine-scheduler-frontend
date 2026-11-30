@@ -359,3 +359,5 @@ select.pt-input {
 }
 
 .pt-preview { margin: 0 0 18px; padding: 10px 14px; border: 1px dashed var(--pt-line); font-size: 14px; }
+.pt-order-body .pt-meta { margin: 0; }
+.pt-order-body .pt-design-actions { margin-top: 8px; }
