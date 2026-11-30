@@ -2518,9 +2518,12 @@ export function createStudio({ materials, furs, templates, proofs }) {
     return { x: x0 / k, y: y0 / k, w: (x1 - x0 + 1) / k, h: (y1 - y0 + 1) / k };
   }
   // line the art's drawing up with the template's cut lines: same width, centred (rot 0)
+  const sameCanvas = (T, img) => { const a = img.width / img.height, t = T.w / T.h; return Math.abs(a - t) / t < 0.006; };
   async function fitCustomArt(tplId, img) {
     const T = templates.find((t) => t.id === tplId); if (!T || !img) return null;
     await loadTemplateAssets(T);
+    // art laid out on the same template canvas (the PSD template saved as is, any resolution): it lines up exactly
+    if (sameCanvas(T, img)) return { x: 0, y: 0, w: T.w, rot: 0, v: 2 };
     const fb = T.frameImg ? inkBox(T.frameImg, true) : null, ab = inkBox(img, false);
     if (!fb || !ab) { const w = Math.min(T.w, (T.h * img.width) / img.height); return { x: (T.w - w) / 2, y: (T.h - (w * img.height) / img.width) / 2, w, rot: 0 }; }
     const s = Math.min(fb.w / ab.w, fb.h / ab.h), w = img.width * s;   // art px -> template px
@@ -2535,7 +2538,9 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const C = spec.custom || {}, img = customArt(C.fileId);
     const flat = makeCanvas(T.w, T.h), x = flat.getContext("2d");
     x.fillStyle = "#fff"; x.fillRect(0, 0, T.w, T.h);
-    if (img) drawCustomArt(x, img, C.fit || (await fitCustomArt(T.id, img)) || { x: 0, y: 0, w: T.w, rot: 0 });
+    // designs placed before the exact fit (fit never moved by hand, art on the template canvas): line up exactly now
+    const old = C.fit && !C.fit.v && C.fit0 && JSON.stringify(C.fit) === JSON.stringify(C.fit0) && img && sameCanvas(T, img);
+    if (img) drawCustomArt(x, img, (!old && C.fit) || (await fitCustomArt(T.id, img)) || { x: 0, y: 0, w: T.w, rot: 0 });
     else { x.fillStyle = "#999"; x.font = `${Math.round(T.w / 24)}px Helvetica, Arial, sans-serif`; x.textAlign = "center"; x.fillText("Custom art loading…", T.w / 2, T.h / 2); }
     if (T.frameImg) x.drawImage(T.frameImg, 0, 0);
     if (flatDpi) return { flat, dpi: T.pxPerInch || 60 };
