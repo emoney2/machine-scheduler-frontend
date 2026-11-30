@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import axios from "axios";
 import { API_ROOT } from "./apiRoot";
 import {
-  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, COLORBLOCK_DEFAULT, PERF_DEFAULT, PLATE_DEFAULT, PAINT_DEFAULT, CAMOTEXT_DEFAULT, PATCH_DEFAULT, PATCH_ENGRAVE_DEFAULT, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
+  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, COLORBLOCK_DEFAULT, PERF_DEFAULT, PLATE_DEFAULT, PATCH_LINE, roleLine, roleAllowsPatchLeather, PAINT_DEFAULT, CAMOTEXT_DEFAULT, PATCH_DEFAULT, PATCH_ENGRAVE_DEFAULT, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
 } from "./headcoverStudio/engine";
 import { matchInventory } from "./headcoverStudio/inventory";
 import { saveSession, getSession, deleteSession, listSessions, newId, packSpec, unpackSpec, thumbOf } from "./headcoverStudio/sessions";
@@ -1089,8 +1089,16 @@ function HeadcoverStudioInner() {
 
   const roles = S.roles(hasTemplates);
   const yourColors = [...new Set([...slots.filter(Boolean), ...suggestions.map((s) => s.material), S.WHITE, S.BLACK])];
-  const pickPool = pickLine === "Your colors" ? yourColors
-    : materials.filter((m) => (pickLine === "All" || m.line === pickLine) && (!pickQuery || `${m.name} ${m.line}`.toLowerCase().includes(pickQuery.toLowerCase())));
+  // a role can be limited to one line (the riveted plate: emboss patch leather only); patch leathers are only offered
+  // for patches
+  const pickRoleDef = cur && pickRole != null ? cur.spec.roles[pickRole] : null;
+  const onlyLine = pickRoleDef ? roleLine(cur.spec.kind, pickRoleDef.label) : null;
+  const patchOk = pickRoleDef ? roleAllowsPatchLeather(cur.spec.kind, pickRoleDef.label) : false;
+  const matchQ = (m) => !pickQuery || `${m.name} ${m.line}`.toLowerCase().includes(pickQuery.toLowerCase());
+  const pickPool = onlyLine ? materials.filter((m) => m.line === onlyLine && matchQ(m))
+    : (pickLine === "Your colors" ? yourColors : materials.filter((m) => (pickLine === "All" || m.line === pickLine) && matchQ(m)))
+        .filter((m) => patchOk || m.line !== PATCH_LINE);
+  const pickLines = lines.filter((l) => patchOk || l !== PATCH_LINE);
   const lockedCount = designs.filter((d) => d.locked).length;
 
   return (
@@ -1376,9 +1384,9 @@ function HeadcoverStudioInner() {
                     </div>
                     {pickRole === k && (
                       <div className="picker">
-                        <div className="lines">
-                          {["Your colors", ...lines].map((l) => <button key={l} className={l === pickLine ? "on" : ""} onClick={() => setPickLine(l)}>{l}</button>)}
-                        </div>
+                        {onlyLine ? <div className="small" style={{ margin: "4px 0" }}>{onlyLine} only</div> : <div className="lines">
+                          {["Your colors", ...pickLines].map((l) => <button key={l} className={l === pickLine ? "on" : ""} onClick={() => setPickLine(l)}>{l}</button>)}
+                        </div>}
                         <input type="text" value={pickQuery} onChange={(e) => { setPickQuery(e.target.value); if (pickLine === "Your colors") setPickLine("All"); }} placeholder="Search all materials" />
                         <div className="lib">
                           {pickPool.map((m) => (

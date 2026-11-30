@@ -624,7 +624,12 @@ export const PERF_PRODUCTS = Object.keys(PERF_MODE);
 // sizes, the same on every product: a tall logo gets the vertical plate, a wide one the horizontal (Edit can override).
 // Not on the alignment stick
 export const RIVET_FINISHES = { nickel: ["#c4c6cc", "#606268", "#fafafc"], brass: ["#d6b060", "#785824", "#fae8aa"], antique: ["#9c7a44", "#4e3a1c", "#d8c08a"], black: ["#3a3a3e", "#111114", "#8a8a90"] };
-export const PLATE_DEFAULT = { orient: null, rivet: "nickel" };
+export const PLATE_DEFAULT = { orient: null, rivet: "brass" };
+// materials a role may use: the riveted plate only comes in the emboss patch leathers, and those leathers are kept for
+// patches (the riveted plate and the circle patch), not offered for bodies, trims or anything else
+export const PATCH_LINE = "Emboss Patch Leather";
+export const roleLine = (kind, label) => (kind === "riveted" && label === "Plate" ? PATCH_LINE : null);
+export const roleAllowsPatchLeather = (kind, label) => (kind === "riveted" && label === "Plate") || (kind === "patch" && /patch/i.test(label || ""));
 export const PLATE_SIZES = { v: [1.6, 2.4], h: [2.6, 1.6] };   // inches, width x height
 export const RIVET_DIA_IN = 10 / 25.4;      // 10 mm flat-head screw
 export const SCREW_POST_IN = 5 / 25.4;      // hole for the screw post in the plate cut file   // 3/8" past the seam on each piece
@@ -1823,10 +1828,12 @@ export function createStudio({ materials, furs, templates, proofs }) {
     let a = B.w, b = -1; for (let x = 0; x < B.w; x++) if (D[yi * B.w + x] > 0) { if (x < a) a = x; b = x; }
     const pw = b > a ? ((b - a) * k) / ppi : F.box.w / ppi, prod = T.product;
     const asp = LOGO.canvas ? LOGO.canvas.width / LOGO.canvas.height : 1;   // logo width / height
-    const orient = P.orient || (asp >= 1 ? "h" : "v"), rot = 0;
+    // blade / mid mallet: always the vertical plate on top; a wide logo is turned 90° to run along it
+    const along = /^(Blade|Mid Mallet)$/.test(prod);
+    const orient = along ? "v" : P.orient || (asp >= 1 ? "h" : "v"), rot = along && asp >= 1 ? 90 : 0;
     const [w, h] = PLATE_SIZES[orient];
     const m = 0.36, r = RIVET_DIA_IN / 2;                            // screw centres 0.36" in from the edges
-    const pw2 = w, ph2 = h;   // the logo fills the plate between the screws, kept to its own proportions
+    const pw2 = rot ? h : w, ph2 = rot ? w : h;   // the plate as the (turned) logo sees it; the logo keeps its own proportions
     // the logo sits clear of the screw heads: between the left and right pairs, or between the top and bottom pairs,
     // whichever lets it be bigger (a tall logo on an upright plate goes between top and bottom)
     const gap = 2 * (m + r + 0.06), fit = (aw, ah) => { let fw = Math.min(aw, ah * asp); return [fw, fw / asp]; };
@@ -1982,16 +1989,29 @@ export function createStudio({ materials, furs, templates, proofs }) {
     furPxCache.set(key, data);
     return data;
   }
-  function renderProof(P, flat, fur, handleMat) {
+  // where the fur lining is on the flat (alpha), so the proof keeps it its true colour
+  function furMaskOf(T, flat) {
+    if (!T || !T.furImg) return null;
+    const key = flat.width + "x" + flat.height; T._furMasks = T._furMasks || {};
+    if (T._furMasks[key]) return T._furMasks[key];
+    const c = makeCanvas(flat.width, flat.height), x = c.getContext("2d"); x.drawImage(T.furImg, 0, 0, flat.width, flat.height);
+    const d = x.getImageData(0, 0, flat.width, flat.height).data, m = new Uint8Array(flat.width * flat.height);
+    for (let i = 0; i < m.length; i++) m[i] = d[i * 4 + 3];
+    return (T._furMasks[key] = m);
+  }
+  function renderProof(P, flat, fur, handleMat, furMask) {
     const cv = makeCanvas(P.w, P.h), ctx = cv.getContext("2d");
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, P.w, P.h);
     const fw = flat.width, fh = flat.height, fd = flat.getContext("2d").getImageData(0, 0, fw, fh).data, sx = fw / P.contentW, sy = fh / P.contentH;
     const tmp = makeCanvas(1, 1), tx = tmp.getContext("2d");
     // fur sits where it does in the 3Draw's layer stack (fur.order = views drawn beneath it; old files: on top)
     const furAt = P.fur && Number.isInteger(P.fur.order) ? P.fur.order : P.views.length;
+    // a very light fur (Light Grey's swatch is ~#d7d7d6) comes out white on the lit 3D opening: cap its brightness so it
+    // reads as the grey it is next to white leather (applies to the fur on the flat and to the 3Draw's fur layer)
+    const furK = fur && fur.rgb ? Math.min(1, 158 / Math.max(1, ...fur.rgb)) : 1;
     const drawFur = () => {
       if (!(P.fur && P.furPx && fur)) return;
-      const [x, y, w, h] = P.fur.bbox, src = P.furPx, out = new ImageData(w, h), o = out.data, c = fur.rgb;
+      const [x, y, w, h] = P.fur.bbox, src = P.furPx, out = new ImageData(w, h), o = out.data, c = fur.rgb.map((v) => v * furK);
       const tex = furTexture(fur, w, h, 70);   // 3Draw proofs are ~70 px per inch
       for (let i = 0; i < w * h; i++) {
         const a = src[i * 4 + 3];
@@ -2016,9 +2036,11 @@ export function createStudio({ materials, furs, templates, proofs }) {
         if (fy >= fh) fy = fh - 1;
         const j = (fy * fw + fx) * 4;   // multiply the design over the grey shading
         // whites / near-whites: soften the grey shading by half so white reads white, not light grey (colours unchanged)
-        const mn = Math.min(fd[j], fd[j + 1], fd[j + 2]), kw = mn > 170 ? Math.min(1, (mn - 170) / 70) * 0.5 : 0;
+        // (not the fur lining: a light grey fur would otherwise come out white)
+        const isFur = furMask && furMask[j >> 2] > 127, fk = isFur ? furK : 1;
+        const mn = Math.min(fd[j], fd[j + 1], fd[j + 2]), kw = isFur ? 0 : mn > 170 ? Math.min(1, (mn - 170) / 70) * 0.5 : 0;
         const s0 = b[i * 4] + (255 - b[i * 4]) * kw, s1 = b[i * 4 + 1] + (255 - b[i * 4 + 1]) * kw, s2 = b[i * 4 + 2] + (255 - b[i * 4 + 2]) * kw;
-        o[i * 4] = (s0 * fd[j]) / 255; o[i * 4 + 1] = (s1 * fd[j + 1]) / 255; o[i * 4 + 2] = (s2 * fd[j + 2]) / 255; o[i * 4 + 3] = a;
+        o[i * 4] = (s0 * fd[j] * fk) / 255; o[i * 4 + 1] = (s1 * fd[j + 1] * fk) / 255; o[i * 4 + 2] = (s2 * fd[j + 2] * fk) / 255; o[i * 4 + 3] = a;
       }
       tmp.width = w; tmp.height = h; tx.putImageData(out, 0, 0); ctx.drawImage(tmp, x, y);
     });
@@ -2235,7 +2257,9 @@ export function createStudio({ materials, furs, templates, proofs }) {
       if (T.product === "Valuables Pouch" ? T.id !== "patch-valuables-pouch" : !/^exotic-/.test(T.id)) return;
       const pool = [...picks.map(smoothFor), WHITE];
       const light = pool.filter((m) => lum(m.rgb) > 0.72).sort((a, b) => lum(b.rgb) - lum(a.rgb))[0] || WHITE;
-      const dark = picks.map(smoothFor).filter((m) => dE(m.rgb, light.rgb) > 40).sort((a, b) => lum(a.rgb) - lum(b.rgb))[0] || NAVY;
+      const dark0 = picks.map(smoothFor).filter((m) => dE(m.rgb, light.rgb) > 40).sort((a, b) => lum(a.rgb) - lum(b.rgb))[0] || NAVY;
+      const plates = SW.filter((x) => x.line === PATCH_LINE && !x.hidden);   // the plate: the closest emboss patch leather
+      const dark = plates.length ? plates.reduce((a, b) => (dE(b.rgb, dark0.rgb) < dE(a.rgb, dark0.rgb) ? b : a)) : dark0;
       specs.push({ tpl: T.id, product: T.product, name: "Riveted Plate", design: `${T.product} · Riveted Plate`, cw, kind: "riveted",
         roles: [{ label: "Leather", mat: light }, { label: "Plate", mat: dark }], plate: { ...PLATE_DEFAULT } });
     };
@@ -2442,7 +2466,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     else { x.fillStyle = "#999"; x.font = `${Math.round(T.w / 24)}px Helvetica, Arial, sans-serif`; x.textAlign = "center"; x.fillText("Custom art loading…", T.w / 2, T.h / 2); }
     if (T.frameImg) x.drawImage(T.frameImg, 0, 0);
     if (flatDpi) return { flat, dpi: T.pxPerInch || 60 };
-    const canvas = P ? renderProof(P, flat, fur, null) : flat;
+    const canvas = P ? renderProof(P, flat, fur, null, furMaskOf(T, flat)) : flat;
     return { flat, canvas, proof: canvas };
   }
   async function renderFlat(spec, opts, dpi = 300) {
@@ -2499,7 +2523,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, stockPrint, number, backMat, colorblock, perf, plate, handles: handleRole && handleRole.mat }); }
     finally { ACTIVE = null; STROKE = null; PXK = 1; }
     if (flatDpi) return { flat, dpi: T.pxPerInch };
-    const canvas = P ? renderProof(P, flat, fur, handleRole && handleRole.mat) : flat;
+    const canvas = P ? renderProof(P, flat, fur, handleRole && handleRole.mat, furMaskOf(T, flat)) : flat;
     return { flat, canvas, proof: canvas };
   }
   const allMats = () => [...SW, ...furs, ...STOCK.values()];
