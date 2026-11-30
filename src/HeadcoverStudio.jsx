@@ -4,6 +4,7 @@ import { API_ROOT } from "./apiRoot";
 import {
   loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, COLORBLOCK_DEFAULT, PERF_DEFAULT, PLATE_DEFAULT, PATCH_LINE, roleLine, roleAllowsPatchLeather, PAINT_DEFAULT, CAMOTEXT_DEFAULT, PATCH_DEFAULT, PATCH_ENGRAVE_DEFAULT, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
 } from "./headcoverStudio/engine";
+import { howItsMade, drawHowMade } from "./headcoverStudio/howmade";
 import { matchInventory } from "./headcoverStudio/inventory";
 import { saveSession, getSession, deleteSession, listSessions, newId, packSpec, unpackSpec, thumbOf } from "./headcoverStudio/sessions";
 import { putJob, deleteJob, listJobs, shareToken as shareToken_, isOffline } from "./headcoverStudio/outbox";
@@ -940,13 +941,18 @@ function HeadcoverStudioInner() {
     return out.slice(0, 5);
   };
   // a page is the 3D proof alone, 1536 x 1024 JPEG, like the Photoshop presentation pages (10.67 x 7.11 in at 144 ppi)
-  const proofPage = async (d0, label) => { const d = await unparked(d0); return new Promise((r) => {
-    if (!label) return d.canvas.toBlob(r, "image/jpeg", 0.92);
-    const c = document.createElement("canvas"); c.width = d.canvas.width; c.height = d.canvas.height;   // the design's number in the corner
-    const g = c.getContext("2d"); g.drawImage(d.canvas, 0, 0);
-    g.font = "600 22px Helvetica, Arial, sans-serif"; g.fillStyle = "#9a9a9a"; g.textBaseline = "bottom"; g.fillText(label, 28, c.height - 22);
-    c.toBlob(r, "image/jpeg", 0.92);
-  }); };
+  // a page: the 3D proof with the "How it's made" strip under it, 1536 x 1024 JPEG, like the Photoshop presentation
+  // pages (10.67 x 7.11 in at 144 ppi); the design's number sits in the bottom corner
+  const proofPage = async (d0, label) => {
+    const d = await unparked(d0), src = d.canvas, W = src.width, H = src.height, band = Math.round(H * 0.17);
+    const c = document.createElement("canvas"); c.width = W; c.height = H;
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
+    const k = (H - band) / H, pw = W * k; g.drawImage(src, (W - pw) / 2, 0, pw, H - band);
+    const sc = W / 1536;
+    drawHowMade(g, howItsMade(d.spec, furOf(d.spec)), 60 * sc, H - band - 6 * sc, W - 120 * sc, sc);
+    if (label) { g.font = `600 ${Math.round(18 * sc)}px Helvetica, Arial, sans-serif`; g.fillStyle = "#9a9a9a"; g.textBaseline = "alphabetic"; g.textAlign = "right"; g.fillText(label, W - 28 * sc, H - 16 * sc); }
+    return new Promise((r) => c.toBlob(r, "image/jpeg", 0.92));
+  };
   const uuid = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : newId());
   // the customer's copy opens from a QR code: one link per session, made on this device so the code shows at once
   // customer link on the JRCO domain (headcoverstudio.jrcogolf.com only serves /designs/*); local test builds keep their own host
