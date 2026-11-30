@@ -200,7 +200,8 @@ function ImportCustomers({ onDone }) {
                     onChange={(e) => setPicked((p) => ({ ...p, [c.company]: e.target.checked }))} aria-label={`Include ${c.company}`} />
                 </td>
                 <td style={cell}><b>{c.company}</b></td>
-                <td style={cell}>{c.contact}<br /><span style={S.meta}>{c.email || "no email"}</span></td>
+                <td style={cell}>{c.contact}<br /><span style={S.meta}>{c.email || "no email"}</span>
+                  {c.others && c.others.length ? <><br /><span style={S.meta}>also {c.others.join(", ")}</span></> : null}</td>
                 <td style={cell}>{[c.city, c.state].filter(Boolean).join(", ")}</td>
                 <td style={cell}>{c.lastOrder ? when(c.lastOrder) : ""}</td>
                 <td style={cell}>{c.why}</td>
