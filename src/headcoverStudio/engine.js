@@ -870,7 +870,17 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const pad = Math.ceil(wpx) + 1, c = makeCanvas(img.width + pad * 2, img.height + pad * 2), x = c.getContext("2d");
     const sil = silhouetteOf(img, color), n = Math.max(16, Math.round(wpx * 6));
     for (let a = 0; a < n; a++) { const t = (a / n) * Math.PI * 2; x.drawImage(sil, pad + Math.cos(t) * wpx, pad + Math.sin(t) * wpx); }
-    x.drawImage(sil, pad, pad); x.drawImage(img, pad, pad);
+    x.drawImage(sil, pad, pad);
+    // patch look: everything inside the outline is filled with the outline colour too (the gaps between letters and
+    // the open spaces inside the logo), so the logo sits on a solid patch instead of showing the leather through
+    { const W = c.width, H = c.height, d = x.getImageData(0, 0, W, H), p = d.data, out = new Uint8Array(W * H), st = [];
+      for (let i = 0; i < W; i++) st.push(i, (H - 1) * W + i); for (let j = 0; j < H; j++) st.push(j * W, j * W + W - 1);
+      while (st.length) { const k = st.pop(); if (out[k] || p[k * 4 + 3] > 40) continue; out[k] = 1; const xx = k % W, yy = (k / W) | 0;
+        if (xx > 0) st.push(k - 1); if (xx < W - 1) st.push(k + 1); if (yy > 0) st.push(k - W); if (yy < H - 1) st.push(k + W); }
+      const rgb = hexToRgb(color);
+      for (let k = 0; k < W * H; k++) if (!out[k] && p[k * 4 + 3] < 255) { const a0 = p[k * 4 + 3] / 255; for (let ch = 0; ch < 3; ch++) p[k * 4 + ch] = p[k * 4 + ch] * a0 + rgb[ch] * (1 - a0); p[k * 4 + 3] = 255; }
+      x.putImageData(d, 0, 0); }
+    x.drawImage(img, pad, pad);
     return { img: c, pad };
   }
   function silhouetteOf(img, color) {
