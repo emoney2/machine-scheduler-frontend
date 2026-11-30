@@ -44,6 +44,7 @@ import QueueTab from './QueueTab';
 import SalesPortal from "./SalesPortal";
 import PortalAdmin from "./PortalAdmin";
 import ClubLogos from "./ClubLogos";
+import BadgeScanner from "./BadgeScanner";
 import PhotoStation from "./PhotoStation";
 import HeadcoverStudio from "./HeadcoverStudio";
 import TurntableBridge from "./TurntableBridge";
@@ -2504,6 +2505,7 @@ useEffect(() => {
           <Route path="/headcover-studio" element={<HeadcoverStudio />} />
           <Route path="/portal-admin" element={<PortalAdmin />} />
           <Route path="/club-logos" element={<ClubLogos />} />
+          <Route path="/badge-scan" element={<BadgeScanner />} />
           <Route path="/turntable-bridge" element={<TurntableBridge />} />
         </Routes>
     </>
