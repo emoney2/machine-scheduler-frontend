@@ -842,7 +842,7 @@ function Orders({ me, which }) {
         {list.map((o) => (
           <article className="pt-order" key={o.number}>
             <div className="pt-order-pic">
-              {o.imageUrl ? <img src={o.imageUrl} alt={o.design || `Order ${o.number}`} loading="lazy" /> : <span>{o.product || o.number}</span>}
+              {o.imageUrl ? <img src={o.imageUrl} alt={o.design || o.product} loading="lazy" /> : <span>{o.product}</span>}
             </div>
             <div className="pt-order-body">
               <div className="pt-design-head">
@@ -852,7 +852,7 @@ function Orders({ me, which }) {
                 </span>
               </div>
               <p className="pt-meta">
-                {[o.design ? o.product : "", o.quantity ? `${o.quantity} pcs` : "", `Order ${o.number}`].filter(Boolean).join(", ")}
+                {[o.design ? o.product : "", o.quantity ? `${o.quantity} pcs` : ""].filter(Boolean).join(", ")}
               </p>
               <p className="pt-meta">
                 {o.date ? `Ordered ${when(o.date)}` : ""}
@@ -874,8 +874,8 @@ function Orders({ me, which }) {
       {again ? (
         <Modal title={`Reorder ${again.design || again.product}`} onClose={() => setAgain(null)}>
           <p>
-            Same design as order {again.number}{again.quantity ? `, which was ${again.quantity} pieces` : ""}. We'll confirm pricing and timing with you before
-            anything starts.
+            Same design you ordered{again.date ? ` on ${when(again.date)}` : ""}{again.quantity ? `, ${again.quantity} pieces last time` : ""}. We'll confirm
+            pricing and timing with you before anything starts.
           </p>
           <Field label="How many">
             <input className="pt-input" inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value.replace(/[^0-9]/g, ""))} autoFocus />
