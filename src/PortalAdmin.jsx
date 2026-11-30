@@ -152,7 +152,7 @@ function ImportCustomers({ onDone }) {
   const shown = rows.filter((c) => filter === "all" || (filter === "in" ? picked[c.company] : !picked[c.company]));
 
   async function create() {
-    if (!window.confirm(`Create portal accounts for ${chosen.length} customers? Nothing is emailed to them.`)) return;
+    if (!(await askFirst(`Create portal accounts for ${chosen.length} customers? Nothing is emailed to them.`, `Create ${chosen.length} accounts`))) return;
     setBusy(true);
     try {
       const r = await axios.post(`${API_ROOT}/portal/admin/import`, { companies: chosen.map((c) => c.company) });
@@ -230,9 +230,83 @@ function ImportCustomers({ onDone }) {
   );
 }
 
+let openConfirm = null;
+function askFirst(text, yes) {
+  return new Promise((resolve) => (openConfirm ? openConfirm({ text, yes, resolve }) : resolve(window.confirm(text))));
+}
+
+function ConfirmHost() {
+  const [q, setQ] = useState(null);
+  useEffect(() => {
+    openConfirm = setQ;
+    return () => {
+      openConfirm = null;
+    };
+  }, []);
+  if (!q) return null;
+  const done = (v) => {
+    q.resolve(v);
+    setQ(null);
+  };
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: 16 }} onClick={() => done(false)}>
+      <div role="dialog" aria-modal="true" style={{ background: "#fff", borderRadius: 10, padding: 22, maxWidth: 440, width: "100%" }} onClick={(e) => e.stopPropagation()}>
+        <p style={{ margin: "0 0 18px", fontSize: 16, lineHeight: 1.45 }}>{q.text}</p>
+        <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+          <button style={S.no} onClick={() => done(false)}>Cancel</button>
+          <button style={S.yes} onClick={() => done(true)} autoFocus>{q.yes || "OK"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ClubOrders({ club }) {
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    axios
+      .get(`${API_ROOT}/portal/admin/club/${club.id}/orders`)
+      .then((r) => setData(r.data))
+      .catch((e) => setErr((e.response && e.response.data && e.response.data.error) || "Couldn't load their orders."));
+  }, [club.id]);
+  if (err) return <p style={{ ...S.meta, color: "#a13a2a" }}>{err}</p>;
+  if (!data) return <p style={S.meta}>Loading their orders</p>;
+  const all = [...data.open, ...data.past];
+  if (!all.length) return <p style={S.meta}>No orders matched to this club. Check that the name in Production Orders matches the Studio name above.</p>;
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 10, marginTop: 10 }}>
+      {all.map((o) => (
+        <div key={o.number} style={{ border: "1px solid #e6e6e3", borderRadius: 8, padding: 8, fontSize: 13 }}>
+          <div style={{ aspectRatio: "1", background: "#f4f4f2", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", marginBottom: 6 }}>
+            {o.imageUrl ? <img src={o.imageUrl} alt={o.design} style={{ width: "100%", height: "100%", objectFit: "contain" }} loading="lazy" /> : <span style={S.meta}>No picture</span>}
+          </div>
+          <b>{o.design || o.product}</b>
+          <div style={S.meta}>
+            #{o.number}, {o.quantity} {o.product}
+          </div>
+          <div style={S.meta}>{o.status === "shipped" ? `Shipped ${o.shipDate ? when(o.shipDate) : ""}` : "In production"}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Clubs({ clubs, onRemove, onSaved }) {
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(null);
   if (!clubs.length) return <p style={S.empty}>No clubs yet. They'll show here as soon as someone signs up.</p>;
-  return clubs.map((c) => (
+  const shown = clubs.filter((c) => !q || `${c.name} ${(c.people || []).map((p) => p.email).join(" ")}`.toLowerCase().includes(q.toLowerCase()));
+  return (
+    <>
+      <input
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        placeholder="Find a club or email"
+        aria-label="Find a club or email"
+        style={{ width: "100%", padding: "10px 12px", border: "1px solid #ccd3c9", borderRadius: 8, fontSize: 15, marginBottom: 12, boxSizing: "border-box" }}
+      />
+      {shown.map((c) => (
     <div style={S.card} key={c.id}>
       <p style={S.name}>
         {c.name}
@@ -259,8 +333,18 @@ function Clubs({ clubs, onRemove, onSaved }) {
           </li>
         ))}
       </ul>
+      {c.status === "approved" ? (
+        <div style={{ marginTop: 10 }}>
+          <button style={{ ...S.no, padding: "4px 10px" }} onClick={() => setOpen(open === c.id ? null : c.id)}>
+            {open === c.id ? "Hide orders" : "See their orders"}
+          </button>
+          {open === c.id ? <ClubOrders club={c} /> : null}
+        </div>
+      ) : null}
     </div>
-  ));
+      ))}
+    </>
+  );
 }
 
 export default function PortalAdmin() {
@@ -304,13 +388,14 @@ export default function PortalAdmin() {
   }
 
   async function removePerson(p) {
-    if (!window.confirm(`Remove ${personName(p)}? They lose portal access right away; their club keeps its history.`)) return;
+    if (!(await askFirst(`Remove ${personName(p)}? They lose portal access right away. Their club keeps its history.`, "Remove"))) return;
     await axios.post(`${API_ROOT}/portal/admin/member/remove`, { memberId: p.id });
     load();
   }
 
   return (
     <div style={S.page}>
+      <ConfirmHost />
       <h1 style={S.h1}>Client Portal</h1>
       <p style={S.sub}>
         Customers sign in at <a href="https://jrclientportal.com">jrclientportal.com</a>. Approvals also arrive by email with one tap buttons.
