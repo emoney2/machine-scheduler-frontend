@@ -378,7 +378,16 @@ function quiltPaths(x, w, h, ppi, pattern, size, axes, logoC, fountainH) {
     // the same size as the plain Diamond stitch (1.33" x 1.9" pockets), so the lattice opens up by the gap
     const dw = ppi * 1.333 * (size || 1), dh = ppi * 1.9 * (size || 1), k = dh / dw;
     const gx = (ppi * 0.12 * Math.sqrt(1 + k * k)) / k, P = dw + gx;   // the second seam's horizontal offset
-    for (let c = -h / k - P; c < w + h / k + P; c += P) for (const o of [0, gx]) { line([[c + o, 0], [c + o + h / k, h]]); line([[c + o, h], [c + o + h / k, 0]]); }
+    // centred like the plain Diamond: on each panel's centre line a pocket sits square at the logo's height
+    const ax = axes && axes.length ? axes : [w / 2], yc = (logoC || [w / 2, h * 0.3])[1], mod = (v) => ((v % P) + P) % P;
+    ax.forEach((a, i) => {
+      const lo = i ? (ax[i - 1] + a) / 2 : 0, hi = i < ax.length - 1 ? (a + ax[i + 1]) / 2 : w;
+      x.save(); x.beginPath(); x.rect(lo, 0, hi - lo, h); x.clip();
+      const sA = mod(a - yc / k - gx - dw / 2), sB = mod(a - (h - yc) / k - gx - dw / 2);   // family phases (x where y = 0 / y = h)
+      for (let c = sA - h / k - 2 * P; c < w + 2 * P; c += P) for (const o of [0, gx]) line([[c + o, 0], [c + o + h / k, h]]);
+      for (let c = sB - h / k - 2 * P; c < w + 2 * P; c += P) for (const o of [0, gx]) line([[c + o, h], [c + o + h / k, 0]]);
+      x.restore();
+    });
   }
   if (pattern === "curved") {   // Oakmont: the Diamond stitch with every line bowed, rows dipping toward the panel sides like a dome
     const dw = ppi * 1.333 * (size || 1), dh = ppi * 1.9 * (size || 1), k = dh / dw, ax = axes && axes.length ? axes : [w / 2];
@@ -423,8 +432,15 @@ function quiltPaths(x, w, h, ppi, pattern, size, axes, logoC, fountainH) {
 
   if (pattern === "longhex") {   // tall hexagons: pointed top and bottom, straight sides
     const W = ppi * 1.3 * (size || 1), H = ppi * 2.5 * (size || 1), t = H * 0.22, dy = H - t;
-    for (let y = -H, row = 0; y < h + H; y += dy, row++) for (let xx = (row % 2) * (W / 2) - W; xx < w + W; xx += W)
-      line([[xx - W / 2, y + H / 2 - t], [xx - W / 2, y - H / 2 + t], [xx, y - H / 2], [xx + W / 2, y - H / 2 + t]]);   // each seam once
+    // centred: on each panel's centre line one hexagon sits square at the logo's height, its rows running out both ways
+    ax0.forEach((a, pi) => inPanel(pi, () => {
+      const n0 = Math.ceil((lg[1] + H) / dy);
+      for (let r = -n0; lg[1] + r * dy < h + H; r++) {
+        const y = lg[1] + r * dy, off = (((r % 2) + 2) % 2) * (W / 2);
+        for (let xx = a + off - Math.ceil((a + W) / W) * W; xx < w + W; xx += W)
+          line([[xx - W / 2, y + H / 2 - t], [xx - W / 2, y - H / 2 + t], [xx, y - H / 2], [xx + W / 2, y - H / 2 + t]]);   // each seam once
+      }
+    }));
   }
   if (pattern === "cascade" || pattern === "cascade2") {
     // Cascade (Bentley Flying Spur "ever-lengthening diamonds tumbling down the seat"): separate diamonds stacked tip to tip
