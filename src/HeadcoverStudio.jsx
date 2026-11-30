@@ -20,6 +20,26 @@ const tileBg = (m) =>
   m ? (m.tileUrl && !m.solid ? { backgroundImage: `url("${m.chipUrl || m.tileUrl}")`, backgroundColor: m.hex } : { background: m.hex }) : {};
 
 /** Mounts an existing <canvas> element (rendered by the engine) into the React tree. */
+// Low-memory devices (Fire tablets, phones): only the designs on screen keep their full-size pictures in memory.
+// The rest are parked as compressed files (the proof as the same JPEG the PDF uses, the flat as PNG) and unpacked
+// again when they come on screen or go into a save, so a big session doesn't run the browser out of memory.
+const LOWMEM = typeof navigator !== "undefined" && (/Silk|; KF[A-Z]{2,}|Android|Mobile/i.test(navigator.userAgent || "") || (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4));
+const PARKED = new Map();   // design uid -> { proof: Blob, flat: Blob | null }
+const blobOf = (c, type, q) => new Promise((r) => c.toBlob(r, type, q));
+async function canvasFromBlob(b) {
+  if (!b) return null;
+  const im = await createImageBitmap(b), c = document.createElement("canvas");
+  c.width = im.width; c.height = im.height; c.getContext("2d").drawImage(im, 0, 0); if (im.close) im.close();
+  return c;
+}
+const drawn = (d) => !!(d && (d.canvas || d.parked));   // rendered (on screen or parked)
+// the design with its full-size pictures, unpacking them if parked (the copy is only for this one use)
+async function unparked(d) {
+  if (!d || d.canvas || !d.parked) return d;
+  const P = PARKED.get(d.uid); if (!P) return d;
+  return { ...d, canvas: await canvasFromBlob(P.proof), flat: await canvasFromBlob(P.flat) };
+}
+
 function CanvasView({ canvas, onClick, className }) {
   const ref = useRef(null);
   useEffect(() => {
@@ -110,7 +130,7 @@ function Carousel({ designs, idx, setIdx, flat, children }) {
             <div key={d.uid} className="slide">
               {Math.abs(i - idx) <= 1 && (d.canvas
                 ? <CanvasView canvas={flat && d.flat ? d.flat : d.canvas} className="stage" />
-                : <div className="stage pending">Rendering…</div>)}
+                : <div className="stage pending">{d.parked ? "" : "Rendering…"}</div>)}
             </div>
           ))}
         </div>
@@ -155,6 +175,25 @@ export default function HeadcoverStudio() {
 
 function HeadcoverStudioInner() {
   const rootRef = useRef(null);
+  // Full screen: the studio fills the whole screen (no app menu, no browser bars where the browser allows it).
+  // The class keeps it covering the page even where the browser's full screen isn't available.
+  const [full, setFull] = useState(false);
+  const toggleFull = async () => {
+    const el = rootRef.current, d = document;
+    const isFs = () => !!(d.fullscreenElement || d.webkitFullscreenElement);
+    if (!full) {
+      setFull(true);
+      try { if (el && !isFs()) await (el.requestFullscreen ? el.requestFullscreen({ navigationUI: "hide" }) : el.webkitRequestFullscreen && el.webkitRequestFullscreen()); } catch { /* the class still covers the page */ }
+    } else {
+      setFull(false);
+      try { if (isFs()) await (d.exitFullscreen ? d.exitFullscreen() : d.webkitExitFullscreen && d.webkitExitFullscreen()); } catch { /* ignore */ }
+    }
+  };
+  useEffect(() => {   // leaving full screen with the back gesture / Esc turns the button off too
+    const on = () => { if (!(document.fullscreenElement || document.webkitFullscreenElement)) setFull(false); };
+    document.addEventListener("fullscreenchange", on); document.addEventListener("webkitfullscreenchange", on);
+    return () => { document.removeEventListener("fullscreenchange", on); document.removeEventListener("webkitfullscreenchange", on); };
+  }, []);
   const studioRef = useRef(null);
   const [loadError, setLoadError] = useState("");
   const [ready, setReady] = useState(false);
@@ -520,7 +559,7 @@ function HeadcoverStudioInner() {
     setEditing(false); setPickRole(null);
     if (!sessionId) setSessionId(newId());
     setStatus(`${list.length} designs${locked.length ? ` · ${locked.length} locked kept` : ""}`);
-    renderAll(list, new Set(list.filter((d) => !d.canvas).map((d) => d.uid)));
+    renderAll(list, new Set(list.filter((d) => !drawn(d)).map((d) => d.uid)));
   }, [slots, swapped, products, variant, designs, sessionId, renderAll]);
 
   // settings that change every render (fur, logo size, thread, logo edits): redraw the whole session
@@ -534,6 +573,33 @@ function HeadcoverStudioInner() {
   const cur = designs[idx] || null;
   const updateDesign = (u, patch) => setDesigns((p) => p.map((d) => (d.uid === u ? { ...d, ...patch } : d)));
   const toggleLock = (d) => d && updateDesign(d.uid, { locked: !d.locked });
+  // low-memory devices: park the full-size pictures of designs that are off screen, unpack the ones coming on
+  const parking = useRef(new Set());
+  useEffect(() => {
+    if (!LOWMEM) return;
+    designs.forEach((d, i) => {
+      const near = Math.abs(i - idx) <= 1;
+      if (parking.current.has(d.uid)) return;
+      if (!near && d.canvas) {
+        const c = d.canvas, f = d.flat; parking.current.add(d.uid);
+        (async () => {
+          try {
+            const proof = await blobOf(c, "image/jpeg", 0.92), flat = f ? await blobOf(f, "image/png") : null;
+            if (proof) { PARKED.set(d.uid, { proof, flat });
+              setDesigns((p) => p.map((x) => (x.uid === d.uid && x.canvas === c ? { ...x, canvas: null, flat: null, parked: true } : x))); }
+          } finally { parking.current.delete(d.uid); }
+        })();
+      } else if (near && !d.canvas && d.parked && PARKED.has(d.uid)) {
+        parking.current.add(d.uid);
+        (async () => {
+          try {
+            const u = await unparked(d);
+            setDesigns((p) => p.map((x) => (x.uid === d.uid && !x.canvas ? { ...x, canvas: u.canvas, flat: u.flat } : x)));
+          } finally { parking.current.delete(d.uid); }
+        })();
+      }
+    });
+  }, [designs, idx]);
   // quantity + due date per design, for the order form. A quantity means the customer wants it, so it gets locked.
   const setOrder = (d, patch) => {
     if (!d) return;
@@ -731,7 +797,7 @@ function HeadcoverStudioInner() {
     saveTimer.current = setTimeout(async () => {
       try {
         if (logoDirty.current || !logoBlob.current) { logoBlob.current = S.hasLogo() ? await canvasToBlob(S.logoCanvas()) : null; logoDirty.current = false; }
-        const first = designs.find((d) => d.locked && d.canvas) || designs.find((d) => d.canvas);
+        const first = designs.find((d) => d.locked && drawn(d)) || designs.find(drawn);
         const prev = sessions.find((x) => x.id === sessionId);
         await saveSession({
           id: sessionId, name: club.trim() || "Untitled session", createdAt: prev?.createdAt || Date.now(), updatedAt: Date.now(),
@@ -849,12 +915,12 @@ function HeadcoverStudioInner() {
   /* ---------- export ---------- */
   const asOut = (list) => list.filter((d) => d.canvas).map((d) => ({ ...d.spec, mats: d.spec.roles.map((r) => r.mat), canvas: d.canvas, wide: true, tpl: true }));
   const fursIn = (list) => [...new Set(list.map((d) => furOf(d.spec)?.name).filter(Boolean))].join(", ");
-  const sheetOf = (list) => S.sheet(asOut(list), { club: club.trim(), furName: fursIn(list) });
-  const dlSheet = () => designs.length && downloadCanvas(sheetOf(designs), `${slug(club)}_headcover-concepts.png`);
-  const dlLocked = () => {
+  const sheetOf = async (list) => { const full = []; for (const d of list) full.push(await unparked(d)); return S.sheet(asOut(full), { club: club.trim(), furName: fursIn(list) }); };
+  const dlSheet = async () => designs.length && downloadCanvas(await sheetOf(designs), `${slug(club)}_headcover-concepts.png`);
+  const dlLocked = async () => {
     const s = designs.filter((d) => d.locked);
     if (!s.length) return showToast("Lock the designs you want first (Lock on each page).");
-    downloadCanvas(sheetOf(s), `${slug(club)}_picks.png`);
+    downloadCanvas(await sheetOf(s), `${slug(club)}_picks.png`);
   };
   /* Save = one multi-page JR presentation PDF in the customer folder: a proof per page, and the
      jrco-manifest.json attachment the order form reads (flat PNG in Drive, product, materials, fur),
@@ -874,13 +940,13 @@ function HeadcoverStudioInner() {
     return out.slice(0, 5);
   };
   // a page is the 3D proof alone, 1536 x 1024 JPEG, like the Photoshop presentation pages (10.67 x 7.11 in at 144 ppi)
-  const proofPage = (d, label) => new Promise((r) => {
+  const proofPage = async (d0, label) => { const d = await unparked(d0); return new Promise((r) => {
     if (!label) return d.canvas.toBlob(r, "image/jpeg", 0.92);
     const c = document.createElement("canvas"); c.width = d.canvas.width; c.height = d.canvas.height;   // the design's number in the corner
     const g = c.getContext("2d"); g.drawImage(d.canvas, 0, 0);
     g.font = "600 22px Helvetica, Arial, sans-serif"; g.fillStyle = "#9a9a9a"; g.textBaseline = "bottom"; g.fillText(label, 28, c.height - 22);
     c.toBlob(r, "image/jpeg", 0.92);
-  });
+  }); };
   const uuid = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : newId());
   // the customer's copy opens from a QR code: one link per session, made on this device so the code shows at once
   // customer link on the JRCO domain (headcoverstudio.jrcogolf.com only serves /designs/*); local test builds keep their own host
@@ -1021,7 +1087,7 @@ function HeadcoverStudioInner() {
     const name = club.trim();
     if (!name) return showToast("Type the club name first. It picks the customer folder.");
     const locked = designs.filter((d) => d.locked);
-    const list = (locked.length ? locked : designs).filter((d) => d.canvas);
+    const list = (locked.length ? locked : designs).filter(drawn);
     if (!list.length) return;
     const token = shareToken || shareToken_();
     if (!shareToken) setShareToken(token);
@@ -1070,7 +1136,7 @@ function HeadcoverStudioInner() {
         logo: await toUrl(logoBlob.current || logo), course: await toUrl(courseBlob.current),
         settings: { logoMap: S.logoMap(), slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken: token },
         designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: letters[d.uid] || d.letter || null })) });
-      const firstPick = list[0];   // the picture on the Designs list
+      const firstPick = await unparked(list[0]);   // the picture on the Designs list
       job.thumb = firstPick && firstPick.canvas ? await new Promise((r) => { const c = document.createElement("canvas"), k = 360 / firstPick.canvas.width; c.width = 360; c.height = Math.round(firstPick.canvas.height * k);
         const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(firstPick.canvas, 0, 0, c.width, c.height); c.toBlob(r, "image/jpeg", 0.8); }) : null;
       await putJob(job);
@@ -1102,7 +1168,7 @@ function HeadcoverStudioInner() {
   const lockedCount = designs.filter((d) => d.locked).length;
 
   return (
-    <div className="hcs" ref={rootRef}>
+    <div className={full ? "hcs hcs-full" : "hcs"} ref={rootRef}>
       <div className="hcs-head">
         <img className="jrlogo" src={`${process.env.PUBLIC_URL || ""}/android-chrome-512x512.png`} alt="JR & Co." /><div className="sub">Headcover Studio</div>
         {sessionId && <div className="sess">Session: <b>{club.trim() || "Untitled"}</b>{designNo && <> · <b>{designNo}</b></>}</div>}
@@ -1120,6 +1186,7 @@ function HeadcoverStudioInner() {
         })()}
         <div className="status">{busy ? "Rendering…" : status}</div>
         <button className="head-btn" onClick={newSession}>+ New session</button>
+        <button className="head-btn" onClick={toggleFull} title={full ? "Exit full screen" : "Full screen"}>{full ? "✕ Exit full screen" : "⛶ Full screen"}</button>
       </div>
       {view === "setup" ? (
         <div className="hcs-main">
@@ -1358,7 +1425,7 @@ function HeadcoverStudioInner() {
                       <button onClick={() => removeDesign(cur)}>🗑 Delete</button>
                       <button className={cur.locked ? "on lock" : "lock"} onClick={() => toggleLock(cur)}>{cur.locked ? "🔒 Locked" : "🔓 Lock"}</button>
                       <button onClick={() => setFlatView((v) => !v)}>{flatView ? "3D proof" : "Flat layout"}</button>
-                      <button onClick={() => cur.canvas && downloadCanvas(flatView && cur.flat ? cur.flat : cur.canvas, `${slug(club)}_${slug(cur.spec.design)}_${cur.spec.cw}.png`)}>PNG</button>
+                      <button onClick={async () => { const c = await unparked(cur); if (c && c.canvas) downloadCanvas(flatView && c.flat ? c.flat : c.canvas, `${slug(club)}_${slug(cur.spec.design)}_${cur.spec.cw}.png`); }}>PNG</button>
                     </div>
                   </div>
                 )}
