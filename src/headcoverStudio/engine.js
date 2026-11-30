@@ -58,6 +58,8 @@ export const cloneCanvas = (c) => {
 const loadImg = (src) =>
   new Promise((r) => {
     const i = new Image();
+    // Studio data comes from the backend (another site): ask for it with CORS so canvases can read it.
+    if (/^https?:/i.test(String(src))) i.crossOrigin = "anonymous";
     i.onload = () => r(i);
     i.onerror = () => r(null);
     i.src = src;

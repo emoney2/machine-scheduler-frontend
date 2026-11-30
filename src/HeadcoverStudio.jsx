@@ -4,6 +4,7 @@ import { API_ROOT } from "./apiRoot";
 import {
   loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, COLORBLOCK_DEFAULT, PERF_DEFAULT, PLATE_DEFAULT, PATCH_LINE, roleLine, roleAllowsPatchLeather, PAINT_DEFAULT, CAMOTEXT_DEFAULT, PATCH_DEFAULT, PATCH_ENGRAVE_DEFAULT, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
 } from "./headcoverStudio/engine";
+import { studioDataBase } from "./headcoverStudio/dataBase";
 import { howItsMade, drawHowMade } from "./headcoverStudio/howmade";
 import { artPreview, productFromName } from "./headcoverStudio/artpreview";
 import { matchInventory } from "./headcoverStudio/inventory";
@@ -14,7 +15,6 @@ import "./HeadcoverStudio.css";
 
 // Studio data (swatches, design templates, 3D proofs) is served as static files from
 // public/headcover-studio/ (built by backend/headcover_tools). Rendering is all in the browser.
-const DATA_BASE = `${process.env.PUBLIC_URL || ""}/headcover-studio`;
 const DEFAULT_FUR = "Light Grey";
 
 // Solid materials show as their colour; patterned ones show their tile.
@@ -277,7 +277,7 @@ function HeadcoverStudioInner() {
     let alive = true;
     (async () => {
       try {
-        const data = await loadStudioData(DATA_BASE);
+        const data = await loadStudioData(await studioDataBase());
         if (!alive) return;
         const s = createStudio(data);
         studioRef.current = s;
@@ -286,10 +286,11 @@ function HeadcoverStudioInner() {
         setReady(true);
       } catch (e) {
         console.error("[HeadcoverStudio] load failed", e);
-        if (alive) setLoadError("Couldn't load the studio data (public/headcover-studio). " + (e.message || ""));
+        if (alive) setLoadError("Couldn't load the studio data. Make sure you're logged in, then reload. " + (e.message || ""));
       }
     })();
-    fetch(`${DATA_BASE}/swatches/inventory-map.json`, { cache: "no-cache" })
+    studioDataBase()
+      .then((base) => fetch(`${base}/swatches/inventory-map.json`, { cache: "no-cache" }))
       .then((r) => (r.ok ? r.json() : {}))
       .then((m) => alive && setInvOverrides(m || {}))
       .catch(() => {});

@@ -1,12 +1,12 @@
 // Rebuild a Headcover Studio design's production flat from its saved recipe (stored in the presentation PDF),
 // so print-size flats are only ever made for designs that get ordered, on the computer that submits the order.
 import { loadStudioData, createStudio, canvasToBlob, pngWithDpi } from "./engine";
+import { studioDataBase } from "./dataBase";
 import { unpackSpec } from "./sessions";
 import { API_ROOT } from "../apiRoot";
 
-const DATA_BASE = `${process.env.PUBLIC_URL || ""}/headcover-studio`;
 let studioP = null;
-const studio = () => (studioP = studioP || loadStudioData(DATA_BASE).then(createStudio).catch((e) => { studioP = null; throw e; }));
+const studio = () => (studioP = studioP || studioDataBase().then(loadStudioData).then(createStudio).catch((e) => { studioP = null; throw e; }));
 
 const dataUrlToBlob = async (u) => (await fetch(u)).blob();
 
