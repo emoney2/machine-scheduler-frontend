@@ -205,6 +205,9 @@ function ImportCustomers({ onDone }) {
                   <span style={S.meta}>{c.email || "no email"}</span>
                   {c.others && c.others.length ? <><br /><span style={S.meta}>also gets a login: {c.others.join(", ")}</span></> : null}
                   {c.billingOnly && c.billingOnly.length ? <><br /><span style={S.meta}>billing only, no login: {c.billingOnly.join(", ")}</span></> : null}
+                  {c.billingLogin ? (
+                    <><br /><span style={{ ...S.meta, color: "#a13a2a" }}>Only email on file is an accounting inbox. Add the buyer's email in the Directory first.</span></>
+                  ) : null}
                   {!c.contactFits && c.contact ? (
                     <><br /><span style={{ ...S.meta, color: "#8a5a00" }}>Directory says {c.contact}, but that's not this email. They'll add their name when they sign in.</span></>
                   ) : null}
