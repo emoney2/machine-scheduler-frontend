@@ -384,8 +384,9 @@ function quiltPaths(x, w, h, ppi, pattern, size, axes, logoC, fountainH) {
       const lo = i ? (ax[i - 1] + a) / 2 : 0, hi = i < ax.length - 1 ? (a + ax[i + 1]) / 2 : w;
       x.save(); x.beginPath(); x.rect(lo, 0, hi - lo, h); x.clip();
       const sA = mod(a - yc / k - gx - dw / 2), sB = mod(a - (h - yc) / k - gx - dw / 2);   // family phases (x where y = 0 / y = h)
-      for (let c = sA - h / k - 2 * P; c < w + 2 * P; c += P) for (const o of [0, gx]) line([[c + o, 0], [c + o + h / k, h]]);
-      for (let c = sB - h / k - 2 * P; c < w + 2 * P; c += P) for (const o of [0, gx]) line([[c + o, h], [c + o + h / k, 0]]);
+      const back = Math.ceil((h / k + 2 * P) / P) * P;   // start far enough left, in whole steps so the phase holds
+      for (let c = sA - back; c < w + 2 * P; c += P) for (const o of [0, gx]) line([[c + o, 0], [c + o + h / k, h]]);
+      for (let c = sB - back; c < w + 2 * P; c += P) for (const o of [0, gx]) line([[c + o, h], [c + o + h / k, 0]]);
       x.restore();
     });
   }
