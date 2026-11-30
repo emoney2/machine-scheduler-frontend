@@ -50,6 +50,7 @@ const makeCanvas = (w, h) => {
   c.height = Math.max(1, Math.ceil(h));
   return c;
 };
+const freeCanvas = (c) => { if (c && c.width) { c.width = 0; c.height = 0; } };   // temporary canvases: let their memory go now
 export const cloneCanvas = (c) => {
   const n = makeCanvas(c.width, c.height);
   n.getContext("2d").drawImage(c, 0, 0);
@@ -67,7 +68,8 @@ const loadImg = (src) =>
 const pixelsOf = (img) => {
   const c = makeCanvas(img.width, img.height), x = c.getContext("2d");
   x.drawImage(img, 0, 0);
-  return x.getImageData(0, 0, c.width, c.height).data;
+  const d = x.getImageData(0, 0, c.width, c.height).data; c.width = c.height = 0;
+  return d;
 };
 
 /* ---------- data loading (files in public/headcover-studio) ---------- */
@@ -123,7 +125,7 @@ const PATCH_FONTS = { p: null };
 // they keep their own edges against each other. Templates without a frame grow a little (0.2") instead.
 function extendToPanels(T) {
   const W = T.w, H = T.h, N = W * H, ppi = T.pxPerInch || 60;
-  const alphaOf = (img) => { const c = makeCanvas(W, H), x = c.getContext("2d"); x.drawImage(img, 0, 0, W, H); const d = x.getImageData(0, 0, W, H).data, a = new Uint8Array(N); for (let i = 0; i < N; i++) a[i] = d[i * 4 + 3] > 128 ? 1 : 0; return a; };
+  const alphaOf = (img) => { const c = makeCanvas(W, H), x = c.getContext("2d"); x.drawImage(img, 0, 0, W, H); const d = x.getImageData(0, 0, W, H).data; c.width = c.height = 0; const _u = 0, a = new Uint8Array(N); for (let i = 0; i < N; i++) a[i] = d[i * 4 + 3] > 128 ? 1 : 0; return a; };
   let panel = null;   // panel id per pixel (0 = none)
   if (T.frameImg) {
     const fr = makeCanvas(W, H), fx = fr.getContext("2d"); fx.drawImage(T.frameImg, 0, 0, W, H);
@@ -193,7 +195,7 @@ function extendToPanels(T) {
    product's 3D proof keeps its view maps. A big session touches hundreds of templates, so only the most recently
    used ones stay loaded (fewer on tablets and phones); the rest are dropped and simply load again when needed. */
 const LOW_MEM = typeof navigator !== "undefined" && (/Silk|; KF[A-Z]{2,}|Android|Mobile/i.test(navigator.userAgent || "") || (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4));
-const KEEP = { tpl: LOW_MEM ? 6 : 60, proof: LOW_MEM ? 3 : 14 };
+const KEEP = { tpl: LOW_MEM ? 3 : 60, proof: LOW_MEM ? 2 : 14 };
 const ASSET_USE = new Map(), ASSET_BUSY = new Map();   // template / proof -> last use; -> drawings using it now
 let ASSET_CLOCK = 0;
 const touchAsset = (o) => { if (o) ASSET_USE.set(o, ++ASSET_CLOCK); };
@@ -598,14 +600,14 @@ function quiltImages(T, pattern, size) {
     }
   }
   const out = { shade: sh, stitch: st, perf };
-  if (!T._lo) { quiltGen.set(key, out); if (quiltGen.size > (LOW_MEM ? 4 : 40)) quiltGen.delete(quiltGen.keys().next().value); }   // print-size ones are too big to keep; a few at a time
+  if (!T._lo) { quiltGen.set(key, out); if (quiltGen.size > (LOW_MEM ? 2 : 40)) quiltGen.delete(quiltGen.keys().next().value); }   // print-size ones are too big to keep; a few at a time
   return out;
 }
 function drawQuiltThread(ctx, T, color, gen) {
   const w = T.w, h = T.h, mask = gen ? gen.stitch : quiltThreadMask(T);
-  ctx.save(); ctx.filter = `blur(${pxk(0.8)}px)`; ctx.globalAlpha = 0.55; ctx.drawImage(tint(gen ? gen.stitch : T.quiltStitchImg, "#000", w, h), 0, pxk(0.6)); ctx.restore();   // needle channel
-  ctx.save(); ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = pxk(1.2); ctx.shadowOffsetY = pxk(0.8); ctx.drawImage(tint(mask, color, w, h), 0, 0); ctx.restore();
-  ctx.save(); ctx.globalAlpha = 0.35; ctx.globalCompositeOperation = "screen"; ctx.drawImage(tint(gen ? gen.stitch : T.quiltStitchImg, "#ffffff", w, h), 0, pxk(-0.4)); ctx.restore();   // thread sheen
+  ctx.save(); ctx.filter = `blur(${pxk(0.8)}px)`; ctx.globalAlpha = 0.55; { const t = tint(gen ? gen.stitch : T.quiltStitchImg, "#000", w, h); ctx.drawImage(t, 0, pxk(0.6)); t.width = t.height = 0; } ctx.restore();   // needle channel
+  ctx.save(); ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = pxk(1.2); ctx.shadowOffsetY = pxk(0.8); { const t = tint(mask, color, w, h); ctx.drawImage(t, 0, 0); t.width = t.height = 0; } ctx.restore();
+  ctx.save(); ctx.globalAlpha = 0.35; ctx.globalCompositeOperation = "screen"; { const t = tint(gen ? gen.stitch : T.quiltStitchImg, "#ffffff", w, h); ctx.drawImage(t, 0, pxk(-0.4)); t.width = t.height = 0; } ctx.restore();   // thread sheen
 }
 
 // painted course: the customer's clubhouse / course photo, oil-painted in the browser (no Photoshop, no AI),
@@ -1382,6 +1384,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     loops.forEach((lp) => { zigzagAlong(x, lp, ppi); x.strokeStyle = thread; x.lineWidth = lw; x.stroke(); });
     x.restore();
     ctx.save(); ctx.shadowColor = "rgba(0,0,0,.4)"; ctx.shadowBlur = pxk(3); ctx.shadowOffsetY = pxk(1.5); ctx.drawImage(c, 0, 0); ctx.restore();
+    freeCanvas(c);
   }
   function drawNumber(ctx, T, N, ppi) {
     const L = numberLayout(T, N, ppi), [numMat, outMat, bandMat] = N.mats, front = T.patternImgs.front;
@@ -1721,6 +1724,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const sh = x.createLinearGradient(0, 0, W, H); sh.addColorStop(0, "rgba(255,255,255,0.10)"); sh.addColorStop(1, "rgba(0,0,0,0.10)");
     x.fillStyle = sh; x.fillRect(0, 0, W, H);
     ctx.save(); ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = pxk(1.6); ctx.shadowOffsetX = pxk(0.4); ctx.shadowOffsetY = pxk(0.8); ctx.drawImage(c, 0, 0); ctx.restore();
+    freeCanvas(c);
   }
   function maskFill(ctx, T, img, style, shadow = true) {
     const c = makeCanvas(T.w, T.h), x = c.getContext("2d");
@@ -1728,6 +1732,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     x.globalCompositeOperation = "source-atop"; x.fillStyle = grain(x); x.fillRect(0, 0, T.w, T.h);
     if (shadow) { ctx.save(); ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = pxk(3); ctx.shadowOffsetX = pxk(0.8); ctx.shadowOffsetY = pxk(1.4); ctx.drawImage(c, 0, 0); ctx.restore(); }
     else ctx.drawImage(c, 0, 0);
+    freeCanvas(c);
   }
   // the front panel = the cut piece the logo sits on: flood-filled inside the drawn cut lines (working size,
   // enlarged for print-size flats)
@@ -1985,7 +1990,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       const shade = gen ? gen.shade : T.quiltShadeImg;
       // one soft pass: the puff reads without the leather looking discoloured
       ctx.save(); ctx.globalCompositeOperation = "multiply"; ctx.globalAlpha = gen ? 1 : 0.6; ctx.drawImage(shade, 0, 0); ctx.restore();
-      if (gen && gen.perf) { ctx.save(); ctx.globalAlpha = 0.55; ctx.globalCompositeOperation = "multiply"; ctx.drawImage(tint(gen.perf, "#000000", T.w, T.h), 0, 0); ctx.restore(); }
+      if (gen && gen.perf) { ctx.save(); ctx.globalAlpha = 0.55; ctx.globalCompositeOperation = "multiply"; { const t = tint(gen.perf, "#000000", T.w, T.h); ctx.drawImage(t, 0, 0); t.width = t.height = 0; } ctx.restore(); }
       if (gen || T.quiltStitchImg) drawQuiltThread(ctx, T, opts.thread || "#f2efe8", gen);
     }
     if (opts.pinstripe) {   // Pinstripe (River Club): thin printed lines down the whole cover

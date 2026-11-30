@@ -526,6 +526,7 @@ function HeadcoverStudioInner() {
       if (onlyUids && !onlyUids.has(d.uid)) continue;
       const df = furOf(d.spec); if (df && df !== o.fur) await ensureTiles([df]);
       crumb("render", { i: list.indexOf(d), n: list.length, design: d.spec.design });
+      if (LOWMEM) await new Promise((r) => setTimeout(r, 120));   // tablets: a breath between designs so the browser can clear the last one's memory
       const r = await s.renderSpec(d.spec, optsFor(d.spec, o));
       if (seq !== renderSeq.current) return;
       if (!r) continue;
