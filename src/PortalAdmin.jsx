@@ -12,6 +12,8 @@ const KIND = {
   moved: { title: "Pro moved clubs", yes: "Got it", yesAction: "dismiss" },
   inactive: { title: "No sign in for 6 months", yes: "Keep", yesAction: "dismiss", no: "Remove", noAction: "remove" },
   club_updated: { title: "Club changed their details", yes: "Got it", yesAction: "dismiss" },
+  design_approved: { title: "Design approved", yes: "Got it", yesAction: "dismiss" },
+  design_changes: { title: "Changes requested", yes: "Done, I updated it", yesAction: "dismiss" },
 };
 
 const S = {
@@ -63,6 +65,11 @@ function Alert({ a, onDecide, busy }) {
   else if (a.kind === "join_request") {
     detail = `${personName(m)}, ${(m && m.role) || ""}, ${m && m.email}`;
     if (claim.name) extra.push(`They typed "${claim.name}" in ${claim.city}, ${claim.state}`);
+  } else if (a.kind === "design_approved") detail = `${personName(m)} approved ${a.payload.designNo}.`;
+  else if (a.kind === "design_changes") {
+    detail = `${personName(m)} wants changes to ${a.payload.designNo}:`;
+    extra.push(`"${a.payload.note}"`);
+    extra.push("Open it in the Headcover Studio by its number and save. The new version shows up in their portal.");
   } else if (a.kind === "club_updated") detail = `${personName(m)} changed ${(a.payload.changes || []).join(", ")}. ${a.payload.synced && a.payload.synced.indexOf("Directory") === 0 ? `Updated in ${a.payload.synced}.` : "Update the Directory by hand."}`;
   else if (a.kind === "moved") detail = `${personName(m)} moved from ${a.payload.fromClub || "another club"}. ${a.payload.fromClub || "Their old club"} has someone new to win over.`;
   else if (a.kind === "new_member") detail = `${personName(m)}, ${m && m.email} (${a.payload.how || "joined"})`;
@@ -89,7 +96,30 @@ function Alert({ a, onDecide, busy }) {
   );
 }
 
-function Clubs({ clubs, onRemove }) {
+function StudioName({ club, onSaved }) {
+  const [v, setV] = useState(club.studio_name || club.name);
+  const [state, setState] = useState("");
+  async function save() {
+    setState("Saving");
+    try {
+      await axios.post(`${API_ROOT}/portal/admin/club/studio-name`, { clubId: club.id, name: v });
+      setState("Saved");
+      onSaved();
+    } catch (e) {
+      setState("Didn't save. Try again.");
+    }
+  }
+  return (
+    <p style={{ ...S.meta, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+      Name in the Headcover Studio:
+      <input value={v} onChange={(e) => { setV(e.target.value); setState(""); }} style={{ padding: "6px 8px", border: "1px solid #999", minWidth: 220, font: "inherit" }} />
+      <button style={{ ...S.yes, padding: "6px 12px" }} onClick={save}>Save</button>
+      <span>{state}</span>
+    </p>
+  );
+}
+
+function Clubs({ clubs, onRemove, onSaved }) {
   if (!clubs.length) return <p style={S.empty}>No clubs yet. They'll show here as soon as someone signs up.</p>;
   return clubs.map((c) => (
     <div style={S.card} key={c.id}>
@@ -102,6 +132,7 @@ function Clubs({ clubs, onRemove }) {
           .filter(Boolean)
           .join(", ")}
       </p>
+      {c.status === "approved" ? <StudioName club={c} onSaved={onSaved} /> : null}
       {(c.interests || []).length ? <p style={S.meta}>Interested in: {c.interests.join(", ")}</p> : null}
       {(c.buy_seasons || []).length ? <p style={S.meta}>Buys: {c.buy_seasons.join(", ")}</p> : null}
       {c.heard_from ? <p style={S.meta}>Heard about us: {c.heard_from}</p> : null}
@@ -191,7 +222,7 @@ export default function PortalAdmin() {
           <p style={S.empty}>Nothing needs you right now.</p>
         )
       ) : (
-        <Clubs clubs={clubs} onRemove={removePerson} />
+        <Clubs clubs={clubs} onRemove={removePerson} onSaved={load} />
       )}
     </div>
   );

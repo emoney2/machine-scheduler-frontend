@@ -648,9 +648,7 @@ function Dashboard({ me, onMe, onSignOut }) {
         </aside>
         <main className="pt-dash-main">
           <h1 className="pt-title">{label}</h1>
-          {section === "designs" ? (
-            <div className="pt-empty-state">The Headcover Studio is coming here next. You'll pick a cover, add your logo and approve the proof right on this page.</div>
-          ) : null}
+          {section === "designs" ? <Designs me={me} /> : null}
           {section === "open" ? <div className="pt-empty-state">Nothing in production right now.</div> : null}
           {section === "past" ? <div className="pt-empty-state">Your club's past orders will show here, with a one tap reorder.</div> : null}
           {section === "team" ? <Team me={me} /> : null}
@@ -670,6 +668,118 @@ function Dashboard({ me, onMe, onSignOut }) {
         </Modal>
       ) : null}
     </Shell>
+  );
+}
+
+const STATUS = {
+  waiting: "Ready for your review",
+  updated: "New version ready",
+  approved: "Approved",
+  changes: "Changes requested",
+};
+
+function when(v) {
+  if (!v) return "";
+  try {
+    return new Date(v).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  } catch (_) {
+    return "";
+  }
+}
+
+function Designs({ me }) {
+  const [designs, setDesigns] = useState(null);
+  const [asking, setAsking] = useState(null);
+  const [note, setNote] = useState("");
+  const { busy, error, setError, run } = useSubmit();
+
+  useEffect(() => {
+    api("designs").then((r) => setDesigns(r.designs)).catch((e) => {
+      setDesigns([]);
+      setError(e.message);
+    });
+  }, [setError]);
+
+  async function review(number, action, text) {
+    const r = await run(() => api(`designs/${encodeURIComponent(number)}/review`, { method: "POST", body: { action, note: text || "" } }));
+    if (r) {
+      setDesigns(r.designs);
+      setAsking(null);
+      setNote("");
+    }
+  }
+
+  if (designs === null) return <p className="pt-note">Loading</p>;
+  if (!designs.length) {
+    return (
+      <>
+        <div className="pt-empty-state">
+          No designs yet. When JR &amp; Co. sends you designs for {me.club.name}, they'll show up here for you to review and approve.
+        </div>
+        <ErrorLine error={error} />
+      </>
+    );
+  }
+  return (
+    <>
+      <div className="pt-designs">
+        {designs.map((d) => {
+          const done = d.status === "approved";
+          return (
+            <article className="pt-design" key={d.number}>
+              <a className="pt-design-pic" href={d.proofUrl} target="_blank" rel="noopener noreferrer" aria-label={`View proofs for ${d.number}`}>
+                {d.thumbUrl ? <img src={d.thumbUrl} alt={`Design ${d.number}`} loading="lazy" /> : <span>{d.number}</span>}
+              </a>
+              <div className="pt-design-body">
+                <div className="pt-design-head">
+                  <h2 className="pt-design-no">{d.number}</h2>
+                  <span className={`pt-badge pt-badge-${d.status}`}>{STATUS[d.status] || d.status}</span>
+                </div>
+                <p className="pt-meta">
+                  {d.count} design{d.count === 1 ? "" : "s"}, updated {when(d.updated)}
+                  {d.reviewedBy && d.status !== "waiting" && d.status !== "updated" ? `. ${STATUS[d.status]} by ${d.reviewedBy}` : ""}
+                </p>
+                {d.status === "changes" && d.note ? <p className="pt-design-note">{d.note}</p> : null}
+                {d.status === "updated" && d.earlierRequests.length ? (
+                  <p className="pt-meta">You asked: {d.earlierRequests[d.earlierRequests.length - 1].note}</p>
+                ) : null}
+                <div className="pt-design-actions">
+                  <a className="pt-btn pt-btn-small pt-btn-quiet" href={d.proofUrl} target="_blank" rel="noopener noreferrer">
+                    View proofs
+                  </a>
+                  {!done ? (
+                    <>
+                      <button type="button" className="pt-btn pt-btn-small" disabled={busy} onClick={() => review(d.number, "approve")}>
+                        Approve
+                      </button>
+                      <button type="button" className="pt-btn pt-btn-small pt-btn-quiet" disabled={busy} onClick={() => setAsking(d.number)}>
+                        Request changes
+                      </button>
+                    </>
+                  ) : null}
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+      <ErrorLine error={error} />
+      {asking ? (
+        <Modal title={`Changes for ${asking}`} onClose={() => setAsking(null)}>
+          <p>Tell us what you'd like different. We'll update the design and it'll show up here again for you to approve.</p>
+          <textarea className="pt-input pt-textarea" rows={5} value={note} onChange={(e) => setNote(e.target.value)} aria-label="What you'd like changed" autoFocus />
+          <ErrorLine error={error} />
+          <div className="pt-row" style={{ marginTop: 16 }}>
+            <button type="button" className="pt-btn pt-btn-small pt-btn-quiet" onClick={() => setAsking(null)}>
+              Cancel
+            </button>
+            <button type="button" className="pt-btn pt-btn-small" disabled={busy || !note.trim()} onClick={() => review(asking, "changes", note)}>
+              Send request
+            </button>
+          </div>
+        </Modal>
+      ) : null}
+    </>
   );
 }
 

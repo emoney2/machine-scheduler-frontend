@@ -309,3 +309,31 @@ select.pt-input {
   .pt-empty-state { padding: 28px 18px; }
 }
 .pt-people .pt-link { white-space: nowrap; flex: none; }
+
+/* Designs from the Headcover Studio */
+.pt-designs { display: flex; flex-direction: column; gap: 16px; }
+.pt-design {
+  display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 20px;
+  background: var(--pt-surface); border: 1px solid var(--pt-soft-line); border-radius: var(--pt-radius); padding: 16px;
+}
+.pt-design-pic {
+  display: flex; align-items: center; justify-content: center; aspect-ratio: 1; background: #f4f4f2;
+  border: 1px solid var(--pt-soft-line); overflow: hidden; color: var(--pt-muted); text-decoration: none;
+}
+.pt-design-pic img { width: 100%; height: 100%; object-fit: contain; }
+.pt-design-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.pt-design-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pt-design-no { font-family: var(--pt-font-head); font-weight: 500; font-size: 24px; margin: 0; letter-spacing: 0.4px; }
+.pt-badge { font-size: 13px; padding: 3px 10px; border: 1px solid var(--pt-line); letter-spacing: 0.3px; }
+.pt-badge-approved { background: #000; color: #fff; }
+.pt-badge-changes { border-style: dashed; }
+.pt-badge-updated, .pt-badge-waiting { font-weight: 600; }
+.pt-design-note { margin: 4px 0; padding: 10px 12px; background: #f4f4f2; border-left: 3px solid #000; font-size: 15px; overflow-wrap: anywhere; }
+.pt-design-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.pt-design-actions .pt-btn { text-decoration: none; display: inline-flex; align-items: center; }
+.pt-textarea { min-height: 120px; resize: vertical; line-height: 1.45; }
+@media (max-width: 520px) {
+  .pt-design { grid-template-columns: minmax(0, 1fr); }
+  .pt-design-pic { aspect-ratio: 1.4; }
+  .pt-design-actions .pt-btn { flex: 1 1 auto; justify-content: center; }
+}
