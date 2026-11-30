@@ -11,9 +11,9 @@ axios.defaults.withCredentials = true;     // ← and this
 
 // The wholesale portal (/portal) is its own small app: customers never download the
 // shop app, and the shop app's login redirects never run for them.
-// It also owns its own address (portal.jrcogolf.com), where nothing else ever loads.
+// It also owns its own address (jrclientportal.com), where nothing else ever loads.
 const isPortal =
-  /^portal\./i.test(window.location.hostname || "") ||
+  /(^|\.)jrclientportal\.com$/i.test(window.location.hostname || "") ||
   /^\/portal(\/|$)/.test(window.location.pathname || "");
 
 const load = isPortal ? import('./portal/PortalApp') : import('./App');

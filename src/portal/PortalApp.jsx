@@ -3,8 +3,8 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { api, getSession, setSession } from "./api";
 import "./portal.css";
 
-// On portal.jrcogolf.com the portal is the whole site; on the shop app's domain it lives under /portal.
-const BASE = /^portal\./i.test(window.location.hostname || "") ? "" : "/portal";
+// On jrclientportal.com the portal is the whole site; on the shop app's domain it lives under /portal.
+const BASE = /(^|\.)jrclientportal\.com$/i.test(window.location.hostname || "") ? "" : "/portal";
 const isVerifyPath = (p) => /\/verify\/?$/.test(p || "");
 
 /* ─── small pieces ─────────────────────────────────────────────────────────── */
