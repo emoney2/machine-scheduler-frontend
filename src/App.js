@@ -41,6 +41,7 @@ import KanbanPrint from "./KanbanPrint";
 import SewingPriority from './SewingPriority';
 import QueueTab from './QueueTab';
 import SalesPortal from "./SalesPortal";
+import PortalAdmin from "./PortalAdmin";
 import PhotoStation from "./PhotoStation";
 import HeadcoverStudio from "./HeadcoverStudio";
 import TurntableBridge from "./TurntableBridge";
@@ -2520,6 +2521,7 @@ useEffect(() => {
           <Route path="/sales" element={<SalesPortal />} />
           <Route path="/photo-station" element={<PhotoStation />} />
           <Route path="/headcover-studio" element={<HeadcoverStudio />} />
+          <Route path="/portal-admin" element={<PortalAdmin />} />
           <Route path="/turntable-bridge" element={<TurntableBridge />} />
         </Routes>
     </>
