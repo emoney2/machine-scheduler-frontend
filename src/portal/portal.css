@@ -1,6 +1,6 @@
 /* JR & Co. Client Portal. Scoped under .pt-page so nothing leaks into the shop app.
    Brand: black and white, the script JR & Co. mark, Barlow headings and Assistant body text (jrcogolf.com).
-   Four directions share one layout; data-theme picks the palette. */
+   Black and bone, matching jrcogolf.com. */
 
 .pt-page {
   --pt-font-head: "Barlow", "Helvetica Neue", Arial, sans-serif;
@@ -31,35 +31,6 @@
   -webkit-font-smoothing: antialiased;
 }
 
-/* B: all black */
-.pt-page[data-theme="black"] {
-  --pt-bg: #000;
-  --pt-surface: #0d0d0d;
-  --pt-ink: #fff;
-  --pt-muted: #a3a39e;
-  --pt-line: #fff;
-  --pt-soft-line: #333;
-  --pt-btn: #fff;
-  --pt-btn-ink: #000;
-  --pt-pick: #fff;
-  --pt-pick-ink: #000;
-  --pt-accent: #fff;
-  --pt-error: #ff8a7a;
-}
-/* C: black and white */
-.pt-page[data-theme="white"] {
-  --pt-bg: #fff;
-  --pt-soft-line: #dadada;
-}
-/* D: black and saddle leather */
-.pt-page[data-theme="saddle"] {
-  --pt-bg: #efede8;
-  --pt-pick: #7a4e2a;
-  --pt-pick-ink: #fff;
-  --pt-accent: #7a4e2a;
-  --pt-radius: 4px;
-}
-
 .pt-page *, .pt-page *::before, .pt-page *::after { box-sizing: border-box; }
 
 /* Top bar with the white JR & Co. mark, on every page */
@@ -73,7 +44,6 @@
 }
 .pt-logo { display: block; height: 52px; width: auto; }
 .pt-bar .pt-link { margin-left: auto; color: var(--pt-bar-ink); }
-.pt-page[data-theme="black"] .pt-bar { border-bottom: 1px solid var(--pt-soft-line); }
 
 /* Home: all black, centered, simple */
 .pt-home { background: #000; color: #fff; min-height: 100vh; display: flex; flex-direction: column; }

@@ -7,16 +7,8 @@ import "./portal.css";
 const BASE = /(^|\.)jrclientportal\.com$/i.test(window.location.hostname || "") ? "" : "/portal";
 const isVerifyPath = (p) => /\/verify\/?$/.test(p || "");
 
-// Brand direction: "bone" (black and bone), "black", "white" (black and white) or "saddle".
-const DEFAULT_THEME = "bone";
-function pickTheme() {
-  try {
-    const q = new URLSearchParams(window.location.search).get("theme");
-    if (q) return q;
-  } catch (_) {}
-  return DEFAULT_THEME;
-}
-const THEME = pickTheme();
+// Brand: black and bone, the same as jrcogolf.com.
+const THEME = "bone";
 
 /* ─── small pieces ─────────────────────────────────────────────────────────── */
 
@@ -298,7 +290,6 @@ function Profile({ me, onMe, onSignOut }) {
     lastName: m.last_name || "",
     role: m.role || "",
     phone: formatPhone(m.phone),
-    notify: m.notify_pref || "Text",
     acceptTerms: false,
   });
   const set = (k) => (v) => setF((s) => ({ ...s, [k]: v && v.target ? v.target.value : v }));
@@ -327,7 +318,7 @@ function Profile({ me, onMe, onSignOut }) {
             </Field>
           </div>
           <Choices label="Your role" options={o.roles} value={f.role} onChange={set("role")} />
-          <Field label="Mobile number" hint="For order updates. We never share it.">
+          <Field label="Mobile number" hint="So we can reach you about your orders. We never share it.">
             <input
               className="pt-input"
               type="tel"
@@ -336,7 +327,6 @@ function Profile({ me, onMe, onSignOut }) {
               onChange={(e) => setF((s) => ({ ...s, phone: formatPhone(e.target.value) }))}
             />
           </Field>
-          <Choices label="Send order updates by" options={o.notify} value={f.notify} onChange={set("notify")} />
           {!m.terms_accepted_at ? (
             <label className="pt-check">
               <input type="checkbox" checked={f.acceptTerms} onChange={(e) => setF((s) => ({ ...s, acceptTerms: e.target.checked }))} />
@@ -941,10 +931,7 @@ export default function PortalApp() {
       return;
     }
     api("me")
-      .then((r) => {
-        if (r.session) setSession(r.session); // stays signed in for a year on this device
-        setMe(r.me);
-      })
+      .then((r) => setMe(r.me))
       .catch(() => setMe(null))
       .finally(() => setLoading(false));
   }, []);
