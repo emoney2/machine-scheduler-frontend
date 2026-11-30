@@ -1615,7 +1615,7 @@ function HeadcoverStudioInner() {
                         <div className="lines" style={{ margin: "2px 0 6px" }}>
                           {NUMBER_FONTS.map(([id, label]) => <button key={id} className={(N.font || "oldenglish") === id ? "on" : ""} onClick={() => setN({ font: id })}>{label}</button>)}
                         </div>
-                        <input type="text" maxLength={4} value={N.text === " " ? "" : N.text || def} placeholder="Number or letter" onChange={(e) => setN({ text: e.target.value.toUpperCase() || " " })} style={{ width: "100%", margin: "4px 0 6px", textTransform: "uppercase" }} />
+                        <input type="text" maxLength={3} value={N.text === " " ? "" : N.text || def} placeholder="Number or letter" onChange={(e) => setN({ text: e.target.value.toUpperCase().slice(0, 3) || " " })} style={{ width: "100%", margin: "4px 0 6px", textTransform: "uppercase" }} />
                         <label className="patrow"><span>Number size<b>{Math.round(N.size * 100)}%</b></span>
                           <input type="range" min="0.6" max="1.3" step="0.02" value={N.size} onChange={(e) => setN({ size: +e.target.value })} /></label>
                         <label className="patrow"><span>Number outline<b>{N.outline ? `${N.outline.toFixed(2)}"` : "none"}</b></span>
