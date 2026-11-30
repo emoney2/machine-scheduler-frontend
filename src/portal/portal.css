@@ -233,7 +233,8 @@ select.pt-input {
 }
 
 /* Dashboard: side menu, the chosen section fills the main area */
-.pt-dash { display: grid; grid-template-columns: 260px 1fr; min-height: calc(100vh - 84px); }
+.pt-dash { display: grid; grid-template-columns: 260px minmax(0, 1fr); min-height: calc(100vh - 84px); }
+.pt-dash > * { min-width: 0; }
 .pt-side { border-right: 1px solid var(--pt-soft-line); padding: 28px 20px; display: flex; flex-direction: column; gap: 18px; }
 .pt-club-logo {
   width: 100%; aspect-ratio: 1.4; background: #fff; border: 1px solid var(--pt-soft-line);
@@ -255,13 +256,17 @@ select.pt-input {
   text-align: center; color: var(--pt-muted); background: var(--pt-surface);
 }
 @media (max-width: 760px) {
-  .pt-dash { grid-template-columns: 1fr; }
+  .pt-dash { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; min-height: 0; }
   .pt-side { border-right: 0; border-bottom: 1px solid var(--pt-soft-line); padding: 18px 16px 0; gap: 12px; }
   .pt-side-top { display: flex; align-items: center; gap: 14px; }
   .pt-club-logo { width: 72px; aspect-ratio: 1; padding: 8px; flex: none; }
-  .pt-nav { flex-direction: row; overflow-x: auto; gap: 4px; }
-  .pt-nav button { border-left: 0; border-bottom: 3px solid transparent; white-space: nowrap; padding: 10px 10px; }
-  .pt-nav button.is-on { border-bottom-color: var(--pt-accent); background: none; }
+  .pt-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 4px -16px 0; border-top: 1px solid var(--pt-soft-line); }
+  .pt-nav button {
+    border-left: 0; border-bottom: 3px solid transparent; text-align: center; font-size: 14px; line-height: 1.25;
+    padding: 12px 6px; min-height: 52px; display: flex; align-items: center; justify-content: center;
+  }
+  .pt-nav button:nth-child(-n+3) { border-top: 0; }
+  .pt-nav button.is-on { border-bottom-color: var(--pt-accent); background: var(--pt-surface); }
   .pt-dash-main { padding: 24px 16px 64px; }
 }
 
@@ -288,3 +293,19 @@ select.pt-input {
 }
 
 .pt-home .pt-btn:disabled { opacity: 1; background: transparent; color: #8a8a85; border-color: #4a4a47; }
+
+/* Never scroll sideways: long emails and words wrap instead of widening the page. */
+.pt-page { overflow-x: hidden; }
+.pt-main, .pt-dash-main, .pt-block, .pt-people li > div, .pt-details dd, .pt-lede, .pt-home-sub { overflow-wrap: anywhere; }
+.pt-people li > div { min-width: 0; }
+.pt-invite .pt-input { min-width: 0; }
+@media (max-width: 760px) {
+  .pt-bar { padding: 12px 16px; }
+  .pt-logo { height: 44px; }
+  .pt-main { padding: 28px 16px 64px; }
+  .pt-block { padding: 20px 16px; }
+  .pt-title { font-size: 30px; }
+  .pt-club-name { font-size: 20px; }
+  .pt-empty-state { padding: 28px 18px; }
+}
+.pt-people .pt-link { white-space: nowrap; flex: none; }
