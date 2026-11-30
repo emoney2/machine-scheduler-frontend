@@ -337,6 +337,21 @@ function Clubs({ clubs, onRemove, onSaved }) {
         <div style={{ marginTop: 10 }}>
           <button style={{ ...S.no, padding: "4px 10px" }} onClick={() => setOpen(open === c.id ? null : c.id)}>
             {open === c.id ? "Hide orders" : "See their orders"}
+          </button>{" "}
+          <button
+            style={{ ...S.no, padding: "4px 10px" }}
+            onClick={async () => {
+              const tab = window.open("", "_blank");
+              try {
+                const r = await axios.post(`${API_ROOT}/portal/admin/club/${c.id}/preview`);
+                if (tab) tab.location.href = r.data.url;
+                else window.location.href = r.data.url;
+              } catch (e) {
+                if (tab) tab.close();
+              }
+            }}
+          >
+            Preview their portal
           </button>
           {open === c.id ? <ClubOrders club={c} /> : null}
         </div>

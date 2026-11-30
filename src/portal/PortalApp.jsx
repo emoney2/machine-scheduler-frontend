@@ -628,6 +628,11 @@ function Dashboard({ me, onMe, onSignOut }) {
 
   return (
     <Shell onSignOut={onSignOut} wide>
+      {me.preview ? (
+        <p className="pt-preview">
+          Preview of {club.name}'s portal. This is exactly what they see. Nothing you click here is saved.
+        </p>
+      ) : null}
       <div className="pt-dash">
         <aside className="pt-side">
           <div className="pt-side-top">
@@ -1123,6 +1128,17 @@ function ClubDetails({ me, onMe }) {
 }
 
 /* ─── app ──────────────────────────────────────────────────────────────────── */
+
+// Justin's "Preview their portal" link carries a read-only session in the #fragment.
+(function takePreviewFromUrl() {
+  try {
+    const m = (window.location.hash || "").match(/#preview=([^&]+)/);
+    if (m) {
+      setSession(decodeURIComponent(m[1]));
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+  } catch (_) {}
+})();
 
 export default function PortalApp() {
   const loc = useLocation();

@@ -357,3 +357,5 @@ select.pt-input {
   .pt-order-name { font-size: 19px; }
   .pt-order .pt-design-actions .pt-btn { flex: 0 0 auto; }
 }
+
+.pt-preview { margin: 0 0 18px; padding: 10px 14px; border: 1px dashed var(--pt-line); font-size: 14px; }
