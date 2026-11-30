@@ -568,8 +568,15 @@ function quiltImages(T, pattern, size) {
     sx.imageSmoothingQuality = "high"; sx.drawImage(lo.shade, 0, 0, w, h);
   } else {
   sx.fillStyle = "#fff"; sx.fillRect(0, 0, w, h); sx.lineCap = "round"; sx.lineJoin = "round";
-  sx.save(); sx.filter = `blur(${Math.round(ppi * 0.16 * (size || 1))}px)`; sx.strokeStyle = "rgba(0,0,0,.17)"; sx.lineWidth = ppi * 0.3 * (size || 1); quiltPaths(sx, w, h, ppi, pattern, size, T.quiltAxes, lc, T.quiltFountainH); sx.restore();
-  sx.save(); sx.filter = `blur(${pxk(1.2)}px)`; sx.strokeStyle = "rgba(0,0,0,.25)"; sx.lineWidth = pxk(2.5); quiltPaths(sx, w, h, ppi, pattern, size, T.quiltAxes, lc, T.quiltFountainH); sx.restore();
+  // the seam lines are drawn sharp on a scratch canvas and blurred once as a whole: a blur filter on every single
+  // stroke made the browser build a full-size layer per line (hundreds per pattern), which crashed tablets
+  const blurredLines = (blur, style, lw) => {
+    const L = makeCanvas(w, h), lx = L.getContext("2d"); lx.lineCap = "round"; lx.lineJoin = "round"; lx.strokeStyle = style; lx.lineWidth = lw;
+    quiltPaths(lx, w, h, ppi, pattern, size, T.quiltAxes, lc, T.quiltFountainH);
+    sx.save(); sx.filter = `blur(${blur}px)`; sx.drawImage(L, 0, 0); sx.restore(); L.width = L.height = 0;
+  };
+  blurredLines(Math.round(ppi * 0.16 * (size || 1)), "rgba(0,0,0,.17)", ppi * 0.3 * (size || 1));
+  blurredLines(pxk(1.2), "rgba(0,0,0,.25)", pxk(2.5));
   {   // level it like the PSD diamond: pocket middles stay full white, seams no darker than ~210
     const im = sx.getImageData(0, 0, w, h), d = im.data; let lo = 255, hi = 0;
     for (let i = 0; i < d.length; i += 4) { if (d[i] < lo) lo = d[i]; if (d[i] > hi) hi = d[i]; }

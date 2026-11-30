@@ -178,6 +178,14 @@ export default function HeadcoverStudio() {
 
 function HeadcoverStudioInner() {
   const rootRef = useRef(null);
+  // "Add to Home Screen" from the studio installs it as its own full-screen app (no browser bars, no exit-full-screen
+  // notice): the page offers the studio's manifest while it's open
+  const installed = typeof window !== "undefined" && window.matchMedia && (window.matchMedia("(display-mode: fullscreen)").matches || window.matchMedia("(display-mode: standalone)").matches);
+  useEffect(() => {
+    const link = document.querySelector('link[rel="manifest"]'); if (!link) return undefined;
+    const old = link.getAttribute("href"); link.setAttribute("href", `${process.env.PUBLIC_URL || ""}/studio.webmanifest`);
+    return () => link.setAttribute("href", old);
+  }, []);
   useEffect(() => {   // tablet crash breadcrumbs (sent once if the last visit was killed)
     startCrashLog();
     const onErr = (e) => crumb("error", { msg: String((e && (e.message || (e.reason && e.reason.message))) || e).slice(0, 160) });
@@ -1350,7 +1358,7 @@ function HeadcoverStudioInner() {
         })()}
         <div className="status">{busy ? "Rendering…" : status}</div>
         <button className="head-btn" onClick={newSession}>+ New session</button>
-        <button className="head-btn" onClick={toggleFull} title={full ? "Exit full screen" : "Full screen"}>{full ? "✕ Exit full screen" : "⛶ Full screen"}</button>
+        {!installed && <button className="head-btn" onClick={toggleFull} title={full ? "Exit full screen" : "Full screen"}>{full ? "✕ Exit full screen" : "⛶ Full screen"}</button>}
       </div>
       {view === "setup" ? (
         <div className="hcs-main">
