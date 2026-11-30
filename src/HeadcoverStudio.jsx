@@ -8,6 +8,8 @@ import { studioDataBase } from "./headcoverStudio/dataBase";
 import { howItsMade, drawHowMade } from "./headcoverStudio/howmade";
 import { artPreview, productFromName } from "./headcoverStudio/artpreview";
 import { crumb, startCrashLog } from "./headcoverStudio/crashlog";
+import { useInRouterContext, useNavigate } from "react-router-dom";
+import { NAV_LINKS } from "./navLinks";
 import { matchInventory } from "./headcoverStudio/inventory";
 import { saveSession, getSession, deleteSession, listSessions, newId, packSpec, unpackSpec, thumbOf } from "./headcoverStudio/sessions";
 import { putJob, deleteJob, listJobs, shareToken as shareToken_, isOffline } from "./headcoverStudio/outbox";
@@ -172,6 +174,28 @@ class StudioBoundary extends React.Component {
     );
   }
 }
+/* The shop app's other pages, from a menu in the studio's header (the studio hides the app's top bar, so it has the
+   whole screen, but every page is still a tap away) */
+function AppMenu() {
+  const inRouter = useInRouterContext();
+  return inRouter ? <AppMenuIn /> : <AppMenuList go={(to) => { window.location.href = to; }} />;
+}
+function AppMenuIn() { const nav = useNavigate(); return <AppMenuList go={(to) => nav(to)} />; }
+function AppMenuList({ go }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="appmenu">
+      <button className="head-btn menu-btn" aria-label="Menu" onClick={() => setOpen((v) => !v)}>☰</button>
+      {open && (<>
+        <div className="appmenu-cover" onClick={() => setOpen(false)} />
+        <div className="appmenu-list">
+          {NAV_LINKS.filter((l) => l.to !== "/headcover-studio").map((l) => <button key={l.to} onClick={() => { setOpen(false); go(l.to); }}>{l.label}</button>)}
+        </div>
+      </>)}
+    </div>
+  );
+}
+
 export default function HeadcoverStudio() {
   return <StudioBoundary><HeadcoverStudioInner /></StudioBoundary>;
 }
@@ -1342,6 +1366,7 @@ function HeadcoverStudioInner() {
   return (
     <div className={full ? "hcs hcs-full" : "hcs"} ref={rootRef}>
       <div className="hcs-head">
+        <AppMenu />
         <img className="jrlogo" src={`${process.env.PUBLIC_URL || ""}/android-chrome-512x512.png`} alt="JR & Co." /><div className="sub">Headcover Studio</div>
         {sessionId && <div className="sess">Session: <b>{club.trim() || "Untitled"}</b>{designNo && <> · <b>{designNo}</b></>}</div>}
         <div className="sp" />

@@ -20,6 +20,7 @@ import Section9 from './Section9';
 import OrderSubmission from './OrderSubmission';
 import { subWorkDays, fmtMMDD } from './helpers';
 import { Routes, Route, NavLink, Navigate, useLocation } from 'react-router-dom';
+import { NAV_LINKS } from './navLinks';
 import ReorderPage from "./ReorderPage";
 import ReorderBatchBanner from "./ReorderBatchBanner";
 import OrderConfirmationPage from "./OrderConfirmationPage";
@@ -436,7 +437,8 @@ export default function App() {
   const isSensorTest = path.startsWith("/machine-sensor");
   const isSewingTv = path === "/sewing-calendar/tv";
   const isTurntableBridge = path === "/turntable-bridge";
-  const hideChrome = isMachineFloor || isSensorTest || isSewingTv || isTurntableBridge;
+  const isStudio = path.startsWith("/headcover-studio");   // the studio has its own header and menu
+  const hideChrome = isMachineFloor || isSensorTest || isSewingTv || isTurntableBridge || isStudio;
   const { isFullscreen, toggle: toggleFullscreen } = useMachineFullscreen(isMachineFloor);
 
   const prevM1Top = useRef(null);
@@ -2330,29 +2332,7 @@ useEffect(() => {
           overflowX: isCompactNav ? 'auto' : undefined,
         }}
       >
-        {[
-         { to: "/Overview",          label: "Overview" },
-         { to: "/",                  label: "Scheduler" },
-         { to: "/order",            label: "Order Submission" },
-         { to: "/customers",        label: "Customers" },
-         { to: "/inventory",         label: "Inventory" },
-         { to: "/inventory-ordered", label: "Inventory Ordered" },
-         { to: "/digitizing",        label: "Digitizing" }, 
-         { to: "/fur",               label: "Fur List" },
-         { to: "/queue",             label: "Queue" },
-         { to: "/cut",               label: "Cut List" },  
-         { to: "/ship",              label: "Ship" },
-         { to: "/material-log",      label: "Material Log" },
-         { to: "/departments",       label: "Departments" },
-         { to: "/kanban/queue",      label: "Kanban Queue" },
-         { to: "/sales",             label: "Sales" },
-         { to: "/sewing-priority",   label: "Sewing Priority" },
-         { to: "/needlepoint",       label: "Needlepoint" },
-         { to: "/photo-station",     label: "Social Media Camera App" },
-         { to: "/headcover-studio",  label: "Headcover Studio" },
-         // Hidden for now (routes still exist): Sewing Calendar, Embroidery Calendar,
-         // Schedule Approvals, Conflicts, Scheduling Settings
-        ].map(({ to, label }) => (
+        {NAV_LINKS.map(({ to, label }) => (
           <NavLink key={to} to={to} style={({ isActive }) => (
             isCompactNav
               ? {
