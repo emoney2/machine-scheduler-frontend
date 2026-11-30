@@ -1060,10 +1060,13 @@ function HeadcoverStudioInner() {
   // a page: the 3D proof with the "How it's made" strip under it, 1536 x 1024 JPEG, like the Photoshop presentation
   // pages (10.67 x 7.11 in at 144 ppi); the design's number sits in the bottom corner
   const proofPage = async (d0, label) => {
-    const d = await unparked(d0), src = d.canvas, W = src.width, H = src.height, band = Math.round(H * 0.17);
+    const d = await unparked(d0), W = d.canvas.width, H = d.canvas.height, band = Math.round(H * 0.17);
     const c = document.createElement("canvas"); c.width = W; c.height = H;
     const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
-    const k = (H - band) / H, pw = W * k; g.drawImage(src, (W - pw) / 2, 0, pw, H - band);
+    if (d.spec.pageView === "flat" && d.flat) {   // this design goes to the customer as its flat layout instead of the 3D proof
+      const f = d.flat, k = Math.min((W - 120) / f.width, (H - band - 40) / f.height), fw = f.width * k, fh = f.height * k;
+      g.drawImage(f, (W - fw) / 2, 20 + (H - band - 40 - fh) / 2, fw, fh);
+    } else { const k = (H - band) / H, pw = W * k; g.drawImage(d.canvas, (W - pw) / 2, 0, pw, H - band); }
     const sc = W / 1536;
     let logo = null;   // the logo as it sits on this design, for the strip's Logo row
     try {
@@ -1568,6 +1571,9 @@ function HeadcoverStudioInner() {
                       <button onClick={() => removeDesign(cur)}>🗑 Delete</button>
                       <button className={cur.locked ? "on lock" : "lock"} onClick={() => toggleLock(cur)}>{cur.locked ? "🔒 Locked" : "🔓 Lock"}</button>
                       <button onClick={() => setFlatView((v) => !v)}>{flatView ? "3D proof" : "Flat layout"}</button>
+                      <button className={cur.spec.pageView === "flat" ? "on" : ""} title="What this design's page shows in the PDF and the customer's copy"
+                        onClick={() => { const pv = cur.spec.pageView === "flat" ? undefined : "flat"; updateDesign(cur.uid, { spec: { ...cur.spec, pageView: pv }, orig: cur.orig ? { ...cur.orig, pageView: pv } : cur.orig }); setFlatView(!!pv); }}>
+                        {cur.spec.pageView === "flat" ? "Customer: flat" : "Customer: 3D"}</button>
                       <button onClick={async () => { const c = await unparked(cur); if (c && c.canvas) downloadCanvas(flatView && c.flat ? c.flat : c.canvas, `${slug(club)}_${slug(cur.spec.design)}_${cur.spec.cw}.png`); }}>PNG</button>
                     </div>
                   </div>
