@@ -1492,7 +1492,7 @@ function HeadcoverStudioInner() {
                           {[["auto", "Follow the logo"], ["v", 'Vertical 1.6 × 2.4"'], ["h", 'Horizontal 2.6 × 1.6"']].map(([k, n]) => <button key={k} className={orient === k ? "on" : ""} onClick={() => setP({ orient: k === "auto" ? null : k })}>{n}</button>)}
                         </div>}
                         {fixed && <div className="small" style={{ marginBottom: 6 }}>Runs along the top, reading horizontal from the player's side, with the logo turned to match.</div>}
-                        <div className="small">Screws (10 mm flat head)</div>
+                        <div className="small">Screws (8 mm flat head)</div>
                         <div className="lines" style={{ margin: "4px 0 8px" }}>
                           {[["nickel", "Nickel"], ["brass", "Brass"], ["antique", "Antique brass"], ["black", "Black"]].map(([k, n]) => <button key={k} className={P.rivet === k ? "on" : ""} onClick={() => setP({ rivet: k })}>{n}</button>)}
                         </div>

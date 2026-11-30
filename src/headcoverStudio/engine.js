@@ -620,7 +620,7 @@ export const PERF_HOLE_MM = 0.8, PERF_PITCH_IN = 0.125, PERF_INSET_IN = 0.6, PER
 const PERF_MODE = { "Driver": "up", "Fairway": "up", "Hybrid": "up", "Alignment Stick Cover": "up", "Valuables Pouch": "up",
   "Mallet": "down", "Center Shaft Mallet": "down", "DF3 Mallet": "down", "Blade": "sides", "Mid Mallet": "sides", "Zipper Pouch": "sides" };
 export const PERF_PRODUCTS = Object.keys(PERF_MODE);
-// Riveted Plate: a leather plate with the logo, held on at its four corners with 10 mm flat-head screws. Two plate
+// Riveted Plate: a leather plate with the logo, held on at its four corners with 8 mm flat-head screws. Two plate
 // sizes, the same on every product: a tall logo gets the vertical plate, a wide one the horizontal (Edit can override).
 // Not on the alignment stick
 export const RIVET_FINISHES = { nickel: ["#c4c6cc", "#606268", "#fafafc"], brass: ["#d6b060", "#785824", "#fae8aa"], antique: ["#9c7a44", "#4e3a1c", "#d8c08a"], black: ["#3a3a3e", "#111114", "#8a8a90"] };
@@ -631,7 +631,7 @@ export const PATCH_LINE = "Emboss Patch Leather";
 export const roleLine = (kind, label) => (kind === "riveted" && label === "Plate" ? PATCH_LINE : null);
 export const roleAllowsPatchLeather = (kind, label) => (kind === "riveted" && label === "Plate") || (kind === "patch" && /patch/i.test(label || ""));
 export const PLATE_SIZES = { v: [1.6, 2.4], h: [2.6, 1.6] };   // inches, width x height
-export const RIVET_DIA_IN = 10 / 25.4;      // 10 mm flat-head screw
+export const RIVET_DIA_IN = 8 / 25.4;       // 8 mm flat-head screw
 export const SCREW_POST_IN = 5 / 25.4;      // hole for the screw post in the plate cut file   // 3/8" past the seam on each piece
 export const PATTERN_DEFAULT = { size: 1.4, gapX: 0.45, gapY: 0.3, flip: true, front: true, orig: true };   // front: the pattern on the front panel only   // orig: logo in its own colours (false = one colour)
 export function createStudio({ materials, furs, templates, proofs }) {
@@ -1832,7 +1832,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const along = /^(Blade|Mid Mallet)$/.test(prod);
     const orient = along ? "v" : P.orient || (asp >= 1 ? "h" : "v"), rot = along && asp >= 1 ? 90 : 0;
     const [w, h] = PLATE_SIZES[orient];
-    const m = 0.36, r = RIVET_DIA_IN / 2;                            // screw centres 0.36" in from the edges
+    const m = 0.3, r = RIVET_DIA_IN / 2;                             // screw centres 0.3" in from the edges
     const pw2 = rot ? h : w, ph2 = rot ? w : h;   // the plate as the (turned) logo sees it; the logo keeps its own proportions
     // the logo sits clear of the screw heads: between the left and right pairs, or between the top and bottom pairs,
     // whichever lets it be bigger (a tall logo on an upright plate goes between top and bottom)
@@ -1851,7 +1851,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     ctx.fillStyle = matStyle(ctx, P.plate, ppi); shape(ctx); ctx.fill(); ctx.restore();
     ctx.save(); shape(ctx); ctx.clip(); ctx.fillStyle = grain(ctx); ctx.fillRect(b.x, b.y, b.w, b.h);
     ctx.strokeStyle = "rgba(0,0,0,.25)"; ctx.lineWidth = Math.max(1, ppi * 0.02); shape(ctx); ctx.stroke(); ctx.restore();   // cut edge
-    b.rivets.forEach(([x, y], i) => {   // 10 mm flat-head screws: a flat face, a narrow bevel, a straight slot
+    b.rivets.forEach(([x, y], i) => {   // 8 mm flat-head screws: a flat face, a narrow bevel, a straight slot
       const r = b.rr;
       ctx.save(); ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = r * 0.35; ctx.shadowOffsetX = r * 0.12; ctx.shadowOffsetY = r * 0.2;
       ctx.fillStyle = f[1]; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
@@ -1868,7 +1868,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
   function plateSvg(T, P) {
     const B = T._lo || T, ppi = B.pxPerInch || 60, b = plateBox(B, P), f = (v) => (v / ppi).toFixed(4), hole = SCREW_POST_IN / 2;
     return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${f(b.w + ppi * 0.5)}in" height="${f(b.h + ppi * 0.5)}in" viewBox="0 0 ${f(b.w + ppi * 0.5)} ${f(b.h + ppi * 0.5)}">\n` +
-      `<!-- ${B.product} Riveted Plate: ${f(b.w)} x ${f(b.h)} in, 4 holes ${(hole * 2 * 25.4).toFixed(1)} mm for 10 mm flat-head screws -->\n<g fill="none" stroke="#000" stroke-width="0.002" transform="translate(0.25 0.25)">\n` +
+      `<!-- ${B.product} Riveted Plate: ${f(b.w)} x ${f(b.h)} in, 4 holes ${(hole * 2 * 25.4).toFixed(1)} mm for 8 mm flat-head screws -->\n<g fill="none" stroke="#000" stroke-width="0.002" transform="translate(0.25 0.25)">\n` +
       `<rect x="0" y="0" width="${f(b.w)}" height="${f(b.h)}" rx="${f(b.r)}" ry="${f(b.r)}"/>\n` +
       b.rivets.map(([x, y]) => `<circle cx="${f(x - b.x)}" cy="${f(y - b.y)}" r="${hole.toFixed(4)}"/>`).join("\n") + "\n</g>\n</svg>\n";
   }
