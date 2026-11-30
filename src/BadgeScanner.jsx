@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { API_ROOT } from "./apiRoot";
+import { cachedLibrary, cachedLogoUrl, downloadLibrary, libraryMeta, matchLocal } from "./showLibrary";
 
 /* PGA Show badge scanner: snap a badge, see who it is and their club's logo, rate the lead, save.
    Every scan lands in the "PGA Show Leads" tab. With no signal, scans wait on this device and
@@ -102,14 +103,17 @@ function ClubLogo({ club }) {
     if (!club || !club.logo_url) return setSrc("");
     let made = "";
     let alive = true;
-    axios
-      .get(API_ROOT + club.logo_url.replace(/^\/api/, ""), { responseType: "blob", withCredentials: true })
-      .then((r) => {
-        if (!alive) return;
-        made = URL.createObjectURL(r.data);
-        setSrc(made);
-      })
-      .catch(() => {});
+    (async () => {
+      // On-device copy first (works with no signal), then the server.
+      made = await cachedLogoUrl(club.domain);
+      if (!made) {
+        try {
+          const r = await axios.get(API_ROOT + club.logo_url.replace(/^\/api/, ""), { responseType: "blob", withCredentials: true });
+          made = URL.createObjectURL(r.data);
+        } catch (_) {}
+      }
+      if (alive && made) setSrc(made);
+    })();
     return () => {
       alive = false;
       if (made) URL.revokeObjectURL(made);
@@ -142,6 +146,9 @@ export default function BadgeScanner() {
       return "";
     }
   });
+  const [libRows, setLibRows] = useState([]);
+  const [libMeta, setLibMeta] = useState(libraryMeta());
+  const [libProgress, setLibProgress] = useState("");
   const camera = useRef(null);
   const syncing = useRef(false);
 
@@ -154,6 +161,9 @@ export default function BadgeScanner() {
 
   const findClub = useCallback(async (company, email) => {
     if (!company) return setClub(null);
+    const local = matchLocal(libRows, company, email);
+    if (local) return setClub(local); // instant, and works with no signal
+    if (!navigator.onLine) return setClub(null);
     setClub(undefined);
     try {
       const r = await axios.post(logosApi("/lookup"), { club: company, email }, { withCredentials: true, timeout: 30000 });
@@ -161,7 +171,25 @@ export default function BadgeScanner() {
     } catch (_) {
       setClub(null);
     }
+  }, [libRows]);
+
+  // Keep the logo library on this device: load what's here, refresh it when it's over 6 hours old.
+  const refreshLibrary = useCallback(async (force) => {
+    const meta = libraryMeta();
+    if (!navigator.onLine || (!force && meta && Date.now() - meta.at < 6 * 3600 * 1000)) return;
+    setLibProgress("Updating logos on this device…");
+    try {
+      const m = await downloadLibrary((d, t) => setLibProgress(`Saving logos to this device… ${d} of ${t}`));
+      setLibMeta(m);
+      setLibRows(await cachedLibrary());
+    } catch (_) {}
+    setLibProgress("");
   }, []);
+
+  useEffect(() => {
+    cachedLibrary().then(setLibRows);
+    refreshLibrary(false);
+  }, [refreshLibrary]);
 
   const reset = () => {
     setLead(null);
@@ -319,6 +347,16 @@ export default function BadgeScanner() {
           {queue.length ? `${queue.length} waiting for signal` : `${recent.length} leads`}
         </span>
       </div>
+
+      <p style={{ ...S.note, margin: "0 0 10px" }}>
+        {libProgress ||
+          (libMeta ? `${libMeta.count} club logos saved on this device` : "Club logos aren't on this device yet.")}
+        {!libProgress && (
+          <button style={{ ...S.ghost, padding: "3px 8px", marginLeft: 8, fontSize: 12 }} onClick={() => refreshLibrary(true)}>
+            Update
+          </button>
+        )}
+      </p>
 
       <button style={S.scan} onClick={() => camera.current && camera.current.click()}>
         {reading ? "Reading badge…" : lead ? "Scan next badge" : "Scan a badge"}
