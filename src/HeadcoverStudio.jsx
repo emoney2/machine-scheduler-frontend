@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import axios from "axios";
 import { API_ROOT } from "./apiRoot";
 import {
-  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, COLORBLOCK_DEFAULT, PERF_DEFAULT, PAINT_DEFAULT, CAMOTEXT_DEFAULT, PATCH_DEFAULT, PATCH_ENGRAVE_DEFAULT, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
+  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, COLORBLOCK_DEFAULT, PERF_DEFAULT, PLATE_DEFAULT, PAINT_DEFAULT, CAMOTEXT_DEFAULT, PATCH_DEFAULT, PATCH_ENGRAVE_DEFAULT, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
 } from "./headcoverStudio/engine";
 import { matchInventory } from "./headcoverStudio/inventory";
 import { saveSession, getSession, deleteSession, listSessions, newId, packSpec, unpackSpec, thumbOf } from "./headcoverStudio/sessions";
@@ -1473,6 +1473,28 @@ function HeadcoverStudioInner() {
                     );
                   })()}
                   {cur.spec.kind === "custom" && customEditor()}
+                  {cur.spec.kind === "riveted" && (() => {   // Riveted Plate: upright or flat, rivet finish, the plate's cut file
+                    const P = { ...PLATE_DEFAULT, ...(cur.spec.plate || {}) }, fixed = /^(Blade|Mid Mallet|Alignment Stick Cover)$/.test(cur.spec.product);
+                    const orient = P.orient || (/^(Driver|Fairway|Hybrid)$/.test(cur.spec.product) ? "v" : "h");
+                    const setP = (x) => liveSpec({ ...cur.spec, plate: { ...P, ...x } });
+                    return (
+                      <div className="patctl">
+                        <div className="small">Plate</div>
+                        {!fixed && <div className="lines" style={{ margin: "4px 0 8px" }}>
+                          {[["v", "Vertical"], ["h", "Horizontal"]].map(([k, n]) => <button key={k} className={orient === k ? "on" : ""} onClick={() => setP({ orient: k })}>{n}</button>)}
+                        </div>}
+                        {fixed && <div className="small" style={{ marginBottom: 6 }}>Upright only on the {cur.spec.product.toLowerCase()} (it fits the top strip).</div>}
+                        <div className="small">Rivets</div>
+                        <div className="lines" style={{ margin: "4px 0 8px" }}>
+                          {[["nickel", "Nickel"], ["brass", "Brass"], ["antique", "Antique brass"], ["black", "Black"]].map(([k, n]) => <button key={k} className={P.rivet === k ? "on" : ""} onClick={() => setP({ rivet: k })}>{n}</button>)}
+                        </div>
+                        <button className="ghost" onClick={async () => {
+                          const svg = await S.plateCutFile(cur.spec);
+                          if (svg) downloadBlob(new Blob([svg], { type: "image/svg+xml" }), `${slug(club)}_${slug(cur.spec.product)}_riveted-plate.svg`);
+                        }}>Download plate cut file (SVG)</button>
+                      </div>
+                    );
+                  })()}
                   {cur.spec.kind === "perforated" && (() => {   // Perforated: how quickly the grid dissolves; the laser file
                     const P = { ...PERF_DEFAULT, ...(cur.spec.perf || {}) };
                     return (

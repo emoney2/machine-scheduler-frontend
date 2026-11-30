@@ -619,7 +619,12 @@ export const PERF_DEFAULT = { fade: 1 };
 export const PERF_HOLE_MM = 0.8, PERF_PITCH_IN = 0.125, PERF_INSET_IN = 0.6, PERF_MAX = 1000;
 const PERF_MODE = { "Driver": "up", "Fairway": "up", "Hybrid": "up", "Alignment Stick Cover": "up", "Valuables Pouch": "up",
   "Mallet": "down", "Center Shaft Mallet": "down", "DF3 Mallet": "down", "Blade": "sides", "Mid Mallet": "sides", "Zipper Pouch": "sides" };
-export const PERF_PRODUCTS = Object.keys(PERF_MODE);   // 3/8" past the seam on each piece
+export const PERF_PRODUCTS = Object.keys(PERF_MODE);
+// Riveted Plate: a leather plate with the logo, riveted to the front at its four corners. orient: "v" (upright) or "h";
+// head covers start upright, putters and pouches flat; the blade, mid mallet and alignment stick only fit an upright one
+export const RIVET_FINISHES = { nickel: ["#c4c6cc", "#606268", "#fafafc"], brass: ["#d6b060", "#785824", "#fae8aa"], antique: ["#9c7a44", "#4e3a1c", "#d8c08a"], black: ["#3a3a3e", "#111114", "#8a8a90"] };
+export const PLATE_DEFAULT = { orient: null, rivet: "nickel" };
+export const RIVET_DIA_IN = 0.17;   // 3/8" past the seam on each piece
 export const PATTERN_DEFAULT = { size: 1.4, gapX: 0.45, gapY: 0.3, flip: true, front: true, orig: true };   // front: the pattern on the front panel only   // orig: logo in its own colours (false = one colour)
 export function createStudio({ materials, furs, templates, proofs }) {
   const SW = materials;
@@ -1808,12 +1813,54 @@ export function createStudio({ materials, furs, templates, proofs }) {
       `<!-- ${B.product} Perforated: ${holes.length} holes, ${PERF_HOLE_MM} mm, positions on the flat layout -->\n<g fill="none" stroke="#000" stroke-width="0.001">\n` +
       holes.map(([x, y]) => `<circle cx="${f(x)}" cy="${f(y)}" r="${r.toFixed(4)}"/>`).join("\n") + "\n</g>\n</svg>\n";
   }
+  // the plate's size and place (template px): centred on the logo spot, sized to the panel
+  function plateBox(T, P) {
+    const ppi = T.pxPerInch || 60, F = frontPanel(T), L = T.logo, cx = L.x + L.w / 2, cy = L.y + L.h / 2;
+    const B = T._lo || T, k = T.w / B.w, D = panelDistance(B), yi = Math.round(cy / k);
+    let a = B.w, b = -1; for (let x = 0; x < B.w; x++) if (D[yi * B.w + x] > 0) { if (x < a) a = x; b = x; }
+    const pw = b > a ? ((b - a) * k) / ppi : F.box.w / ppi, prod = T.product;
+    const fixed = /^(Blade|Mid Mallet)$/.test(prod) ? [1.45, 1.75] : prod === "Alignment Stick Cover" ? [pw - 0.35, (pw - 0.35) * 1.25] : null;
+    const orient = P.orient || (/^(Driver|Fairway|Hybrid)$/.test(prod) ? "v" : "h");
+    let w, h;
+    if (fixed) [w, h] = fixed;
+    else if (orient === "v") { w = Math.min(1.7, pw - 1.0); h = w * 1.3; }
+    else { w = Math.min(2.8, pw - 1.0); h = w > 1.6 ? Math.min(1.6, w * 0.58) : w * 1.3; }
+    w *= ppi; h *= ppi;
+    const m = (w > 1.2 * ppi ? 0.26 : 0.18) * ppi, r = (RIVET_DIA_IN / 2) * ppi * (w > 1.2 * ppi ? 1 : 0.75);
+    const rivets = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sy]) => [cx + sx * (w / 2 - m), cy + sy * (h / 2 - m)]);
+    return { x: cx - w / 2, y: cy - h / 2, w, h, r: Math.min(w, h) * 0.18, rivets, rr: r, logoIn: Math.min(1.25, (w / ppi) * 0.5, (h / ppi) * 0.75), orient: fixed ? "v" : orient };
+  }
+  function drawRivetedPlate(ctx, T, P, ppi) {
+    const b = plateBox(T, P), f = RIVET_FINISHES[P.rivet] || RIVET_FINISHES.nickel;
+    const shape = (c) => { c.beginPath(); c.roundRect(b.x, b.y, b.w, b.h, b.r); };
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = ppi * 0.08; ctx.shadowOffsetX = ppi * 0.03; ctx.shadowOffsetY = ppi * 0.05;
+    ctx.fillStyle = matStyle(ctx, P.plate, ppi); shape(ctx); ctx.fill(); ctx.restore();
+    ctx.save(); shape(ctx); ctx.clip(); ctx.fillStyle = grain(ctx); ctx.fillRect(b.x, b.y, b.w, b.h);
+    ctx.strokeStyle = "rgba(0,0,0,.25)"; ctx.lineWidth = Math.max(1, ppi * 0.02); shape(ctx); ctx.stroke(); ctx.restore();   // cut edge
+    b.rivets.forEach(([x, y]) => {
+      const r = b.rr;
+      ctx.save(); ctx.shadowColor = "rgba(0,0,0,.5)"; ctx.shadowBlur = r * 0.6; ctx.shadowOffsetX = r * 0.25; ctx.shadowOffsetY = r * 0.4;
+      ctx.fillStyle = f[1]; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);   // domed head
+      g.addColorStop(0, f[2]); g.addColorStop(0.45, f[0]); g.addColorStop(1, f[1]);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 0.9, 0, Math.PI * 2); ctx.fill();
+    });
+  }
+  // cut file for the plate: its outline and the four rivet holes, actual size (inches)
+  function plateSvg(T, P) {
+    const B = T._lo || T, ppi = B.pxPerInch || 60, b = plateBox(B, P), f = (v) => (v / ppi).toFixed(4), hole = (RIVET_DIA_IN * 0.55) / 2;
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${f(b.w + ppi * 0.5)}in" height="${f(b.h + ppi * 0.5)}in" viewBox="0 0 ${f(b.w + ppi * 0.5)} ${f(b.h + ppi * 0.5)}">\n` +
+      `<!-- ${B.product} Riveted Plate: ${f(b.w)} x ${f(b.h)} in, 4 rivet holes ${(hole * 2).toFixed(3)} in -->\n<g fill="none" stroke="#000" stroke-width="0.002" transform="translate(0.25 0.25)">\n` +
+      `<rect x="0" y="0" width="${f(b.w)}" height="${f(b.h)}" rx="${f(b.r)}" ry="${f(b.r)}"/>\n` +
+      b.rivets.map(([x, y]) => `<circle cx="${f(x - b.x)}" cy="${f(y - b.y)}" r="${hole.toFixed(4)}"/>`).join("\n") + "\n</g>\n</svg>\n";
+  }
   function renderTemplate(T, mats, opts) {
     const cv = makeCanvas(T.w, T.h), ctx = cv.getContext("2d"), ppi = T.pxPerInch || 60;
     // mats = [back panel, camo base, camo mid, camo top]; body fill first, then the camo pieces
     ctx.fillStyle = matStyle(ctx, mats[0], ppi); ctx.fillRect(0, 0, T.w, T.h); ctx.fillStyle = grain(ctx); ctx.fillRect(0, 0, T.w, T.h);
     if (opts.colorblock && T.frameImg) drawColorBlock(ctx, T, opts.colorblock, ppi);
     if (opts.perf && T.frameImg) drawPerforation(ctx, T, opts.perf, ppi);
+    if (opts.plate && T.frameImg && T.logo) drawRivetedPlate(ctx, T, opts.plate, ppi);
     if (opts.backMat && T.patternImgs && T.patternImgs.back) maskFill(ctx, T, T.patternImgs.back, matStyle(ctx, opts.backMat, ppi), false);   // logo pattern: back panel in its own leather
     T.slotImgs.forEach((im, i) => { if (im) maskFill(ctx, T, im, matStyle(ctx, mats[(i + 1) % mats.length], ppi), !T.printed); });   // printed camo: no raised edges
     if (T.slotImgs.length && !T.printed && (!T.design || T.design === "flag") && opts.camoStitch !== false) drawCamoStitches(ctx, T, mats, ppi);   // sewn camo and the flag: zigzag round every shape
@@ -1895,7 +1942,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       const L = numberLayout(T, opts.number, T.pxPerInch || 60), s = opts.logoScale / 2.2;
       drawLogo(ctx, L.cx, L.logoY, Math.min(L.B.w * 0.68, L.logoW * 1.6) * s, L.logoW * s, mats[0], { tint: opts.oneColor ? pickThread({ body: mats[0], accent: mats[1], trim: mats[2], extra: mats[3] }) : null });
     }
-    if (T.logo && LOGO.canvas && (!T.patternImgs || (opts.pattern && opts.pattern.emboss)) && !opts.noLogo && (!T.patch || opts.perf)) {
+    if (T.logo && LOGO.canvas && (!T.patternImgs || (opts.pattern && opts.pattern.emboss)) && !opts.noLogo && (!T.patch || opts.perf || opts.plate)) {
       const s = opts.logoScale, g = T.logoGround >= 0 ? mats[(T.logoGround + 1) % mats.length] : mats[0];
       const c = { body: mats[0], accent: mats[1], trim: mats[2], extra: mats[3] };
       // T.logos: more than one logo spot (painted blade: one on each side; painted mallet: on the tab, upside down)
@@ -2099,6 +2146,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     painted: () => ["Back / sides"],
     colorblock: () => ["Top leather", "Bottom leather", "Back leather"],
     perforated: () => ["Leather", "Underlay"],
+    riveted: () => ["Leather", "Plate"],
     camotext: () => ["Background", "Camo 1", "Camo 2", "Letter outline"],
     patch: () => ["Body", "Bottom patch", "Top patch"],
     flagtext: () => ["Background", "Letter outline"],
@@ -2168,6 +2216,16 @@ export function createStudio({ materials, furs, templates, proofs }) {
       specs.push({ tpl: T.id, product: T.product, name: "Perforated", design: `${T.product} · Perforated`, cw, kind: "perforated",
         roles: [{ label: "Leather", mat: light }, { label: "Underlay", mat: under }], perf: { ...PERF_DEFAULT } });
     };
+    // Riveted Plate: like Perforated, the club's lightest leather with its darkest colour as the plate; one colourway
+    const pushPlate = (T, cw) => {
+      if (cw !== tways[0][0] || !PERF_MODE[T.product]) return;
+      if (T.product === "Valuables Pouch" ? T.id !== "patch-valuables-pouch" : !/^exotic-/.test(T.id)) return;
+      const pool = [...picks.map(smoothFor), WHITE];
+      const light = pool.filter((m) => lum(m.rgb) > 0.72).sort((a, b) => lum(b.rgb) - lum(a.rgb))[0] || WHITE;
+      const dark = picks.map(smoothFor).filter((m) => dE(m.rgb, light.rgb) > 40).sort((a, b) => lum(a.rgb) - lum(b.rgb))[0] || NAVY;
+      specs.push({ tpl: T.id, product: T.product, name: "Riveted Plate", design: `${T.product} · Riveted Plate`, cw, kind: "riveted",
+        roles: [{ label: "Leather", mat: light }, { label: "Plate", mat: dark }], plate: { ...PLATE_DEFAULT } });
+    };
     const specs = [];
     // quilted: a leather / thread pairing for each pattern, spread across the picks so no two match;
     // the two usual colourways first, then every other pick-on-pick (or white / black thread) pairing,
@@ -2204,7 +2262,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
         });
         return;
       }
-      else if (kind === "exotic") { r = [special[cw].body]; pushPerf(T, cw); if (T.product === "Alignment Stick Cover") pushPin(T, cw); else pushColorBlock(T, cw); }   // alignment stick has no quilted layout
+      else if (kind === "exotic") { r = [special[cw].body]; pushPerf(T, cw); pushPlate(T, cw); if (T.product === "Alignment Stick Cover") pushPin(T, cw); else pushColorBlock(T, cw); }   // alignment stick has no quilted layout
       else if (kind === "stripes") r = [special.stripes[cw].body, ...special.stripes[cw].stripes];
       else if (kind === "tartan") r = [special.tartan[cw].body, ...special.tartan[cw].threads];
       else if (kind === "flag") r = [special.flag[cw].blue, special.flag[cw].red, special.flag[cw].white];
@@ -2234,7 +2292,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
         if (lum(c2.rgb) < lum(c1.rgb)) { const t = c1; c1 = c2; c2 = t; }   // the darker logo colour leads and outlines (Oakmont: green)
         r = [w.body, c1, c2, c1];
       }
-      else if (kind === "patch" && pushPerf(T, cw) === "skip") return;
+      else if (kind === "patch" && (pushPerf(T, cw), pushPlate(T, cw)) === "skip") return;
       else if (kind === "patch") {   // A: dark body (Peachtree navy), B: light body; ring in a club colour; tan top patch, engraved
         const w = special.scatter.A, body = cw === "A" ? w.ink : w.body;
         const lp = (LOGO.palette || []).filter((c) => { const l = toLab(c.rgb)[0]; return l < 90 && l > 8; }).sort((a, b) => b.share - a.share).map((c) => nearestSmooth(c.hex));
@@ -2388,11 +2446,13 @@ export function createStudio({ materials, furs, templates, proofs }) {
     if (spec.kind === "custom") return renderCustom(T, P, spec, fur, flatDpi);
     if (flatDpi) T = await hiTemplate(T60, flatDpi);
     CUR = { mats: r };
-    let mats, thread = null, stripes = null, tartan = null, pattern = null, paint = null, camotext = null, patch = null, quilt = null, pinstripe = null, stockPrint = null, number = null, backMat = null, colorblock = null, perf = null;
+    let mats, thread = null, stripes = null, tartan = null, pattern = null, paint = null, camotext = null, patch = null, quilt = null, pinstripe = null, stockPrint = null, number = null, backMat = null, colorblock = null, perf = null, plate = null;
     switch (spec.kind) {
       case "quilted": mats = [r[0], r[0], r[0], r[0]]; thread = r[1].hex; quilt = { pattern: "diamond", size: 1, ...(spec.quilt || {}) }; break;
       case "pinstripe": mats = [r[0], r[0], r[0], r[0]]; pinstripe = { gap: 0.4, width: 0.025, ...(spec.pinstripe || {}), color: r[1].hex }; break;
       case "exotic": mats = [r[0], r[0], r[0], r[0]]; break;
+      case "riveted": { mats = [r[0], r[0], r[0], r[0]]; plate = { ...PLATE_DEFAULT, ...(spec.plate || {}), plate: r[1] || NAVY };
+        const T0 = T._lo || T; if (T0.frameImg) { const b = plateBox(T0, plate); logoScale = Math.min(logoScale || 2.2, b.logoIn / ((T0.logo.w || 68.92) / (T0.pxPerInch || 60))); } break; }
       case "perforated": mats = [r[0], r[0], r[0], r[0]]; perf = { ...PERF_DEFAULT, ...(spec.perf || {}), under: r[1] || NAVY, logoScale: spec.logoScale || logoScale || 2.2 }; break;
       case "colorblock": { const bk = r[2] || r[0]; mats = [bk, bk, bk, bk]; colorblock = { ...COLORBLOCK_DEFAULT, ...(spec.colorblock || {}), top: r[0], bottom: r[1] || r[0], logoScale: spec.logoScale || logoScale || 1 }; break; }
       case "stripes": mats = [r[0], r[0], r[0], r[0]]; stripes = r.slice(1); break;
@@ -2424,7 +2484,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     STROKE = spec.logoStroke && spec.logoStroke.width > 0 ? spec.logoStroke : null; PPI = T.pxPerInch || 60;
     let flat;
     PXK = (T.pxPerInch || 60) / 60;
-    try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, stockPrint, number, backMat, colorblock, perf, handles: handleRole && handleRole.mat }); }
+    try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, stockPrint, number, backMat, colorblock, perf, plate, handles: handleRole && handleRole.mat }); }
     finally { ACTIVE = null; STROKE = null; PXK = 1; }
     if (flatDpi) return { flat, dpi: T.pxPerInch };
     const canvas = P ? renderProof(P, flat, fur, handleRole && handleRole.mat) : flat;
@@ -2685,6 +2745,12 @@ export function createStudio({ materials, furs, templates, proofs }) {
     loadBlob, processLogo, eraseAt, undoErase, resetLogo, nearest, generate, sheet,
     plan, renderSpec, renderFlat, restoreLogo, matById, toneMark,
     setCustomArt, customArt, customTemplate, customProducts, fitCustomArt,
+    // Riveted Plate: the plate's cut file (outline + rivet holes)
+    async plateCutFile(spec) {
+      const T = templates.find((t) => t.id === spec.tpl); if (!T) return null;
+      await loadTemplateAssets(T);
+      return plateSvg(T, { ...PLATE_DEFAULT, ...(spec.plate || {}) });
+    },
     // Perforated: the laser file (SVG, inches) and the hole count for a design
     async perforation(spec, logoScale = 2.2) {
       const T = templates.find((t) => t.id === spec.tpl); if (!T) return null;
