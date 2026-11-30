@@ -187,7 +187,36 @@ function extendToPanels(T) {
     if (T.camoMaskImg) T.camoMaskImg = ext(T.camoMaskImg);
   } catch (e) { /* keep the template's own masks if anything goes wrong */ }
 }
+/* Memory: every product x design template keeps its masks as full-size images (several MB each), and every
+   product's 3D proof keeps its view maps. A big session touches hundreds of templates, so only the most recently
+   used ones stay loaded (fewer on tablets and phones); the rest are dropped and simply load again when needed. */
+const LOW_MEM = typeof navigator !== "undefined" && (/Silk|; KF[A-Z]{2,}|Android|Mobile/i.test(navigator.userAgent || "") || (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4));
+const KEEP = { tpl: LOW_MEM ? 6 : 60, proof: LOW_MEM ? 3 : 14 };
+const ASSET_USE = new Map(), ASSET_BUSY = new Map();   // template / proof -> last use; -> drawings using it now
+let ASSET_CLOCK = 0;
+const touchAsset = (o) => { if (o) ASSET_USE.set(o, ++ASSET_CLOCK); };
+const TPL_FIELDS = ["frameImg", "slotImgs", "furImg", "handlesImg", "quiltShadeImg", "stripeMaskImg", "quiltStitchImg", "camoMaskImg", "camoTile", "patternImgs", "paintImgs", "paintBox", "tartanImgs"];
+function unloadAsset(o) {
+  o.ready = null;
+  if (o.views) {   // a proof
+    o.views.forEach((v) => { v.basePx = null; v.uvArr = null; });
+    o.furPx = null; o.overlayImg = null; o.handlesPx = null;
+  } else {   // a template, and everything worked out from its masks
+    TPL_FIELDS.forEach((k) => { o[k] = null; });
+    Object.keys(o).forEach((k) => { if (k[0] === "_" && k !== "_lo") delete o[k]; });
+  }
+}
+function trimAssets() {
+  const kinds = { tpl: [], proof: [] };
+  ASSET_USE.forEach((t, o) => (o.views ? kinds.proof : kinds.tpl).push([t, o]));
+  Object.entries(kinds).forEach(([k, list]) => {
+    if (list.length <= KEEP[k]) return;
+    list.sort((a, b) => a[0] - b[0]);
+    for (const [, o] of list.slice(0, list.length - KEEP[k])) { if (ASSET_BUSY.get(o)) continue; unloadAsset(o); ASSET_USE.delete(o); }
+  });
+}
 function loadTemplateAssets(T) {
+  touchAsset(T);
   if (T.ready) return T.ready;
   T.ready = (async () => {
     const dir = T.dir;
@@ -248,6 +277,7 @@ function loadTemplateAssets(T) {
 }
 
 function loadProofAssets(P) {
+  touchAsset(P);
   if (P.ready) return P.ready;
   P.ready = (async () => {
     const dir = P.dir;
@@ -566,7 +596,7 @@ function quiltImages(T, pattern, size) {
     }
   }
   const out = { shade: sh, stitch: st, perf };
-  if (!T._lo) quiltGen.set(key, out);   // print-size ones are too big to keep
+  if (!T._lo) { quiltGen.set(key, out); if (quiltGen.size > (LOW_MEM ? 4 : 40)) quiltGen.delete(quiltGen.keys().next().value); }   // print-size ones are too big to keep; a few at a time
   return out;
 }
 function drawQuiltThread(ctx, T, color, gen) {
@@ -810,7 +840,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     }
     x.putImageData(d, 0, 0);
     recolorCache.set(key, c);
-    if (recolorCache.size > 24) recolorCache.delete(recolorCache.keys().next().value);
+    if (recolorCache.size > (LOW_MEM ? 6 : 24)) recolorCache.delete(recolorCache.keys().next().value);
     return c;
   }
   const mergeMaps = (base, own) => {
@@ -1238,7 +1268,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const c = makeCanvas(img.width, img.height), x = c.getContext("2d"); x.drawImage(img, 0, 0);
     const d = x.getImageData(0, 0, c.width, c.height), p = d.data, rgb = colors.map(hexToRgb);
     for (let i = 0; i < p.length; i += 4) { const l = Math.round(p[i] / 80), k = l === 0 ? 2 : l === 1 ? 1 : 0; p[i] = rgb[k][0]; p[i + 1] = rgb[k][1]; p[i + 2] = rgb[k][2]; p[i + 3] = 255; }
-    x.putImageData(d, 0, 0); camoCache.set(key, c); return c;
+    x.putImageData(d, 0, 0); camoCache.set(key, c); if (camoCache.size > 8) camoCache.delete(camoCache.keys().next().value); return c;
   }
   // set like the OAKMONT layer in the Oakmont file: NFL Bears Throwback at 81% width, gaps 12.8% of the letter height,
   // camo = that file's "Camo Top Layer" art laid over the front panel, outline round the outside of the letters
@@ -2024,7 +2054,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       x.fillStyle = p; x.fillRect(0, 0, w, h);
       data = x.getImageData(0, 0, w, h).data;
     }
-    furPxCache.set(key, data);
+    furPxCache.set(key, data); if (furPxCache.size > 6) furPxCache.delete(furPxCache.keys().next().value);
     return data;
   }
   // where the fur lining is on the flat (alpha), so the proof keeps it its true colour
@@ -2513,7 +2543,14 @@ export function createStudio({ materials, furs, templates, proofs }) {
   async function renderFlat(spec, opts, dpi = 300) {
     return renderSpec(spec, { ...opts, flatDpi: dpi });
   }
-  async function renderSpec(spec, { oneColor, logoScale, fur, flatDpi }) {
+  // the templates / proof a drawing uses stay loaded while it runs; afterwards the least recently used are let go
+  async function renderSpec(spec, opts) {
+    const T = templates.find((t) => t.id === spec.tpl), P = T && proofs.find((p) => p.name === T.product), held = [T, P].filter(Boolean);
+    held.forEach((o) => ASSET_BUSY.set(o, (ASSET_BUSY.get(o) || 0) + 1));
+    try { return await renderSpecNow(spec, opts); }
+    finally { held.forEach((o) => { const n = (ASSET_BUSY.get(o) || 1) - 1; if (n) ASSET_BUSY.set(o, n); else ASSET_BUSY.delete(o); }); trimAssets(); }
+  }
+  async function renderSpecNow(spec, { oneColor, logoScale, fur, flatDpi }) {
     let T = templates.find((t) => t.id === spec.tpl);
     if (!T) return null;
     const T60 = T;

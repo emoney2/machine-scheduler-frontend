@@ -23,7 +23,7 @@ const tileBg = (m) =>
 
 /** Mounts an existing <canvas> element (rendered by the engine) into the React tree. */
 // Low-memory devices (Fire tablets, phones): only the designs on screen keep their full-size pictures in memory.
-// The rest are parked as compressed files (the proof as the same JPEG the PDF uses, the flat as PNG) and unpacked
+// The rest are parked as compressed files (the proof as the same JPEG the PDF uses, the flat as a high-quality JPEG) and unpacked
 // again when they come on screen or go into a save, so a big session doesn't run the browser out of memory.
 const LOWMEM = typeof navigator !== "undefined" && (/Silk|; KF[A-Z]{2,}|Android|Mobile/i.test(navigator.userAgent || "") || (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4));
 const PARKED = new Map();   // design uid -> { proof: Blob, flat: Blob | null }
@@ -234,6 +234,7 @@ function HeadcoverStudioInner() {
   const [sessions, setSessions] = useState([]);
   const [designs, setDesigns] = useState([]);         // [{uid, spec, locked, canvas, flat, thumb}]
   const [idx, setIdx] = useState(0);
+  const idxRef = useRef(0); idxRef.current = idx;
   const [variant, setVariant] = useState(0);
   const [flatView, setFlatView] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -516,6 +517,12 @@ function HeadcoverStudioInner() {
       const r = await s.renderSpec(d.spec, optsFor(d.spec, o));
       if (seq !== renderSeq.current) return;
       if (!r) continue;
+      const at = list.indexOf(d);
+      if (LOWMEM && Math.abs(at - idxRef.current) > 1) {   // off screen on a tablet: straight to compressed files, nothing big kept
+        const thumb = thumbOf(r.canvas, 200), proof = await blobOf(r.canvas, "image/jpeg", 0.92), flat = await blobOf(r.flat, "image/jpeg", 0.92);
+        r.canvas.width = r.canvas.height = 0; r.flat.width = r.flat.height = 0;
+        if (proof) { PARKED.set(d.uid, { proof, flat }); setDesigns((cur) => cur.map((x) => (x.uid === d.uid ? { ...x, canvas: null, flat: null, parked: true, thumb } : x))); continue; }
+      }
       setDesigns((cur) => cur.map((x) => (x.uid === d.uid ? { ...x, canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200) } : x)));
     }
     setBusy(false);
@@ -587,7 +594,7 @@ function HeadcoverStudioInner() {
         const c = d.canvas, f = d.flat; parking.current.add(d.uid);
         (async () => {
           try {
-            const proof = await blobOf(c, "image/jpeg", 0.92), flat = f ? await blobOf(f, "image/png") : null;
+            const proof = await blobOf(c, "image/jpeg", 0.92), flat = f ? await blobOf(f, "image/jpeg", 0.92) : null;
             if (proof) { PARKED.set(d.uid, { proof, flat });
               setDesigns((p) => p.map((x) => (x.uid === d.uid && x.canvas === c ? { ...x, canvas: null, flat: null, parked: true } : x))); }
           } finally { parking.current.delete(d.uid); }
