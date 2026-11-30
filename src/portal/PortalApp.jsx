@@ -649,8 +649,7 @@ function Dashboard({ me, onMe, onSignOut }) {
         <main className="pt-dash-main">
           <h1 className="pt-title">{label}</h1>
           {section === "designs" ? <Designs me={me} /> : null}
-          {section === "open" ? <div className="pt-empty-state">Nothing in production right now.</div> : null}
-          {section === "past" ? <div className="pt-empty-state">Your club's past orders will show here, with a one tap reorder.</div> : null}
+          {section === "open" || section === "past" ? <Orders me={me} which={section} /> : null}
           {section === "team" ? <Team me={me} /> : null}
           {section === "logos" ? <Logos me={me} onMe={onMe} /> : null}
           {section === "details" ? <ClubDetails me={me} onMe={onMe} /> : null}
@@ -776,6 +775,114 @@ function Designs({ me }) {
             </button>
             <button type="button" className="pt-btn pt-btn-small" disabled={busy || !note.trim()} onClick={() => review(asking, "changes", note)}>
               Send request
+            </button>
+          </div>
+        </Modal>
+      ) : null}
+    </>
+  );
+}
+
+function Orders({ me, which }) {
+  const [orders, setOrders] = useState(null);
+  const [again, setAgain] = useState(null);
+  const [qty, setQty] = useState("");
+  const [note, setNote] = useState("");
+  const [sent, setSent] = useState("");
+  const { busy, error, setError, run } = useSubmit();
+
+  useEffect(() => {
+    api("orders").then(setOrders).catch((e) => {
+      setOrders({ open: [], past: [] });
+      setError(e.message);
+    });
+  }, [setError]);
+
+  function startReorder(o) {
+    setAgain(o);
+    setQty(String(o.quantity || ""));
+    setNote("");
+    setSent("");
+    setError("");
+  }
+
+  async function sendReorder() {
+    const r = await run(() => api(`orders/${encodeURIComponent(again.number)}/reorder`, { method: "POST", body: { quantity: qty, note } }));
+    if (r) {
+      setSent(again.number);
+      setAgain(null);
+    }
+  }
+
+  if (orders === null) return <p className="pt-note">Loading</p>;
+  const list = orders[which] || [];
+  if (!list.length) {
+    return (
+      <>
+        <div className="pt-empty-state">
+          {which === "open"
+            ? `Nothing in production for ${me.club.name} right now. When you place an order, you can follow it here.`
+            : `No past orders yet. Once an order ships, it shows up here and you can reorder it in one tap.`}
+        </div>
+        <ErrorLine error={error} />
+      </>
+    );
+  }
+  return (
+    <>
+      {sent ? <p className="pt-flash">Reorder sent. Justin will confirm the details with you.</p> : null}
+      <div className="pt-orders">
+        {list.map((o) => (
+          <article className="pt-order" key={o.number}>
+            <div className="pt-order-pic">
+              {o.imageUrl ? <img src={o.imageUrl} alt={o.design || `Order ${o.number}`} loading="lazy" /> : <span>{o.product || o.number}</span>}
+            </div>
+            <div className="pt-order-body">
+              <div className="pt-design-head">
+                <h2 className="pt-order-name">{o.design || o.product}</h2>
+                <span className={`pt-badge pt-badge-${o.status === "shipped" ? "approved" : "waiting"}`}>
+                  {o.status === "shipped" ? "Shipped" : "In production"}
+                </span>
+              </div>
+              <p className="pt-meta">
+                {[o.design ? o.product : "", o.quantity ? `${o.quantity} pcs` : "", `Order ${o.number}`].filter(Boolean).join(", ")}
+              </p>
+              <p className="pt-meta">
+                {o.date ? `Ordered ${when(o.date)}` : ""}
+                {o.status === "shipped" && o.shipDate ? `${o.date ? ". " : ""}Shipped ${when(o.shipDate)}` : ""}
+                {o.status !== "shipped" && o.dueDate ? `${o.date ? ". " : ""}Expected to ship by ${when(o.dueDate)}` : ""}
+              </p>
+              {o.status === "shipped" ? (
+                <div className="pt-design-actions">
+                  <button type="button" className="pt-btn pt-btn-small" onClick={() => startReorder(o)}>
+                    Reorder
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          </article>
+        ))}
+      </div>
+      <ErrorLine error={error} />
+      {again ? (
+        <Modal title={`Reorder ${again.design || again.product}`} onClose={() => setAgain(null)}>
+          <p>
+            Same design as order {again.number}{again.quantity ? `, which was ${again.quantity} pieces` : ""}. We'll confirm pricing and timing with you before
+            anything starts.
+          </p>
+          <Field label="How many">
+            <input className="pt-input" inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value.replace(/[^0-9]/g, ""))} autoFocus />
+          </Field>
+          <Field label="Anything to change?" hint="Optional. New colors, a date you need them by, and so on.">
+            <textarea className="pt-input pt-textarea" rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
+          </Field>
+          <ErrorLine error={error} />
+          <div className="pt-row" style={{ marginTop: 16 }}>
+            <button type="button" className="pt-btn pt-btn-small pt-btn-quiet" onClick={() => setAgain(null)}>
+              Cancel
+            </button>
+            <button type="button" className="pt-btn pt-btn-small" disabled={busy || !Number(qty)} onClick={sendReorder}>
+              Send reorder
             </button>
           </div>
         </Modal>

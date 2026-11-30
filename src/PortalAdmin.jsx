@@ -14,6 +14,7 @@ const KIND = {
   club_updated: { title: "Club changed their details", yes: "Got it", yesAction: "dismiss" },
   design_approved: { title: "Design approved", yes: "Got it", yesAction: "dismiss" },
   design_changes: { title: "Changes requested", yes: "Done, I updated it", yesAction: "dismiss" },
+  reorder: { title: "Reorder", yes: "Done, I entered it", yesAction: "dismiss" },
 };
 
 const S = {
@@ -70,6 +71,10 @@ function Alert({ a, onDecide, busy }) {
     detail = `${personName(m)} wants changes to ${a.payload.designNo}:`;
     extra.push(`"${a.payload.note}"`);
     extra.push("Open it in the Headcover Studio by its number and save. The new version shows up in their portal.");
+  } else if (a.kind === "reorder") {
+    detail = `${personName(m)} wants ${a.payload.quantity} more of ${a.payload.design || "order " + a.payload.orderNo} (${a.payload.product || ""}), from order ${a.payload.orderNo}. Last time: ${a.payload.lastQuantity || "?"}.`;
+    if (a.payload.note) extra.push(`"${a.payload.note}"`);
+    if (m && m.email) extra.push(m.email);
   } else if (a.kind === "club_updated") detail = `${personName(m)} changed ${(a.payload.changes || []).join(", ")}. ${a.payload.synced && a.payload.synced.indexOf("Directory") === 0 ? `Updated in ${a.payload.synced}.` : "Update the Directory by hand."}`;
   else if (a.kind === "moved") detail = `${personName(m)} moved from ${a.payload.fromClub || "another club"}. ${a.payload.fromClub || "Their old club"} has someone new to win over.`;
   else if (a.kind === "new_member") detail = `${personName(m)}, ${m && m.email} (${a.payload.how || "joined"})`;

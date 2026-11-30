@@ -4,6 +4,7 @@ export const NAV_LINKS = [
   { to: "/",                  label: "Scheduler" },
   { to: "/order",             label: "Order Submission" },
   { to: "/customers",         label: "Customers" },
+  { to: "/portal-admin",      label: "Client Portal" },
   { to: "/inventory",         label: "Inventory" },
   { to: "/inventory-ordered", label: "Inventory Ordered" },
   { to: "/digitizing",        label: "Digitizing" },

@@ -337,3 +337,23 @@ select.pt-input {
   .pt-design-pic { aspect-ratio: 1.4; }
   .pt-design-actions .pt-btn { flex: 1 1 auto; justify-content: center; }
 }
+
+/* Orders from the Production Orders sheet */
+.pt-orders { display: flex; flex-direction: column; gap: 12px; }
+.pt-order {
+  display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 18px; align-items: start;
+  background: var(--pt-surface); border: 1px solid var(--pt-soft-line); border-radius: var(--pt-radius); padding: 14px;
+}
+.pt-order-pic {
+  display: flex; align-items: center; justify-content: center; aspect-ratio: 1; background: #f4f4f2;
+  border: 1px solid var(--pt-soft-line); overflow: hidden; color: var(--pt-muted); font-size: 13px; text-align: center; padding: 4px;
+}
+.pt-order-pic img { width: 100%; height: 100%; object-fit: contain; }
+.pt-order-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.pt-order-name { font-family: var(--pt-font-head); font-weight: 500; font-size: 21px; margin: 0; letter-spacing: 0.3px; overflow-wrap: anywhere; }
+.pt-flash { margin: 0 0 14px; padding: 10px 14px; background: #000; color: #fff; font-size: 15px; }
+@media (max-width: 520px) {
+  .pt-order { grid-template-columns: 84px minmax(0, 1fr); gap: 12px; padding: 12px; }
+  .pt-order-name { font-size: 19px; }
+  .pt-order .pt-design-actions .pt-btn { flex: 0 0 auto; }
+}
