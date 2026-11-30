@@ -112,7 +112,8 @@ export async function loadStudioData(base) {
 }
 
 const CAMO_ASSETS = { tile: null, font: null };
-let OE_DIGITS = null;   // Old English digits: { '0': {w, d}, ... } in units where 1000 = number height
+let OE_DIGITS = null;   // Old English glyphs: { '0': {w, d}, 'A': ... } in units where 1000 = number height
+// (digits traced from the reference sheet, X from New Rocker, the other letters and & from UnifrakturMaguntia, both OFL)
 const PATCH_FONTS = { p: null };
 // The design-area masks in the templates (camo shapes, logo-pattern / number areas, stripe areas, painted areas) stop
 // a little short of the panel outline in places. Grow each one out to the panel's edge, never across into another
@@ -217,7 +218,7 @@ function loadTemplateAssets(T) {
         ...NUMBER_FONTS.filter((f) => f[3]).map(([, , fam, file]) =>
           new FontFace(fam, "url(" + dir + "../../fonts/" + file + ")").load().then((f) => { document.fonts.add(f); return f; }).catch(() => null)),
         // Old English digits 0-9 as outlines (traced from the reference sheet), drawn as shapes, not a font
-        fetch(dir + "../../fonts/oldenglish-digits.json").then((r) => r.json()).then((j) => { OE_DIGITS = j; }).catch(() => null)]);
+        fetch(dir + "../../fonts/oldenglish-glyphs.json").then((r) => r.json()).then((j) => { OE_DIGITS = j; }).catch(() => null)]);
       await CAMO_ASSETS.vint;
     }
     if (T.paint) {   // painted course: where the painting goes (front panel / every panel) and each area's box
@@ -1355,12 +1356,12 @@ export function createStudio({ materials, furs, templates, proofs }) {
       const R = T.w + T.h;
       leatherPiece(ctx, T, (x) => { x.save(); x.translate(L.cx, L.bandY); x.rotate(L.ang); x.fillRect(-R, -L.bw / 2, 2 * R, L.bw); x.restore(); }, bandMat, ppi, front);
     }
-    // the number's shape: Old English digits from their outlines; letters other than X fall back to the vintage serif
+    // the number's shape: Old English digits and letters from their outlines (anything else falls back to the vintage serif)
     const o = N.outline == null ? 0.18 * ppi : N.outline * ppi;   // the bigger leather layer under the number
-    const oe = (N.font || "oldenglish") === "oldenglish" && OE_DIGITS && [...L.text].every((ch) => OE_DIGITS[ch]);
+    const oe = (N.font || "oldenglish") === "oldenglish" && OE_DIGITS && [...L.text].every((ch) => ch === " " || OE_DIGITS[ch]);
     let gw, shapeAt;
     if (oe) {
-      const gap = 70, gl = [...L.text].map((ch) => OE_DIGITS[ch]); gw = gl.reduce((a, g) => a + g.w, 0) + gap * (gl.length - 1);
+      const gap = 70, gl = [...L.text].map((ch) => (ch === " " ? { w: 230, d: "" } : OE_DIGITS[ch])); gw = gl.reduce((a, g) => a + g.w, 0) + gap * (gl.length - 1);
       shapeAt = (k, x0, y0) => { const p = new Path2D(); let xx = x0; gl.forEach((g) => { p.addPath(new Path2D(g.d), new DOMMatrix([k, 0, 0, k, xx, y0])); xx += (g.w + gap) * k; }); return p; };
     } else {
       const fam = (NUMBER_FONTS.find((f) => f[0] === N.font && f[2]) || NUMBER_FONTS.find((f) => f[2]))[2];
