@@ -200,8 +200,15 @@ function ImportCustomers({ onDone }) {
                     onChange={(e) => setPicked((p) => ({ ...p, [c.company]: e.target.checked }))} aria-label={`Include ${c.company}`} />
                 </td>
                 <td style={cell}><b>{c.company}</b></td>
-                <td style={cell}>{c.contact}<br /><span style={S.meta}>{c.email || "no email"}</span>
-                  {c.others && c.others.length ? <><br /><span style={S.meta}>also {c.others.join(", ")}</span></> : null}</td>
+                <td style={cell}>
+                  {c.contactFits ? <>{c.contact}<br /></> : null}
+                  <span style={S.meta}>{c.email || "no email"}</span>
+                  {c.others && c.others.length ? <><br /><span style={S.meta}>also gets a login: {c.others.join(", ")}</span></> : null}
+                  {c.billingOnly && c.billingOnly.length ? <><br /><span style={S.meta}>billing only, no login: {c.billingOnly.join(", ")}</span></> : null}
+                  {!c.contactFits && c.contact ? (
+                    <><br /><span style={{ ...S.meta, color: "#8a5a00" }}>Directory says {c.contact}, but that's not this email. They'll add their name when they sign in.</span></>
+                  ) : null}
+                </td>
                 <td style={cell}>{[c.city, c.state].filter(Boolean).join(", ")}</td>
                 <td style={cell}>{c.lastOrder ? when(c.lastOrder) : ""}</td>
                 <td style={cell}>{c.why}</td>
