@@ -5,6 +5,7 @@ import {
   loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, COLORBLOCK_DEFAULT, PERF_DEFAULT, PLATE_DEFAULT, PATCH_LINE, roleLine, roleAllowsPatchLeather, PAINT_DEFAULT, CAMOTEXT_DEFAULT, PATCH_DEFAULT, PATCH_ENGRAVE_DEFAULT, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
 } from "./headcoverStudio/engine";
 import { howItsMade, drawHowMade } from "./headcoverStudio/howmade";
+import { artPreview, productFromName } from "./headcoverStudio/artpreview";
 import { matchInventory } from "./headcoverStudio/inventory";
 import { saveSession, getSession, deleteSession, listSessions, newId, packSpec, unpackSpec, thumbOf } from "./headcoverStudio/sessions";
 import { putJob, deleteJob, listJobs, shareToken as shareToken_, isOffline } from "./headcoverStudio/outbox";
@@ -679,43 +680,81 @@ function HeadcoverStudioInner() {
     renderAll(list, new Set(add.map((d) => d.uid)));
     showToast(`Added ${add.map((d) => d.spec.product).join(", ")}.`);
   };
-  const addCustomDesign = async (product, file, title) => {
-    if (!file) return;
-    const T = S.customTemplate(product);
-    if (!T) return showToast(`No ${product} template.`);
-    setCustomBusy(`Uploading ${file.name}…`);
-    try {
-      const a = await uploadCustomArt(file);
-      setCustomBusy("Lining it up with the pattern…");
-      const fit = await S.fitCustomArt(T.id, a.img);
-      const name = (title || "").trim() || "Custom art";
-      const spec = { tpl: T.id, product, name, design: `${product} · ${name}`, cw: "", kind: "custom",
+  /* Custom designs: the art is previewed right here (PNG / JPG / PSD) so each design shows up at once, while the
+     full file goes up to Drive in the background, one at a time. Several files can be added together; a product
+     named in the file name ("Hole7_Fairway.psd") is used, otherwise the one picked. */
+  const artUploads = useRef(new Map());   // design uid -> upload promise
+  const tmpReal = useRef(new Map());     // preview id -> the Drive file it became (an edit made mid-upload keeps the real one)
+  const uploadChain = useRef(Promise.resolve());
+  const [artPending, setArtPending] = useState(0);
+  const queueArtUpload = (duid, file, needFit) => {
+    setArtPending((n) => n + 1);
+    const job = uploadChain.current.then(async () => {
+      try {
+        const a = await uploadCustomArt(file);
+        let fit = null, tpl = null, was = null;
+        setDesigns((p) => p.map((d) => { if (d.uid !== duid) return d; tpl = d.spec.tpl; was = d.spec.custom && d.spec.custom.fileId; return d; }));
+        if (was && String(was).startsWith("tmp-")) tmpReal.current.set(was, { fileId: a.fileId, file: a.name, w: a.width, h: a.height, dpi: a.dpi });
+        if (needFit && tpl) fit = await S.fitCustomArt(tpl, a.img);
+        let changed = null;
+        setDesigns((p) => p.map((d) => {
+          if (d.uid !== duid) return d;
+          const C = { ...d.spec.custom, fileId: a.fileId, file: a.name, w: a.width, h: a.height, dpi: a.dpi, uploading: undefined, ...(fit ? { fit, fit0: fit } : {}) };
+          changed = { ...d.spec, custom: C };
+          return { ...d, spec: changed, orig: d.orig && d.orig.kind === "custom" ? { ...d.orig, custom: C } : d.orig };
+        }));
+        if (needFit && changed) { const r = await S.renderSpec(changed, optsFor(changed)); if (r) updateDesign(duid, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200) }); }
+      } catch (e) {
+        setDesigns((p) => p.map((d) => (d.uid === duid ? { ...d, spec: { ...d.spec, custom: { ...d.spec.custom, uploading: "failed" } } } : d)));
+        showToast(`${file.name}: ${e?.response?.data?.error || e.message || "the art didn't upload"}. Replace it in Edit.`);
+      } finally { artUploads.current.delete(duid); setArtPending((n) => n - 1); }
+    });
+    uploadChain.current = job;
+    artUploads.current.set(duid, job);
+    return job;
+  };
+  const addCustomDesigns = async (product, files, title) => {
+    const list = [...(files || [])]; if (!list.length) return;
+    const added = [];
+    for (const [i, file] of list.entries()) {
+      const prod = productFromName(file.name, S.customProducts()) || product, T = S.customTemplate(prod);
+      if (!T) { showToast(`No ${prod} template.`); continue; }
+      setCustomBusy(list.length > 1 ? `Reading ${i + 1} of ${list.length}…` : `Reading ${file.name}…`);
+      const pv = await artPreview(file), tmp = `tmp-${uid()}`;
+      if (pv) S.setCustomArt(tmp, pv.canvas);
+      const fit = pv ? await S.fitCustomArt(T.id, pv.canvas) : null;
+      const base = file.name.replace(/\.[a-z0-9]{2,4}$/i, "").replace(/[_-]+/g, " ").trim();
+      const name = list.length === 1 && (title || "").trim() ? title.trim() : base || "Custom art";
+      const spec = { tpl: T.id, product: prod, name, design: `${prod} · ${name}`, cw: "", kind: "custom",
         roles: [{ label: "Leather", mat: S.WHITE }],
-        custom: { fileId: a.fileId, file: a.name, w: a.width, h: a.height, dpi: a.dpi, fit, fit0: fit, status: "sketch", note: "" } };
+        custom: { fileId: tmp, file: file.name, w: pv ? pv.w : 0, h: pv ? pv.h : 0, dpi: 0, fit, fit0: fit, status: "sketch", note: "", uploading: "yes" } };
       const d = { uid: uid(), spec, orig: spec, locked: true };
-      const r = await S.renderSpec(spec, optsFor(spec));
-      if (r) Object.assign(d, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200) });
-      setDesigns((p) => { setIdx(p.length); return [...p, d]; });
-      setView("review"); setCustomOpen(false); setEditing(true); setPickRole(null);
-      showToast(`Added ${product} · ${name}. Check the fit in Edit.`);
-    } catch (e) {
-      showToast(e?.response?.data?.error || e.message || "That art couldn't be added.");
-    } finally { setCustomBusy(null); }
+      if (pv) { const r = await S.renderSpec(spec, optsFor(spec)); if (r) Object.assign(d, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200) }); }
+      added.push(d);
+      setDesigns((p) => { if (added.length === 1) setIdx(p.length); return [...p, d]; });
+      queueArtUpload(d.uid, file, !pv);
+    }
+    setCustomBusy(null);
+    if (!added.length) return;
+    setView("review"); setCustomOpen(false); setPickRole(null); setEditing(added.length === 1);
+    showToast(added.length === 1 ? `Added ${added[0].spec.design}. Check the fit in Edit. The art keeps uploading in the background.`
+      : `Added ${added.length} custom designs. The art keeps uploading in the background.`);
   };
   const setCustom = (patch) => cur && liveSpec({ ...cur.spec, custom: { ...cur.spec.custom, ...patch } });
   const setCustomFit = (patch) => cur && setCustom({ fit: { ...cur.spec.custom.fit, ...patch } });
   const replaceCustomArt = async (file) => {
     if (!cur || !file) return;
     const d0 = cur;
-    setCustomBusy(`Uploading ${file.name}…`);
+    setCustomBusy(`Reading ${file.name}…`);
     try {
-      const a = await uploadCustomArt(file);
-      const fit = await S.fitCustomArt(d0.spec.tpl, a.img);
-      const spec = { ...d0.spec, custom: { ...d0.spec.custom, fileId: a.fileId, file: a.name, w: a.width, h: a.height, dpi: a.dpi, fit, fit0: fit } };
+      const pv = await artPreview(file), tmp = `tmp-${uid()}`;
+      if (pv) S.setCustomArt(tmp, pv.canvas);
+      const fit = pv ? await S.fitCustomArt(d0.spec.tpl, pv.canvas) : d0.spec.custom.fit;
+      const spec = { ...d0.spec, custom: { ...d0.spec.custom, fileId: pv ? tmp : d0.spec.custom.fileId, file: file.name, w: pv ? pv.w : 0, h: pv ? pv.h : 0, dpi: 0, fit, fit0: fit, uploading: "yes" } };
       updateDesign(d0.uid, { spec, locked: true });
-      const r = await S.renderSpec(spec, optsFor(spec));
-      if (r) updateDesign(d0.uid, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200) });
-    } catch (e) { showToast(e?.response?.data?.error || e.message || "That art couldn't be added."); }
+      if (pv) { const r = await S.renderSpec(spec, optsFor(spec)); if (r) updateDesign(d0.uid, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200) }); }
+      queueArtUpload(d0.uid, file, !pv);
+    } catch (e) { showToast(e.message || "That art couldn't be added."); }
     finally { setCustomBusy(null); }
   };
   const customEditor = () => {
@@ -775,7 +814,9 @@ function HeadcoverStudioInner() {
     catch (e) { showToast(e.message || "That logo couldn't be used."); }
     finally { setAltBusy(false); }
   };
-  const liveSpec = (spec) => {
+  const liveSpec = (spec0) => {
+    const real = spec0.custom && tmpReal.current.get(spec0.custom.fileId);
+    const spec = real ? { ...spec0, custom: { ...spec0.custom, ...real, uploading: undefined } } : spec0;
     updateDesign(cur.uid, { spec, locked: true });
     patNext.current = { uid: cur.uid, spec };
     if (patBusy.current) return;
@@ -999,7 +1040,12 @@ function HeadcoverStudioInner() {
     const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
     const k = (H - band) / H, pw = W * k; g.drawImage(src, (W - pw) / 2, 0, pw, H - band);
     const sc = W / 1536;
-    drawHowMade(g, howItsMade(d.spec, furOf(d.spec)), 60 * sc, H - band - 6 * sc, W - 120 * sc, sc);
+    let logo = null;   // the logo as it sits on this design, for the strip's Logo row
+    try {
+      if (d.spec.altLogo && d.spec.altLogo.png) logo = await loadImage(d.spec.altLogo.png);
+      else if (S.hasLogo()) logo = S.logoWith(S.mergeMaps(S.logoMap(), d.spec.logoColors || []));
+    } catch { logo = null; }
+    drawHowMade(g, howItsMade(d.spec, furOf(d.spec)), 60 * sc, H - band - 6 * sc, W - 120 * sc, sc, logo);
     if (label) { g.font = `600 ${Math.round(18 * sc)}px Helvetica, Arial, sans-serif`; g.fillStyle = "#9a9a9a"; g.textBaseline = "alphabetic"; g.textAlign = "right"; g.fillText(label, W - 28 * sc, H - 16 * sc); }
     return new Promise((r) => c.toBlob(r, "image/jpeg", 0.92));
   };
@@ -1139,9 +1185,18 @@ function HeadcoverStudioInner() {
      The order form rebuilds the picked design's 300 dpi flat from the recipe on the computer that submits it. */
   useEffect(() => { try { localStorage.removeItem("hcs-flat-busy"); localStorage.removeItem("hcs-flat-dpi"); } catch { /* ignore */ } }, []);   // from the old flat-at-save version
 
+  const latestSave = useRef(null);
   const saveToFolder = async () => {
     const name = club.trim();
     if (!name) return showToast("Type the club name first. It picks the customer folder.");
+    if (artUploads.current.size) {   // custom art still going up: save once it's all in Drive (with this screen's latest state)
+      showToast(`Finishing ${artUploads.current.size} art upload${artUploads.current.size > 1 ? "s" : ""}, then saving…`, null, null, 60000);
+      await Promise.allSettled([...artUploads.current.values()]);
+      await new Promise((r) => setTimeout(r, 50));
+      return latestSave.current && latestSave.current();
+    }
+    const stuck = designs.filter((d) => d.spec.kind === "custom" && String(d.spec.custom?.fileId || "").startsWith("tmp-") && (d.locked || !designs.some((x) => x.locked)));
+    if (stuck.length) return showToast(`The art for ${stuck.map((d) => d.spec.name).join(", ")} didn't upload. Replace it in Edit, then save.`);
     const locked = designs.filter((d) => d.locked);
     const list = (locked.length ? locked : designs).filter(drawn);
     if (!list.length) return;
@@ -1223,6 +1278,7 @@ function HeadcoverStudioInner() {
   const pickLines = lines.filter((l) => patchOk || l !== PATCH_LINE);
   const lockedCount = designs.filter((d) => d.locked).length;
 
+  latestSave.current = saveToFolder;
   return (
     <div className={full ? "hcs hcs-full" : "hcs"} ref={rootRef}>
       <div className="hcs-head">
@@ -1461,7 +1517,7 @@ function HeadcoverStudioInner() {
                 </Carousel>
                 {cur && (
                   <div className="rv-meta">
-                    <div className="nm">{cur.spec.design}{cur.spec.kind === "custom" ? <span className={"dstat art-" + (cur.spec.custom?.status || "sketch")}>{ART_STATUS[cur.spec.custom?.status || "sketch"]}</span> : <span className="cw">Colorway {cur.spec.cw}</span>}
+                    <div className="nm">{cur.spec.design}{cur.spec.kind === "custom" ? <><span className={"dstat art-" + (cur.spec.custom?.status || "sketch")}>{ART_STATUS[cur.spec.custom?.status || "sketch"]}</span>{cur.spec.custom?.uploading === "yes" && <span className="cw">· art uploading…</span>}{cur.spec.custom?.uploading === "failed" && <span className="cw" style={{ color: "#b3261e" }}>· art didn't upload</span>}</> : <span className="cw">Colorway {cur.spec.cw}</span>}
                       {designLabel(cur) && <span className="dlabel">{designLabel(cur)}</span>}
                       {cur.letter && orders[cur.letter] ? <span className="dstat ordered">Ordered #{orders[cur.letter]}</span>
                         : cur.locked ? <span className="dstat approved">Approved</span> : <span className="dstat">Concept</span>}</div>
@@ -2008,15 +2064,15 @@ function HeadcoverStudioInner() {
           <div className="box custombox">
             <h3>Custom design</h3>
             <div className="small">Finished art already laid out on the pattern: a course drawing, hole map or mascot. PNG, JPG, PDF or PSD (the saved image is used; your file isn't changed). It goes in the PDF like the other designs; the order uses your full-size file as the flat.</div>
-            <div className="small" style={{ marginTop: 10 }}>Product</div>
+            <div className="small" style={{ marginTop: 10 }}>Product <span style={{ opacity: 0.7 }}>· used when the file name doesn't say (e.g. "Hole7_Fairway.psd" goes on the fairway)</span></div>
             <div className="lines" style={{ margin: "4px 0 10px", flexWrap: "wrap" }}>
               {S.customProducts().map((p) => <button key={p} className={customProduct === p ? "on" : ""} onClick={() => setCustomProduct(p)}>{p}</button>)}
             </div>
-            <input type="text" value={customTitle} onChange={(e) => setCustomTitle(e.target.value)} placeholder="Design name (Hole 7, Mascot…)" style={{ width: "100%", marginBottom: 10 }} />
+            <input type="text" value={customTitle} onChange={(e) => setCustomTitle(e.target.value)} placeholder="Design name (one file; with several, each is named from its file)" style={{ width: "100%", marginBottom: 10 }} />
             <div className="row" style={{ gap: 8 }}>
-              <label className={"filebtn primary" + (customBusy ? " disabled" : "")}>{customBusy || "Choose art file…"}
-                <input type="file" disabled={!!customBusy} accept=".png,.jpg,.jpeg,.pdf,.psd,image/png,image/jpeg,application/pdf" style={{ display: "none" }}
-                  onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; addCustomDesign(customProduct, f, customTitle).then(() => setCustomTitle("")); }} />
+              <label className={"filebtn primary" + (customBusy ? " disabled" : "")}>{customBusy || "Choose art files…"}
+                <input type="file" multiple disabled={!!customBusy} accept=".png,.jpg,.jpeg,.pdf,.psd,image/png,image/jpeg,application/pdf" style={{ display: "none" }}
+                  onChange={(e) => { const fs = [...e.target.files]; e.target.value = ""; addCustomDesigns(customProduct, fs, customTitle).then(() => setCustomTitle("")); }} />
               </label>
               <button disabled={!!customBusy} onClick={() => setCustomOpen(false)}>Cancel</button>
             </div>

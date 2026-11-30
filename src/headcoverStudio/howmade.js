@@ -10,7 +10,7 @@ const dots = (ms) => uniq(ms).map((m) => m.hex).slice(0, 4);
 const NUM = ["No", "One", "Two", "Three", "Four", "Five"];
 const plural = (n, w) => `${NUM[n] || n} ${w}${n === 1 ? "" : "s"}`;
 
-const LOGO_EMB = { title: "Logo", line: "Embroidered", sub: "sewn in thread, in your colours", icon: "needle" };
+const LOGO_EMB = { title: "Logo", line: "Embroidered", icon: "logo" };   // drawn with the club's own logo
 
 // the cover's main leather: one row naming the leather line and colour
 function leatherRow(title, ms) {
@@ -26,25 +26,25 @@ export function howItsMade(spec, fur) {
   switch (k) {
     case "camo": {
       const camo = R(/^camo/i), back = R(/back/i);
-      push({ title: "Camo", line: `${plural(uniq(camo).length, "leather")}, hand-cut and pieced`, sub: "every piece sewn down with tonal zigzag", dots: dots(camo) });
+      push({ title: "Camo", line: `${plural(uniq(camo).length, "leather")}, hand-cut and sewn together`, dots: dots(camo) });
       push(leatherRow("Back panel", back)); push(LOGO_EMB); break;
     }
     case "stripes": {
       const st = R(/stripe/i);
-      push({ title: "Stripes", line: "Hand-cut leather stripes, pieced", sub: "joined with tonal zigzag", dots: dots(st) });
+      push({ title: "Stripes", line: "Hand-cut leather stripes, sewn together", dots: dots(st) });
       push(leatherRow("Leather", R(/body/i))); push(LOGO_EMB); break;
     }
     case "flag":
-      push({ title: "Flag", line: "Hand-cut leather stripes and field", sub: "pieced with tonal zigzag", dots: dots(R(/navy|red|white/i)) });
-      push({ title: "Stars", line: "Embroidered", sub: "satin-stitched in thread", icon: "needle" });
+      push({ title: "Flag", line: "Hand-cut leather stripes, sewn together", dots: dots(R(/navy|red|white/i)) });
+      push({ title: "Stars", line: "Embroidered", icon: "needle" });
       push(LOGO_EMB); break;
     case "stockcamo":
-      push({ title: "Camo", line: "Printed leather", sub: "the camo printed right onto the leather", dots: dots(all) });
+      push({ title: "Camo", line: "Custom printed leather", dots: dots(all) });
       push(LOGO_EMB); break;
     case "quilted": {
       const pat = String(spec.name || "").replace(/^Quilted\s*/i, "") || "Diamond";
       push(leatherRow("Leather", R(/leather|body/i)));
-      push({ title: "Quilting", line: `${pat} quilting over a foam layer`, sub: "stitched through for a plush, cushioned feel", icon: "needle", dots: dots(R(/thread/i)) });
+      push({ title: "Quilting", line: `${pat} quilting over a foam layer`, sub: "for a puffy, luxurious feel", icon: "needle", dots: dots(R(/thread/i)) });
       push(LOGO_EMB); break;
     }
     case "pinstripe":
@@ -52,16 +52,15 @@ export function howItsMade(spec, fur) {
       push({ title: "Pinstripes", line: "Fully embroidered", sub: "every stripe sewn in thread", icon: "needle", dots: dots(R(/pinstripe/i)) });
       push(LOGO_EMB); break;
     case "perforated": {
-      const under = R(/underlay/i);
       push(leatherRow("Leather", R(/^leather/i)));
-      push({ title: "Perforation", line: "Precision-punched perforations", sub: under.length ? `${names(under)} underlay shows through` : "dense at the base, fading toward the logo", icon: "perf", dots: dots(under) });
+      push({ title: "Perforation", line: "Precision-punched perforations", icon: "perf" });
       push(LOGO_EMB); break;
     }
     case "riveted":
       push(leatherRow("Leather", R(/^leather/i)));
     {
-      const plate = R(/plate/i), fin = { nickel: "nickel", brass: "brass", antique: "antique brass", black: "black" }[(spec.plate && spec.plate.rivet) || "brass"] || "brass";
-      push({ title: "Plate", line: `Thick ${lineOf(plate[0])} plate`, sub: `${names(plate)}, fixed on with four ${fin} screws`, dots: dots(plate) });
+      const plate = R(/plate/i);
+      push({ title: "Plate", line: "Embroidered leather plate", sub: "fixed on with four screws", dots: dots(plate) });
     }
       push(LOGO_EMB); break;
     case "colorblock":
@@ -72,8 +71,7 @@ export function howItsMade(spec, fur) {
     case "number": {
       const num = R(/^number$/i), out = R(/outline/i);
       push(leatherRow("Leather", R(/^leather/i)));
-      push({ title: "Stripe", line: "Leather stripe", sub: "sewn on with tonal zigzag", dots: dots(R(/stripe/i)) });
-      push({ title: "Number", line: "Layered leathers", sub: `${names(num)} over ${names(out)}, sewn with tonal zigzag`, dots: dots([...num, ...out]) });
+      push({ title: "Stripe & number", line: "Hand-cut leather", dots: dots([...R(/stripe/i), ...num, ...out]) });
       push(LOGO_EMB); break;
     }
     case "pattern":
@@ -91,7 +89,7 @@ export function howItsMade(spec, fur) {
       push({ title: "Logo", line: "Laser-engraved", sub: "burned into the top patch", icon: "laser" });
       break;
     case "painted":
-      push({ title: "Artwork", line: "Printed on leather", sub: "your course, in full colour", icon: "print" });
+      push({ title: "Artwork", line: "Custom printed leather", icon: "print" });
       push(leatherRow("Back / sides", R(/back/i))); push(LOGO_EMB); break;
     case "custom":
       push({ title: "Artwork", line: "Custom artwork", sub: "made from your art", icon: "print" });
@@ -124,7 +122,7 @@ function icon(x, kind, cx, cy, s) {
 }
 
 /** Draws the strip: a hairline, a small "HOW IT'S MADE" label, then the rows side by side. Returns its height. */
-export function drawHowMade(x, items, X, Y, W, scale = 1) {
+export function drawHowMade(x, items, X, Y, W, scale = 1, logo = null) {
   const s = scale, pad = 6 * s, dot = 30 * s, gap = 34 * s;
   const F = (w, px) => `${w} ${Math.round(px * s)}px "Segoe UI", Helvetica, Arial, sans-serif`;
   const fT = F(600, 20), fL = F(400, 17), fS = F(400, 16);
@@ -146,7 +144,10 @@ export function drawHowMade(x, items, X, Y, W, scale = 1) {
     let cx = left; const cy = Y + 54 * s;
     const ds = it.dots && it.dots.length ? it.dots : null;
     if (ds) ds.forEach((h) => { x.beginPath(); x.arc(cx + dot / 2, cy + dot / 2 + 2 * s, dot / 2, 0, Math.PI * 2); x.fillStyle = h; x.fill(); x.lineWidth = 1.5 * s; x.strokeStyle = "#c8c3ba"; x.stroke(); cx += dot * 0.72; });
-    else icon(x, it.icon || "needle", cx + dot / 2, cy + dot / 2 + 2 * s, dot);
+    else if (it.icon === "logo" && logo && logo.width) {   // the club's logo, fitted in the dot's box
+      const b = dot * 1.25, k = Math.min(b / logo.width, b / logo.height), lw = logo.width * k, lh = logo.height * k;
+      x.drawImage(logo, cx + (dot - lw) / 2, cy + 2 * s + (dot - lh) / 2, lw, lh);
+    } else icon(x, it.icon === "logo" ? "needle" : it.icon || "needle", cx + dot / 2, cy + dot / 2 + 2 * s, dot);
     const tx = left + lead(it), maxW = left + widths[i] - tx;
     const fit = (t, f) => { x.font = f; let u = String(t || ""); if (x.measureText(u).width <= maxW + 0.5) return u; while (u.length > 3 && x.measureText(u + "…").width > maxW) u = u.slice(0, -1); return u.trimEnd() + "…"; };
     x.fillStyle = "#151515"; x.fillText(fit(it.title, fT), tx, cy - 3 * s);
