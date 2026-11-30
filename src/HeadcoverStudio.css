@@ -367,3 +367,27 @@
 .hcs .appmenu-list{position:absolute;top:40px;left:0;z-index:2101;background:#fff;color:#111;border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.25);padding:6px;display:flex;flex-direction:column;min-width:220px;max-height:75vh;overflow:auto}
 .hcs .appmenu-list button{background:none;border:none;text-align:left;padding:10px 12px;font-size:15px;border-radius:6px;cursor:pointer;color:#111}
 .hcs .appmenu-list button:hover{background:#f1eee8}
+
+/* Landscape tablets and computers: the rendering as big as possible on the left, every button in a column on the
+   right, the pages along the bottom. (Overrides the stacked phone / portrait rules above.) */
+.hcs .review.land{display:flex;flex-direction:column;min-height:0}
+.hcs .review.land .land-main{flex:1;min-height:0;display:flex}
+.hcs .review.land .land-stage{flex:1;min-width:0;display:flex;flex-direction:column;padding:10px 6px 4px 12px}
+.hcs .review.land .land-stage .car{flex:1;min-height:0}
+.hcs .review.land .land-stage .car .nav{display:flex;align-items:center;justify-content:center;width:40px;height:40px;font-size:24px}
+.hcs .review.land .land-side{width:clamp(300px,27vw,400px);flex-shrink:0;border-left:1px solid var(--line);background:#fbfaf7;overflow-y:auto;display:flex;flex-direction:column}
+.hcs .review.land .rv-bar{flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.hcs .review.land .rv-bar .sp{flex-basis:100%;height:0}
+.hcs .review.land .rv-bar .title{font-size:20px;margin:0 4px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hcs .review.land .rv-bar>button:not(:first-child){flex:1 1 calc(50% - 6px);min-height:40px;font-size:14px;padding:7px 8px}
+.hcs .review.land .rv-bar .savebtn{flex-basis:100%!important}
+.hcs .review.land .rv-meta{display:flex;flex-direction:column;align-items:stretch;gap:10px;padding:12px;border-bottom:1px solid var(--line)}
+.hcs .review.land .rv-meta .nm{font-size:15px;line-height:1.5}
+.hcs .review.land .rv-meta .chips{flex:none;flex-wrap:wrap;display:flex}
+.hcs .review.land .rv-meta .orderrow{order:0;flex-basis:auto}
+.hcs .review.land .rv-meta .acts{display:grid;grid-template-columns:1fr 1fr;gap:6px;width:auto}
+.hcs .review.land .rv-meta .acts button{font-size:14px;padding:8px 6px;min-height:42px}
+.hcs .review.land .editor{position:static;width:auto;max-height:none;border:none;box-shadow:none;border-radius:0;padding:12px 12px 30px;overflow:visible;background:transparent}
+.hcs .review.land .editor .lib{grid-template-columns:repeat(4,1fr)}
+.hcs .review.land .strip{flex-shrink:0;padding:6px 12px 8px;border-top:1px solid var(--line);background:#fbfaf7}
+.hcs .review.land .strip .tn{width:104px;height:70px}

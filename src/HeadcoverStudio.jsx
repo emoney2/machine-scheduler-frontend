@@ -219,6 +219,11 @@ function HeadcoverStudioInner() {
   // Full screen: the studio fills the whole screen (no app menu, no browser bars where the browser allows it).
   // The class keeps it covering the page even where the browser's full screen isn't available.
   const [full, setFull] = useState(false);
+  // landscape tablet / computer: side-by-side review layout
+  const landQ = "(orientation: landscape) and (min-width: 900px)";
+  const [landscape, setLandscape] = useState(() => typeof window !== "undefined" && window.matchMedia && window.matchMedia(landQ).matches);
+  useEffect(() => { if (!window.matchMedia) return undefined; const m = window.matchMedia(landQ), on = () => setLandscape(m.matches); on();
+    m.addEventListener ? m.addEventListener("change", on) : m.addListener(on); return () => (m.removeEventListener ? m.removeEventListener("change", on) : m.removeListener(on)); }, []);
   const toggleFull = async () => {
     crumb("full screen", { on: !full });
     const el = rootRef.current, d = document;
@@ -280,6 +285,11 @@ function HeadcoverStudioInner() {
   const [flatView, setFlatView] = useState(false);
   const [editing, setEditing] = useState(false);
   useEffect(() => { if (editing) crumb("edit"); }, [editing]);
+  useEffect(() => {   // landscape: opening Edit scrolls the right-hand column to the editor
+    if (!editing) return;
+    const t = setTimeout(() => { const e = document.querySelector(".hcs .review.land .editor"); if (e) e.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60);
+    return () => clearTimeout(t);
+  }, [editing]);
   const [customOpen, setCustomOpen] = useState(false);   // the "+ Custom design" dialog
   const [customBusy, setCustomBusy] = useState(null);     // text while a file uploads
   const [customProduct, setCustomProduct] = useState("Driver");
@@ -1363,220 +1373,9 @@ function HeadcoverStudioInner() {
   const lockedCount = designs.filter((d) => d.locked).length;
 
   latestSave.current = saveToFolder;
-  return (
-    <div className={full ? "hcs hcs-full" : "hcs"} ref={rootRef}>
-      <div className="hcs-head">
-        <AppMenu />
-        <img className="jrlogo" src={`${process.env.PUBLIC_URL || ""}/android-chrome-512x512.png`} alt="JR & Co." /><div className="sub">Headcover Studio</div>
-        {sessionId && <div className="sess">Session: <b>{club.trim() || "Untitled"}</b>{designNo && <> · <b>{designNo}</b></>}</div>}
-        <div className="sp" />
-        {outbox.length > 0 && (() => {
-          const j = outbox.find((x) => x.status === "choose") || outbox.find((x) => x.status === "error") || outbox[0];
-          const label = j.status === "choose" ? `Pick a folder for ${j.club}` : j.status === "error" ? `A save didn't go: ${j.club}`
-            : `${outbox.length} save${outbox.length > 1 ? "s" : ""} waiting for internet`;
-          return <button className="head-btn outbox" onClick={async () => {
-            const full = (await listJobs()).find((x) => x.id === j.id);
-            if (!full) return refreshOutbox();
-            if (full.status === "choose") setSave({ state: "choose", jobId: full.id, candidates: full.candidates, club: full.club, url: shareUrl(full.token) });
-            else retryJob(full.id);
-          }}>⏳ {label}</button>;
-        })()}
-        <div className="status">{busy ? "Rendering…" : status}</div>
-        <button className="head-btn" onClick={newSession}>+ New session</button>
-        {!installed && <button className="head-btn" onClick={toggleFull} title={full ? "Exit full screen" : "Full screen"}>{full ? "✕ Exit full screen" : "⛶ Full screen"}</button>}
-      </div>
-      {view === "setup" ? (
-        <div className="hcs-main">
-        <aside>
-          <h2><span className="n">1</span>Logo</h2>
-          <div
-            className={"drop" + (dragOver ? " over" : "")}
-            onClick={(e) => { if (e.target.tagName !== "CANVAS") fileRef.current?.click(); }}
-            onDragEnter={(e) => { e.preventDefault(); setDragOver(true); }}
-            onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-            onDragLeave={(e) => { e.preventDefault(); setDragOver(false); }}
-            onDrop={(e) => {
-              e.preventDefault(); setDragOver(false);
-              const f = [...e.dataTransfer.files].find((x) => x.type.startsWith("image/"));
-              if (f) loadBlob(f);
-            }}
-          >
-            {logoView ? (
-              <CanvasView canvas={logoView} className="logoPrev" onClick={(e) => { e.stopPropagation(); openLogoEdit(); }} />
-            ) : (
-              <div className="hint">
-                {isTouch ? (
-                  <><b>Add a logo</b><br />Press and hold the logo picture → Copy,<br />then tap <b>Paste logo</b><br />
-                    <span className="small">or tap here to pick a photo / file</span></>
-                ) : (
-                  <><b>Paste a logo</b><br />Copy it from Google Images, then press <kbd>Ctrl</kbd>+<kbd>V</kbd><br />
-                    <span className="small">or drag a file here / click to browse</span></>
-                )}
-              </div>
-            )}
-          </div>
-          <input type="file" ref={fileRef} accept="image/*" hidden
-            onChange={(e) => { if (e.target.files[0]) loadBlob(e.target.files[0]); e.target.value = ""; }} />
-          <div className="pasterow">
-            <button className="pastebtn" onClick={pasteFromClipboard}>📋 Paste logo</button>
-            <button onClick={() => fileRef.current?.click()}>Photo / file</button>
-          </div>
-          <div className={"pasterow pastehelp" + (pasteHelp ? "" : " hidden")}>
-            <div ref={pasteBoxRef} className="pastebox" contentEditable suppressContentEditableWarning
-              onInput={() => {   // some browsers drop the pasted picture straight into the box instead of a paste event
-                const el = pasteBoxRef.current, im = el && el.querySelector("img");
-                if (im && im.src) { const src = im.src; clearPasteBox(); loadUrl(src); } else if (el) el.textContent = "";
-              }}
-              onDrop={(e) => e.preventDefault()}
-              data-ph={isTouch ? "Press and hold here → Paste" : "Click here, then Ctrl+V"} />
-          </div>
-          {logoView && (
-            <div className="row">
-              <button className="editlogo" onClick={openLogoEdit}>✎ Edit logo</button>
-              <span className="small" style={{ flex: 1 }}>Erase, clean up the background, change colours{logoMap.length ? ` · ${logoMap.length} colour change${logoMap.length > 1 ? "s" : ""}` : ""}</span>
-            </div>
-          )}
-          <div className="row" style={{ marginTop: 12 }}>
-            <input type="text" value={club} onChange={(e) => setClub(e.target.value)} placeholder="Club name (customer folder, file name, sheet)" />
-          </div>
-
-          <div className="course">
-            <div className="small"><b>Painted Course</b> · optional clubhouse or course photo, oil-painted onto the cover with the logo embroidered on top</div>
-            <div className="row">
-              {course ? (
-                <>
-                  <img src={course.url} alt="" className="coursePrev" onClick={() => courseRef.current?.click()} />
-                  <span className="small" style={{ flex: 1 }}>{course.width} × {course.height} px{course.width * course.height < 4e6 ? " · small for print, ask for the original photo" : ""}</span>
-                  <button onClick={() => courseRef.current?.click()}>Change</button>
-                  <button onClick={() => loadCourse(null)}>Remove</button>
-                </>
-              ) : (
-                <button onClick={() => courseRef.current?.click()}>Add course photo</button>
-              )}
-            </div>
-            <input type="file" ref={courseRef} accept="image/*" hidden
-              onChange={(e) => { if (e.target.files[0]) loadCourse(e.target.files[0]); e.target.value = ""; }} />
-          </div>
-
-          <h2><span className="n">2</span>Pick up to 4 materials</h2>
-          <div className="slots">
-            {slots.map((m, i) => (
-              <div key={i} className={"slot" + (m ? " filled" : " empty") + (i === active ? " active" : "")} onClick={() => setActive(i)}>
-                <div className="sw" style={tileBg(m)} />
-                <div className="lb">{m ? <><b>{m.name}</b><br /><span className="small">{m.line}</span></> : <span className="small">empty</span>}</div>
-                <span className="role">{hasTemplates ? `Color ${i + 1}` : roles[i]}</span>
-                {m && <span className="x" onClick={(e) => { e.stopPropagation(); clearSlot(i); }}>×</span>}
-              </div>
-            ))}
-          </div>
-          <div className="small" style={{ marginTop: 6 }}>
-            The back panel gets the lightest color. Camo uses 3 of the 4: A = lightest + colors 1 &amp; 2, B = lightest + colors 2 &amp; 3. Click a slot, then a material.
-          </div>
-          {suggestions.length > 0 && (
-            <>
-              <h2 style={{ marginTop: 14 }}>From the logo</h2>
-              <div className="sugg">
-                {suggestions.map((s, i) => (
-                  <div key={i} className="chip" onClick={() => assign(s.material)} title={`${Math.round(s.share * 100)}% of the logo`}>
-                    <span className="dot" style={{ background: s.from }} />→<span className="dot" style={tileBg(s.material)} />
-                    {s.material.name} <span className="small">{s.material.line}</span>
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
-          <div className="row">
-            <label>Logo thread</label>
-            <button className={!oneColor ? "on" : ""} onClick={() => setOneColor(false)}>Original colors</button>
-            <button className={oneColor ? "on" : ""} onClick={() => setOneColor(true)}>One color</button>
-          </div>
-          <div className="row" style={{ flexWrap: "wrap", alignItems: "flex-start" }}>
-            <label style={{ marginTop: 3 }}>Fur</label>
-            <span className="furs" style={{ flex: 1 }}>
-              {furs.map((f) => (
-                <span key={f.id} title={f.name + (furInStock(f) ? "" : " · not in Material Inventory")}
-                  className={"dot" + (f.id === furId ? " sel" : "")}
-                  style={{ ...tileBg(f), opacity: furInStock(f) ? 1 : 0.45 }}
-                  onClick={() => { ensureTiles([f]).then(() => setFurId(f.id)); }} />
-              ))}
-            </span>
-            <span className="small">{fur?.name}</span>
-          </div>
-          <div className="row">
-            <label>Logo size</label>
-            <input type="range" min="60" max="400" value={logoSize} onChange={(e) => setLogoSize(+e.target.value)} />
-            <span className="small">{logoSize}%</span>
-          </div>
-          <div className="row" style={{ flexWrap: "wrap", alignItems: "flex-start" }}>
-            <label style={{ marginTop: 5 }}>Products</label>
-            <span className="lines" style={{ flex: 1, margin: 0 }}>
-              {S.products.map((p) => (
-                <button key={p} className={products.includes(p) ? "on" : ""}
-                  onClick={() => setProducts((cur) => (cur.includes(p) ? (cur.length > 1 ? cur.filter((x) => x !== p) : cur) : [...cur, p]))}>
-                  {p}
-                </button>
-              ))}
-            </span>
-          </div>
-          <div className="row"><label><input type="checkbox" checked={quick} onChange={(e) => setQuick(e.target.checked)} /> Include quick styles (stand-in shapes)</label></div>
-          <button className="primary" disabled={!canGo || busy} onClick={() => buildBatch({ fresh: true })}>
-            {designs.length ? "Redesign (keeps locked)" : "Design covers"} &nbsp;↵
-          </button>
-          {designs.length > 0 && <button className="primary ghost" onClick={() => setView("review")}>Back to designs ({designs.length}) →</button>}
-          <button className="ghost" style={{ marginLeft: 8 }} onClick={() => setCustomOpen(true)} title="Course drawing, hole map, mascot: finished art laid out on the pattern">+ Custom design</button>
-
-          <h2>Material library</h2>
-          <div className="lines">
-            {lines.map((l) => <button key={l} className={l === line ? "on" : ""} onClick={() => setLine(l)}>{l}</button>)}
-          </div>
-          {invMap && <div className="small" style={{ marginBottom: 6 }}>Faded swatches aren't matched to a Material Inventory row yet.</div>}
-          <div className="lib">
-            {libList.map((m) => {
-              const noInv = invMap && !invMap[m.id];
-              return (
-                <div key={m.id} className={"swt" + (slots.some((s) => s && s.id === m.id) ? " sel" : "") + (noInv ? " noinv" : "")}
-                  onClick={() => assign(m)} title={`${m.name} · ${m.line}${m.origin ? ` (${m.origin})` : ""}${invMap && invMap[m.id] ? ` · inventory: ${invMap[m.id]}` : ""}`}>
-                  <div className="t" style={tileBg(m)} />
-                  <div className="nm">{m.name}</div><div className="ln">{m.line}</div>
-                </div>
-              );
-            })}
-          </div>
-        </aside>
-
-          <section className="results">
-            <div className="sessions">
-              <div className="toolbar"><div className="title">Sessions</div><div className="sp" />
-                <form className="openno" onSubmit={(e) => { e.preventDefault(); openByNumber(); }}>
-                  <input placeholder="D1042" value={openNo} maxLength={10} autoCapitalize="characters" onChange={(e) => setOpenNo(e.target.value.toUpperCase().replace(/[^0-9A-Z-]/g, ""))} />
-                  <button type="submit" disabled={!normNo(openNo)}>Open</button>
-                </form>
-                <button onClick={() => { setDesignList(designList || []); loadDesignList(); }}>All designs</button>
-              </div>
-              {!sessions.length ? (
-                <div className="empty-state">
-                  <div className="big">Paste a club logo, pick colors, hit Enter.</div>
-                  <div>Each batch of designs is saved as a session in this browser. Swipe through them, then edit, delete or lock each one.</div>
-                </div>
-              ) : (
-                <div className="sgrid">
-                  {sessions.map((x) => (
-                    <div key={x.id} className={"scard" + (x.id === sessionId ? " cur" : "")} onClick={() => openSession(x.id)}>
-                      <div className="th" style={x.thumb ? { backgroundImage: `url(${x.thumb})` } : {}} />
-                      <div className="sm">
-                        <b>{x.name}</b>
-                        <span className="small">{x.count} designs{x.locked ? ` · ${x.locked} locked` : ""} · {ago(x.updatedAt)}</span>
-                      </div>
-                      <button className="del" title="Delete session" onClick={(e) => { e.stopPropagation(); if (window.confirm(`Delete the session “${x.name}”?`)) removeSession(x.id); }}>×</button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </section>
-        </div>
-      ) : (
-        <div className={"review" + (editing ? " editing" : "")}>
+  // the review screen's parts: laid out side by side on landscape tablets and computers (big rendering on the left,
+  // every button on the right, the pages along the bottom), stacked on phones and portrait tablets
+  const barEl = (
           <div className="rv-bar">
             <button onClick={() => { setView("setup"); setEditing(false); }}>← Setup</button>
             <div className="title">{club.trim() || "Concepts"}</div>
@@ -1592,15 +1391,14 @@ function HeadcoverStudioInner() {
             {shareToken && <button onClick={() => setSave({ state: "qr", url: shareUrl(shareToken), shared: true, designNo })} title="Show the customer's QR code again">QR code</button>}
             <button className="savebtn" onClick={() => saveToFolder()} title="Saves the locked designs (or all, if none are locked) as one PDF, a design per page, in the club's customer folder. Upload that PDF on the order form.">Save to customer folder</button>
           </div>
-          {!designs.length ? (
-            <div className="empty-state"><div className="big">Every design is deleted.</div><button className="on" onClick={() => buildBatch({ next: true })}>Create new ones</button></div>
-          ) : (
-            <div className={"rv-body" + (editing && cur ? " editing" : "")}>
-              <div className="rv-stage">
+  );
+  const emptyEl = <div className="empty-state"><div className="big">Every design is deleted.</div><button className="on" onClick={() => buildBatch({ next: true })}>Create new ones</button></div>;
+  const carouselEl = (
                 <Carousel designs={designs} idx={idx} setIdx={(i) => { setIdx(i); setPickRole(null); }} flat={flatView}>
                   {cur?.locked && <div className="lockbadge">🔒 Locked</div>}
                 </Carousel>
-                {cur && (
+  );
+  const metaEl = cur ? (
                   <div className="rv-meta">
                     <div className="nm">{cur.spec.design}{cur.spec.kind === "custom" ? <><span className={"dstat art-" + (cur.spec.custom?.status || "sketch")}>{ART_STATUS[cur.spec.custom?.status || "sketch"]}</span>{cur.spec.custom?.uploading === "yes" && <span className="cw">· art uploading…</span>}{cur.spec.custom?.uploading === "failed" && <span className="cw" style={{ color: "#b3261e" }}>· art didn't upload</span>}</> : <span className="cw">Colorway {cur.spec.cw}</span>}
                       {designLabel(cur) && <span className="dlabel">{designLabel(cur)}</span>}
@@ -1629,7 +1427,8 @@ function HeadcoverStudioInner() {
                       <button onClick={async () => { const c = await unparked(cur); if (c && c.canvas) downloadCanvas(flatView && c.flat ? c.flat : c.canvas, `${slug(club)}_${slug(cur.spec.design)}_${cur.spec.cw}.png`); }}>PNG</button>
                     </div>
                   </div>
-                )}
+  ) : null;
+  const stripEl = (
                 <div className="strip">
                   {designs.map((d, i) => (
                     <div key={d.uid} className={"tn" + (i === idx ? " cur" : "") + (d.locked ? " locked" : "")} onClick={() => { setIdx(i); setPickRole(null); }} title={`${d.spec.design} ${d.spec.cw}`}>
@@ -1639,8 +1438,8 @@ function HeadcoverStudioInner() {
                     </div>
                   ))}
                 </div>
-              </div>
-              {editing && cur && (
+  );
+  const editorEl = editing && cur ? (
                 <div className="editor">
                   <h3>Edit design</h3>
                   <div className="small">Click a part, then pick its material. Edited designs are locked so “Create new ones” keeps them.</div>
@@ -2049,9 +1848,244 @@ function HeadcoverStudioInner() {
                     <button className="primary" onClick={() => { setEditing(false); setPickRole(null); }}>Done</button>
                   </div>
                 </div>
-              )}
+  ) : null;
+  return (
+    <div className={full ? "hcs hcs-full" : "hcs"} ref={rootRef}>
+      <div className="hcs-head">
+        <AppMenu />
+        <img className="jrlogo" src={`${process.env.PUBLIC_URL || ""}/android-chrome-512x512.png`} alt="JR & Co." /><div className="sub">Headcover Studio</div>
+        {sessionId && <div className="sess">Session: <b>{club.trim() || "Untitled"}</b>{designNo && <> · <b>{designNo}</b></>}</div>}
+        <div className="sp" />
+        {outbox.length > 0 && (() => {
+          const j = outbox.find((x) => x.status === "choose") || outbox.find((x) => x.status === "error") || outbox[0];
+          const label = j.status === "choose" ? `Pick a folder for ${j.club}` : j.status === "error" ? `A save didn't go: ${j.club}`
+            : `${outbox.length} save${outbox.length > 1 ? "s" : ""} waiting for internet`;
+          return <button className="head-btn outbox" onClick={async () => {
+            const full = (await listJobs()).find((x) => x.id === j.id);
+            if (!full) return refreshOutbox();
+            if (full.status === "choose") setSave({ state: "choose", jobId: full.id, candidates: full.candidates, club: full.club, url: shareUrl(full.token) });
+            else retryJob(full.id);
+          }}>⏳ {label}</button>;
+        })()}
+        <div className="status">{busy ? "Rendering…" : status}</div>
+        <button className="head-btn" onClick={newSession}>+ New session</button>
+        {!installed && <button className="head-btn" onClick={toggleFull} title={full ? "Exit full screen" : "Full screen"}>{full ? "✕ Exit full screen" : "⛶ Full screen"}</button>}
+      </div>
+      {view === "setup" ? (
+        <div className="hcs-main">
+        <aside>
+          <h2><span className="n">1</span>Logo</h2>
+          <div
+            className={"drop" + (dragOver ? " over" : "")}
+            onClick={(e) => { if (e.target.tagName !== "CANVAS") fileRef.current?.click(); }}
+            onDragEnter={(e) => { e.preventDefault(); setDragOver(true); }}
+            onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+            onDragLeave={(e) => { e.preventDefault(); setDragOver(false); }}
+            onDrop={(e) => {
+              e.preventDefault(); setDragOver(false);
+              const f = [...e.dataTransfer.files].find((x) => x.type.startsWith("image/"));
+              if (f) loadBlob(f);
+            }}
+          >
+            {logoView ? (
+              <CanvasView canvas={logoView} className="logoPrev" onClick={(e) => { e.stopPropagation(); openLogoEdit(); }} />
+            ) : (
+              <div className="hint">
+                {isTouch ? (
+                  <><b>Add a logo</b><br />Press and hold the logo picture → Copy,<br />then tap <b>Paste logo</b><br />
+                    <span className="small">or tap here to pick a photo / file</span></>
+                ) : (
+                  <><b>Paste a logo</b><br />Copy it from Google Images, then press <kbd>Ctrl</kbd>+<kbd>V</kbd><br />
+                    <span className="small">or drag a file here / click to browse</span></>
+                )}
+              </div>
+            )}
+          </div>
+          <input type="file" ref={fileRef} accept="image/*" hidden
+            onChange={(e) => { if (e.target.files[0]) loadBlob(e.target.files[0]); e.target.value = ""; }} />
+          <div className="pasterow">
+            <button className="pastebtn" onClick={pasteFromClipboard}>📋 Paste logo</button>
+            <button onClick={() => fileRef.current?.click()}>Photo / file</button>
+          </div>
+          <div className={"pasterow pastehelp" + (pasteHelp ? "" : " hidden")}>
+            <div ref={pasteBoxRef} className="pastebox" contentEditable suppressContentEditableWarning
+              onInput={() => {   // some browsers drop the pasted picture straight into the box instead of a paste event
+                const el = pasteBoxRef.current, im = el && el.querySelector("img");
+                if (im && im.src) { const src = im.src; clearPasteBox(); loadUrl(src); } else if (el) el.textContent = "";
+              }}
+              onDrop={(e) => e.preventDefault()}
+              data-ph={isTouch ? "Press and hold here → Paste" : "Click here, then Ctrl+V"} />
+          </div>
+          {logoView && (
+            <div className="row">
+              <button className="editlogo" onClick={openLogoEdit}>✎ Edit logo</button>
+              <span className="small" style={{ flex: 1 }}>Erase, clean up the background, change colours{logoMap.length ? ` · ${logoMap.length} colour change${logoMap.length > 1 ? "s" : ""}` : ""}</span>
             </div>
           )}
+          <div className="row" style={{ marginTop: 12 }}>
+            <input type="text" value={club} onChange={(e) => setClub(e.target.value)} placeholder="Club name (customer folder, file name, sheet)" />
+          </div>
+
+          <div className="course">
+            <div className="small"><b>Painted Course</b> · optional clubhouse or course photo, oil-painted onto the cover with the logo embroidered on top</div>
+            <div className="row">
+              {course ? (
+                <>
+                  <img src={course.url} alt="" className="coursePrev" onClick={() => courseRef.current?.click()} />
+                  <span className="small" style={{ flex: 1 }}>{course.width} × {course.height} px{course.width * course.height < 4e6 ? " · small for print, ask for the original photo" : ""}</span>
+                  <button onClick={() => courseRef.current?.click()}>Change</button>
+                  <button onClick={() => loadCourse(null)}>Remove</button>
+                </>
+              ) : (
+                <button onClick={() => courseRef.current?.click()}>Add course photo</button>
+              )}
+            </div>
+            <input type="file" ref={courseRef} accept="image/*" hidden
+              onChange={(e) => { if (e.target.files[0]) loadCourse(e.target.files[0]); e.target.value = ""; }} />
+          </div>
+
+          <h2><span className="n">2</span>Pick up to 4 materials</h2>
+          <div className="slots">
+            {slots.map((m, i) => (
+              <div key={i} className={"slot" + (m ? " filled" : " empty") + (i === active ? " active" : "")} onClick={() => setActive(i)}>
+                <div className="sw" style={tileBg(m)} />
+                <div className="lb">{m ? <><b>{m.name}</b><br /><span className="small">{m.line}</span></> : <span className="small">empty</span>}</div>
+                <span className="role">{hasTemplates ? `Color ${i + 1}` : roles[i]}</span>
+                {m && <span className="x" onClick={(e) => { e.stopPropagation(); clearSlot(i); }}>×</span>}
+              </div>
+            ))}
+          </div>
+          <div className="small" style={{ marginTop: 6 }}>
+            The back panel gets the lightest color. Camo uses 3 of the 4: A = lightest + colors 1 &amp; 2, B = lightest + colors 2 &amp; 3. Click a slot, then a material.
+          </div>
+          {suggestions.length > 0 && (
+            <>
+              <h2 style={{ marginTop: 14 }}>From the logo</h2>
+              <div className="sugg">
+                {suggestions.map((s, i) => (
+                  <div key={i} className="chip" onClick={() => assign(s.material)} title={`${Math.round(s.share * 100)}% of the logo`}>
+                    <span className="dot" style={{ background: s.from }} />→<span className="dot" style={tileBg(s.material)} />
+                    {s.material.name} <span className="small">{s.material.line}</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+          <div className="row">
+            <label>Logo thread</label>
+            <button className={!oneColor ? "on" : ""} onClick={() => setOneColor(false)}>Original colors</button>
+            <button className={oneColor ? "on" : ""} onClick={() => setOneColor(true)}>One color</button>
+          </div>
+          <div className="row" style={{ flexWrap: "wrap", alignItems: "flex-start" }}>
+            <label style={{ marginTop: 3 }}>Fur</label>
+            <span className="furs" style={{ flex: 1 }}>
+              {furs.map((f) => (
+                <span key={f.id} title={f.name + (furInStock(f) ? "" : " · not in Material Inventory")}
+                  className={"dot" + (f.id === furId ? " sel" : "")}
+                  style={{ ...tileBg(f), opacity: furInStock(f) ? 1 : 0.45 }}
+                  onClick={() => { ensureTiles([f]).then(() => setFurId(f.id)); }} />
+              ))}
+            </span>
+            <span className="small">{fur?.name}</span>
+          </div>
+          <div className="row">
+            <label>Logo size</label>
+            <input type="range" min="60" max="400" value={logoSize} onChange={(e) => setLogoSize(+e.target.value)} />
+            <span className="small">{logoSize}%</span>
+          </div>
+          <div className="row" style={{ flexWrap: "wrap", alignItems: "flex-start" }}>
+            <label style={{ marginTop: 5 }}>Products</label>
+            <span className="lines" style={{ flex: 1, margin: 0 }}>
+              {S.products.map((p) => (
+                <button key={p} className={products.includes(p) ? "on" : ""}
+                  onClick={() => setProducts((cur) => (cur.includes(p) ? (cur.length > 1 ? cur.filter((x) => x !== p) : cur) : [...cur, p]))}>
+                  {p}
+                </button>
+              ))}
+            </span>
+          </div>
+          <div className="row"><label><input type="checkbox" checked={quick} onChange={(e) => setQuick(e.target.checked)} /> Include quick styles (stand-in shapes)</label></div>
+          <button className="primary" disabled={!canGo || busy} onClick={() => buildBatch({ fresh: true })}>
+            {designs.length ? "Redesign (keeps locked)" : "Design covers"} &nbsp;↵
+          </button>
+          {designs.length > 0 && <button className="primary ghost" onClick={() => setView("review")}>Back to designs ({designs.length}) →</button>}
+          <button className="ghost" style={{ marginLeft: 8 }} onClick={() => setCustomOpen(true)} title="Course drawing, hole map, mascot: finished art laid out on the pattern">+ Custom design</button>
+
+          <h2>Material library</h2>
+          <div className="lines">
+            {lines.map((l) => <button key={l} className={l === line ? "on" : ""} onClick={() => setLine(l)}>{l}</button>)}
+          </div>
+          {invMap && <div className="small" style={{ marginBottom: 6 }}>Faded swatches aren't matched to a Material Inventory row yet.</div>}
+          <div className="lib">
+            {libList.map((m) => {
+              const noInv = invMap && !invMap[m.id];
+              return (
+                <div key={m.id} className={"swt" + (slots.some((s) => s && s.id === m.id) ? " sel" : "") + (noInv ? " noinv" : "")}
+                  onClick={() => assign(m)} title={`${m.name} · ${m.line}${m.origin ? ` (${m.origin})` : ""}${invMap && invMap[m.id] ? ` · inventory: ${invMap[m.id]}` : ""}`}>
+                  <div className="t" style={tileBg(m)} />
+                  <div className="nm">{m.name}</div><div className="ln">{m.line}</div>
+                </div>
+              );
+            })}
+          </div>
+        </aside>
+
+          <section className="results">
+            <div className="sessions">
+              <div className="toolbar"><div className="title">Sessions</div><div className="sp" />
+                <form className="openno" onSubmit={(e) => { e.preventDefault(); openByNumber(); }}>
+                  <input placeholder="D1042" value={openNo} maxLength={10} autoCapitalize="characters" onChange={(e) => setOpenNo(e.target.value.toUpperCase().replace(/[^0-9A-Z-]/g, ""))} />
+                  <button type="submit" disabled={!normNo(openNo)}>Open</button>
+                </form>
+                <button onClick={() => { setDesignList(designList || []); loadDesignList(); }}>All designs</button>
+              </div>
+              {!sessions.length ? (
+                <div className="empty-state">
+                  <div className="big">Paste a club logo, pick colors, hit Enter.</div>
+                  <div>Each batch of designs is saved as a session in this browser. Swipe through them, then edit, delete or lock each one.</div>
+                </div>
+              ) : (
+                <div className="sgrid">
+                  {sessions.map((x) => (
+                    <div key={x.id} className={"scard" + (x.id === sessionId ? " cur" : "")} onClick={() => openSession(x.id)}>
+                      <div className="th" style={x.thumb ? { backgroundImage: `url(${x.thumb})` } : {}} />
+                      <div className="sm">
+                        <b>{x.name}</b>
+                        <span className="small">{x.count} designs{x.locked ? ` · ${x.locked} locked` : ""} · {ago(x.updatedAt)}</span>
+                      </div>
+                      <button className="del" title="Delete session" onClick={(e) => { e.stopPropagation(); if (window.confirm(`Delete the session “${x.name}”?`)) removeSession(x.id); }}>×</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+      ) : (
+        <div className={"review" + (editing ? " editing" : "") + (landscape ? " land" : "")}>
+          {landscape ? (<>
+            <div className="land-main">
+              <div className="land-stage">{designs.length ? carouselEl : emptyEl}</div>
+              <div className="land-side">
+                {barEl}
+                {designs.length ? metaEl : null}
+                {designs.length ? editorEl : null}
+              </div>
+            </div>
+            {designs.length ? stripEl : null}
+          </>) : (<>
+            {barEl}
+            {!designs.length ? emptyEl : (
+              <div className={"rv-body" + (editing && cur ? " editing" : "")}>
+                <div className="rv-stage">
+                  {carouselEl}
+                  {metaEl}
+                  {stripEl}
+                </div>
+                {editorEl}
+              </div>
+            )}
+          </>)}
         </div>
       )}
 
