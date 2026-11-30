@@ -1474,17 +1474,17 @@ function HeadcoverStudioInner() {
                   })()}
                   {cur.spec.kind === "custom" && customEditor()}
                   {cur.spec.kind === "riveted" && (() => {   // Riveted Plate: upright or flat, rivet finish, the plate's cut file
-                    const P = { ...PLATE_DEFAULT, ...(cur.spec.plate || {}) }, fixed = /^(Blade|Mid Mallet|Alignment Stick Cover)$/.test(cur.spec.product);
-                    const orient = P.orient || (/^(Driver|Fairway|Hybrid)$/.test(cur.spec.product) ? "v" : "h");
+                    const P = { ...PLATE_DEFAULT, ...(cur.spec.plate || {}) }, fixed = /^(Blade|Mid Mallet)$/.test(cur.spec.product);
+                    const orient = P.orient || "auto";
                     const setP = (x) => liveSpec({ ...cur.spec, plate: { ...P, ...x } });
                     return (
                       <div className="patctl">
                         <div className="small">Plate</div>
                         {!fixed && <div className="lines" style={{ margin: "4px 0 8px" }}>
-                          {[["v", "Vertical"], ["h", "Horizontal"]].map(([k, n]) => <button key={k} className={orient === k ? "on" : ""} onClick={() => setP({ orient: k })}>{n}</button>)}
+                          {[["auto", "Follow the logo"], ["v", "Vertical"], ["h", "Horizontal"]].map(([k, n]) => <button key={k} className={orient === k ? "on" : ""} onClick={() => setP({ orient: k === "auto" ? null : k })}>{n}</button>)}
                         </div>}
-                        {fixed && <div className="small" style={{ marginBottom: 6 }}>Upright only on the {cur.spec.product.toLowerCase()} (it fits the top strip).</div>}
-                        <div className="small">Rivets</div>
+                        {fixed && <div className="small" style={{ marginBottom: 6 }}>Runs along the top, reading horizontal from the player's side, with the logo turned to match.</div>}
+                        <div className="small">Screws (10 mm flat head)</div>
                         <div className="lines" style={{ margin: "4px 0 8px" }}>
                           {[["nickel", "Nickel"], ["brass", "Brass"], ["antique", "Antique brass"], ["black", "Black"]].map(([k, n]) => <button key={k} className={P.rivet === k ? "on" : ""} onClick={() => setP({ rivet: k })}>{n}</button>)}
                         </div>

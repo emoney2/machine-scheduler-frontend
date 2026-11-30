@@ -620,11 +620,14 @@ export const PERF_HOLE_MM = 0.8, PERF_PITCH_IN = 0.125, PERF_INSET_IN = 0.6, PER
 const PERF_MODE = { "Driver": "up", "Fairway": "up", "Hybrid": "up", "Alignment Stick Cover": "up", "Valuables Pouch": "up",
   "Mallet": "down", "Center Shaft Mallet": "down", "DF3 Mallet": "down", "Blade": "sides", "Mid Mallet": "sides", "Zipper Pouch": "sides" };
 export const PERF_PRODUCTS = Object.keys(PERF_MODE);
-// Riveted Plate: a leather plate with the logo, riveted to the front at its four corners. orient: "v" (upright) or "h";
-// head covers start upright, putters and pouches flat; the blade, mid mallet and alignment stick only fit an upright one
+// Riveted Plate: a leather plate with the logo, held on at its four corners with 10 mm flat-head screws. The plate
+// follows the logo: a tall logo gets the vertical plate, a wide one the horizontal (orient in Edit overrides). On the
+// blade and mid mallet the plate runs along the top strip, so it reads horizontal from the player's side, with the logo
+// turned to match. Not on the alignment stick
 export const RIVET_FINISHES = { nickel: ["#c4c6cc", "#606268", "#fafafc"], brass: ["#d6b060", "#785824", "#fae8aa"], antique: ["#9c7a44", "#4e3a1c", "#d8c08a"], black: ["#3a3a3e", "#111114", "#8a8a90"] };
 export const PLATE_DEFAULT = { orient: null, rivet: "nickel" };
-export const RIVET_DIA_IN = 0.17;   // 3/8" past the seam on each piece
+export const RIVET_DIA_IN = 10 / 25.4;      // 10 mm flat-head screw
+export const SCREW_POST_IN = 5 / 25.4;      // hole for the screw post in the plate cut file   // 3/8" past the seam on each piece
 export const PATTERN_DEFAULT = { size: 1.4, gapX: 0.45, gapY: 0.3, flip: true, front: true, orig: true };   // front: the pattern on the front panel only   // orig: logo in its own colours (false = one colour)
 export function createStudio({ materials, furs, templates, proofs }) {
   const SW = materials;
@@ -1819,16 +1822,26 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const B = T._lo || T, k = T.w / B.w, D = panelDistance(B), yi = Math.round(cy / k);
     let a = B.w, b = -1; for (let x = 0; x < B.w; x++) if (D[yi * B.w + x] > 0) { if (x < a) a = x; b = x; }
     const pw = b > a ? ((b - a) * k) / ppi : F.box.w / ppi, prod = T.product;
-    const fixed = /^(Blade|Mid Mallet)$/.test(prod) ? [1.45, 1.75] : prod === "Alignment Stick Cover" ? [pw - 0.35, (pw - 0.35) * 1.25] : null;
-    const orient = P.orient || (/^(Driver|Fairway|Hybrid)$/.test(prod) ? "v" : "h");
-    let w, h;
-    if (fixed) [w, h] = fixed;
-    else if (orient === "v") { w = Math.min(1.7, pw - 1.0); h = w * 1.3; }
-    else { w = Math.min(2.8, pw - 1.0); h = w > 1.6 ? Math.min(1.6, w * 0.58) : w * 1.3; }
-    w *= ppi; h *= ppi;
-    const m = (w > 1.2 * ppi ? 0.26 : 0.18) * ppi, r = (RIVET_DIA_IN / 2) * ppi * (w > 1.2 * ppi ? 1 : 0.75);
-    const rivets = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sy]) => [cx + sx * (w / 2 - m), cy + sy * (h / 2 - m)]);
-    return { x: cx - w / 2, y: cy - h / 2, w, h, r: Math.min(w, h) * 0.18, rivets, rr: r, logoIn: Math.min(1.25, (w / ppi) * 0.5, (h / ppi) * 0.75), orient: fixed ? "v" : orient };
+    const asp = LOGO.canvas ? LOGO.canvas.width / LOGO.canvas.height : 1;   // logo width / height
+    const along = /^(Blade|Mid Mallet)$/.test(prod), stick = prod === "Alignment Stick Cover";
+    const orient = along ? "h" : stick ? "v" : P.orient || (asp > 1.12 ? "h" : asp < 0.9 ? "v" : /^(Driver|Fairway|Hybrid)$/.test(prod) ? "v" : "h");
+    let w, h, rot = 0;
+    if (along) { w = 1.5; h = 2.7; rot = 90; }                      // long side along the strip; logo turned to read across it
+    else if (stick) { w = pw - 0.3; h = w * 1.35; }
+    else if (orient === "v") { w = Math.min(1.75, pw - 0.9); h = w * 1.32; }
+    else { w = Math.min(2.9, pw - 0.9); h = Math.min(1.7, w * 0.6); }
+    const m = 0.36, r = RIVET_DIA_IN / 2;                            // screw centres 0.36" in from the edges
+    // the logo fills the plate between the screws, kept to its own proportions (turned on the blade / mid mallet)
+    const pw2 = rot ? h : w, ph2 = rot ? w : h;                      // plate size as the logo sees it
+    // the logo sits clear of the screw heads: between the left and right pairs, or between the top and bottom pairs,
+    // whichever lets it be bigger (a tall logo on an upright plate goes between top and bottom)
+    const gap = 2 * (m + r + 0.06), fit = (aw, ah) => { let fw = Math.min(aw, ah * asp); return [fw, fw / asp]; };
+    const A1 = fit(pw2 - gap, ph2 - 0.4), A2 = fit(pw2 - 0.4, ph2 - gap);
+    let [lw, lh] = A1[0] * A1[1] >= A2[0] * A2[1] ? A1 : A2;
+    const P2 = (v) => v * ppi;
+    const rivets = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sy]) => [cx + sx * P2(w / 2 - m), cy + sy * P2(h / 2 - m)]);
+    return { x: cx - P2(w) / 2, y: cy - P2(h) / 2, w: P2(w), h: P2(h), r: P2(Math.min(w, h) * 0.16), rivets, rr: P2(r), cx, cy,
+      logo: { w: P2(Math.max(0.3, lw)), h: P2(Math.max(0.3, lh)), rot }, orient };
   }
   function drawRivetedPlate(ctx, T, P, ppi) {
     const b = plateBox(T, P), f = RIVET_FINISHES[P.rivet] || RIVET_FINISHES.nickel;
@@ -1837,20 +1850,24 @@ export function createStudio({ materials, furs, templates, proofs }) {
     ctx.fillStyle = matStyle(ctx, P.plate, ppi); shape(ctx); ctx.fill(); ctx.restore();
     ctx.save(); shape(ctx); ctx.clip(); ctx.fillStyle = grain(ctx); ctx.fillRect(b.x, b.y, b.w, b.h);
     ctx.strokeStyle = "rgba(0,0,0,.25)"; ctx.lineWidth = Math.max(1, ppi * 0.02); shape(ctx); ctx.stroke(); ctx.restore();   // cut edge
-    b.rivets.forEach(([x, y]) => {
+    b.rivets.forEach(([x, y], i) => {   // 10 mm flat-head screws: a flat face, a narrow bevel, a straight slot
       const r = b.rr;
-      ctx.save(); ctx.shadowColor = "rgba(0,0,0,.5)"; ctx.shadowBlur = r * 0.6; ctx.shadowOffsetX = r * 0.25; ctx.shadowOffsetY = r * 0.4;
+      ctx.save(); ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = r * 0.35; ctx.shadowOffsetX = r * 0.12; ctx.shadowOffsetY = r * 0.2;
       ctx.fillStyle = f[1]; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
-      const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);   // domed head
-      g.addColorStop(0, f[2]); g.addColorStop(0.45, f[0]); g.addColorStop(1, f[1]);
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 0.9, 0, Math.PI * 2); ctx.fill();
+      const g = ctx.createLinearGradient(x - r, y - r, x + r, y + r); g.addColorStop(0, f[2]); g.addColorStop(0.5, f[0]); g.addColorStop(1, f[1]);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 0.86, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = f[0]; ctx.beginPath(); ctx.arc(x, y, r * 0.74, 0, Math.PI * 2); ctx.fill();   // flat face
+      const a = [0.6, 2.1, 1.2, 2.6][i % 4], sw = r * 0.16, sl = r * 0.62;   // slot, each turned a little differently
+      ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+      ctx.fillStyle = f[1]; ctx.fillRect(-sl, -sw / 2, sl * 2, sw);
+      ctx.fillStyle = f[2]; ctx.globalAlpha = 0.6; ctx.fillRect(-sl, sw / 2, sl * 2, Math.max(0.5, sw * 0.25)); ctx.restore();
     });
   }
   // cut file for the plate: its outline and the four rivet holes, actual size (inches)
   function plateSvg(T, P) {
-    const B = T._lo || T, ppi = B.pxPerInch || 60, b = plateBox(B, P), f = (v) => (v / ppi).toFixed(4), hole = (RIVET_DIA_IN * 0.55) / 2;
+    const B = T._lo || T, ppi = B.pxPerInch || 60, b = plateBox(B, P), f = (v) => (v / ppi).toFixed(4), hole = SCREW_POST_IN / 2;
     return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${f(b.w + ppi * 0.5)}in" height="${f(b.h + ppi * 0.5)}in" viewBox="0 0 ${f(b.w + ppi * 0.5)} ${f(b.h + ppi * 0.5)}">\n` +
-      `<!-- ${B.product} Riveted Plate: ${f(b.w)} x ${f(b.h)} in, 4 rivet holes ${(hole * 2).toFixed(3)} in -->\n<g fill="none" stroke="#000" stroke-width="0.002" transform="translate(0.25 0.25)">\n` +
+      `<!-- ${B.product} Riveted Plate: ${f(b.w)} x ${f(b.h)} in, 4 holes ${(hole * 2 * 25.4).toFixed(1)} mm for 10 mm flat-head screws -->\n<g fill="none" stroke="#000" stroke-width="0.002" transform="translate(0.25 0.25)">\n` +
       `<rect x="0" y="0" width="${f(b.w)}" height="${f(b.h)}" rx="${f(b.r)}" ry="${f(b.r)}"/>\n` +
       b.rivets.map(([x, y]) => `<circle cx="${f(x - b.x)}" cy="${f(y - b.y)}" r="${hole.toFixed(4)}"/>`).join("\n") + "\n</g>\n</svg>\n";
   }
@@ -1946,7 +1963,9 @@ export function createStudio({ materials, furs, templates, proofs }) {
       const s = opts.logoScale, g = T.logoGround >= 0 ? mats[(T.logoGround + 1) % mats.length] : mats[0];
       const c = { body: mats[0], accent: mats[1], trim: mats[2], extra: mats[3] };
       // T.logos: more than one logo spot (painted blade: one on each side; painted mallet: on the tab, upside down)
-      (T.logos || [T.logo]).forEach((L) =>
+      if (opts.plate) { const pb = plateBox(T, opts.plate);
+        drawLogo(ctx, pb.cx, pb.cy, pb.logo.w, pb.logo.h, g, { tint: opts.oneColor ? pickThread({ ...c, body: g }) : null, rot: pb.logo.rot }); }
+      else (T.logos || [T.logo]).forEach((L) =>
         drawLogo(ctx, L.x + L.w / 2, L.y + L.h / 2, L.w * s, L.h * s, g, { tint: opts.oneColor ? pickThread({ ...c, body: g }) : null, rot: L.rot || 0, m: L.m }));
     }
     return cv;
@@ -2218,7 +2237,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     };
     // Riveted Plate: like Perforated, the club's lightest leather with its darkest colour as the plate; one colourway
     const pushPlate = (T, cw) => {
-      if (cw !== tways[0][0] || !PERF_MODE[T.product]) return;
+      if (cw !== tways[0][0] || !PERF_MODE[T.product] || T.product === "Alignment Stick Cover") return;   // not on the alignment stick
       if (T.product === "Valuables Pouch" ? T.id !== "patch-valuables-pouch" : !/^exotic-/.test(T.id)) return;
       const pool = [...picks.map(smoothFor), WHITE];
       const light = pool.filter((m) => lum(m.rgb) > 0.72).sort((a, b) => lum(b.rgb) - lum(a.rgb))[0] || WHITE;
@@ -2451,8 +2470,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       case "quilted": mats = [r[0], r[0], r[0], r[0]]; thread = r[1].hex; quilt = { pattern: "diamond", size: 1, ...(spec.quilt || {}) }; break;
       case "pinstripe": mats = [r[0], r[0], r[0], r[0]]; pinstripe = { gap: 0.4, width: 0.025, ...(spec.pinstripe || {}), color: r[1].hex }; break;
       case "exotic": mats = [r[0], r[0], r[0], r[0]]; break;
-      case "riveted": { mats = [r[0], r[0], r[0], r[0]]; plate = { ...PLATE_DEFAULT, ...(spec.plate || {}), plate: r[1] || NAVY };
-        const T0 = T._lo || T; if (T0.frameImg) { const b = plateBox(T0, plate); logoScale = Math.min(logoScale || 2.2, b.logoIn / ((T0.logo.w || 68.92) / (T0.pxPerInch || 60))); } break; }
+      case "riveted": mats = [r[0], r[0], r[0], r[0]]; plate = { ...PLATE_DEFAULT, ...(spec.plate || {}), plate: r[1] || NAVY }; break;
       case "perforated": mats = [r[0], r[0], r[0], r[0]]; perf = { ...PERF_DEFAULT, ...(spec.perf || {}), under: r[1] || NAVY, logoScale: spec.logoScale || logoScale || 2.2 }; break;
       case "colorblock": { const bk = r[2] || r[0]; mats = [bk, bk, bk, bk]; colorblock = { ...COLORBLOCK_DEFAULT, ...(spec.colorblock || {}), top: r[0], bottom: r[1] || r[0], logoScale: spec.logoScale || logoScale || 1 }; break; }
       case "stripes": mats = [r[0], r[0], r[0], r[0]]; stripes = r.slice(1); break;
