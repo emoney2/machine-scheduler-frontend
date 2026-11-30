@@ -7,6 +7,7 @@ import {
 import { studioDataBase } from "./headcoverStudio/dataBase";
 import { howItsMade, drawHowMade } from "./headcoverStudio/howmade";
 import { artPreview, productFromName } from "./headcoverStudio/artpreview";
+import { crumb, startCrashLog } from "./headcoverStudio/crashlog";
 import { matchInventory } from "./headcoverStudio/inventory";
 import { saveSession, getSession, deleteSession, listSessions, newId, packSpec, unpackSpec, thumbOf } from "./headcoverStudio/sessions";
 import { putJob, deleteJob, listJobs, shareToken as shareToken_, isOffline } from "./headcoverStudio/outbox";
@@ -177,10 +178,17 @@ export default function HeadcoverStudio() {
 
 function HeadcoverStudioInner() {
   const rootRef = useRef(null);
+  useEffect(() => {   // tablet crash breadcrumbs (sent once if the last visit was killed)
+    startCrashLog();
+    const onErr = (e) => crumb("error", { msg: String((e && (e.message || (e.reason && e.reason.message))) || e).slice(0, 160) });
+    window.addEventListener("error", onErr); window.addEventListener("unhandledrejection", onErr);
+    return () => { window.removeEventListener("error", onErr); window.removeEventListener("unhandledrejection", onErr); };
+  }, []);
   // Full screen: the studio fills the whole screen (no app menu, no browser bars where the browser allows it).
   // The class keeps it covering the page even where the browser's full screen isn't available.
   const [full, setFull] = useState(false);
   const toggleFull = async () => {
+    crumb("full screen", { on: !full });
     const el = rootRef.current, d = document;
     const isFs = () => !!(d.fullscreenElement || d.webkitFullscreenElement);
     if (!full) {
@@ -235,9 +243,11 @@ function HeadcoverStudioInner() {
   const [designs, setDesigns] = useState([]);         // [{uid, spec, locked, canvas, flat, thumb}]
   const [idx, setIdx] = useState(0);
   const idxRef = useRef(0); idxRef.current = idx;
+  useEffect(() => { if (idx) crumb("view", { idx }); }, [idx]);
   const [variant, setVariant] = useState(0);
   const [flatView, setFlatView] = useState(false);
   const [editing, setEditing] = useState(false);
+  useEffect(() => { if (editing) crumb("edit"); }, [editing]);
   const [customOpen, setCustomOpen] = useState(false);   // the "+ Custom design" dialog
   const [customBusy, setCustomBusy] = useState(null);     // text while a file uploads
   const [customProduct, setCustomProduct] = useState("Driver");
@@ -515,6 +525,7 @@ function HeadcoverStudioInner() {
     for (const d of list) {
       if (onlyUids && !onlyUids.has(d.uid)) continue;
       const df = furOf(d.spec); if (df && df !== o.fur) await ensureTiles([df]);
+      crumb("render", { i: list.indexOf(d), n: list.length, design: d.spec.design });
       const r = await s.renderSpec(d.spec, optsFor(d.spec, o));
       if (seq !== renderSeq.current) return;
       if (!r) continue;
@@ -535,6 +546,7 @@ function HeadcoverStudioInner() {
   const buildBatch = useCallback(async ({ fresh = false, next = false } = {}) => {
     const s = studioRef.current;
     if (!s || !s.hasLogo() || !slots.some(Boolean)) return;
+    crumb("design covers", { products: products.join(","), fresh, next });
     const base = await s.plan({ slots, swapped, products, variant: 0 });
     const place = (sp) => `${sp.tpl}|${sp.kind}|${(sp.quilt && sp.quilt.pattern) || sp.numberSlot || ""}|${sp.cw}`;
     const locked = designs.filter((d) => d.locked);
@@ -564,6 +576,7 @@ function HeadcoverStudioInner() {
     locked.filter((d) => !list.includes(d)).forEach((d) => list.push(d));   // locked designs from products no longer selected
     if (next) setVariant((x) => x + 1);
     else if (fresh) setVariant(0);
+    crumb("batch ready", { n: list.length });
     setDesigns(list);
     setIdx(0);
     setView("review");
@@ -723,6 +736,7 @@ function HeadcoverStudioInner() {
   };
   const addCustomDesigns = async (product, files, title) => {
     const list = [...(files || [])]; if (!list.length) return;
+    crumb("custom art", { files: list.length, mb: Math.round(list.reduce((a, f) => a + f.size, 0) / 1e6) });
     const added = [];
     for (const [i, file] of list.entries()) {
       const prod = productFromName(file.name, S.customProducts()) || product, T = S.customTemplate(prod);
@@ -1218,6 +1232,7 @@ function HeadcoverStudioInner() {
 
   const latestSave = useRef(null);
   const saveToFolder = async () => {
+    crumb("save", { n: designs.length });
     const name = club.trim();
     if (!name) return showToast("Type the club name first. It picks the customer folder.");
     if (artUploads.current.size) {   // custom art still going up: save once it's all in Drive (with this screen's latest state)
