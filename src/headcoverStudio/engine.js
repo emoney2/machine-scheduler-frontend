@@ -620,12 +620,12 @@ export const PERF_HOLE_MM = 0.8, PERF_PITCH_IN = 0.125, PERF_INSET_IN = 0.6, PER
 const PERF_MODE = { "Driver": "up", "Fairway": "up", "Hybrid": "up", "Alignment Stick Cover": "up", "Valuables Pouch": "up",
   "Mallet": "down", "Center Shaft Mallet": "down", "DF3 Mallet": "down", "Blade": "sides", "Mid Mallet": "sides", "Zipper Pouch": "sides" };
 export const PERF_PRODUCTS = Object.keys(PERF_MODE);
-// Riveted Plate: a leather plate with the logo, held on at its four corners with 10 mm flat-head screws. The plate
-// follows the logo: a tall logo gets the vertical plate, a wide one the horizontal (orient in Edit overrides). On the
-// blade and mid mallet the plate runs along the top strip, so it reads horizontal from the player's side, with the logo
-// turned to match. Not on the alignment stick
+// Riveted Plate: a leather plate with the logo, held on at its four corners with 10 mm flat-head screws. Two plate
+// sizes, the same on every product: a tall logo gets the vertical plate, a wide one the horizontal (Edit can override).
+// Not on the alignment stick
 export const RIVET_FINISHES = { nickel: ["#c4c6cc", "#606268", "#fafafc"], brass: ["#d6b060", "#785824", "#fae8aa"], antique: ["#9c7a44", "#4e3a1c", "#d8c08a"], black: ["#3a3a3e", "#111114", "#8a8a90"] };
 export const PLATE_DEFAULT = { orient: null, rivet: "nickel" };
+export const PLATE_SIZES = { v: [1.6, 2.4], h: [2.6, 1.6] };   // inches, width x height
 export const RIVET_DIA_IN = 10 / 25.4;      // 10 mm flat-head screw
 export const SCREW_POST_IN = 5 / 25.4;      // hole for the screw post in the plate cut file   // 3/8" past the seam on each piece
 export const PATTERN_DEFAULT = { size: 1.4, gapX: 0.45, gapY: 0.3, flip: true, front: true, orig: true };   // front: the pattern on the front panel only   // orig: logo in its own colours (false = one colour)
@@ -1823,16 +1823,10 @@ export function createStudio({ materials, furs, templates, proofs }) {
     let a = B.w, b = -1; for (let x = 0; x < B.w; x++) if (D[yi * B.w + x] > 0) { if (x < a) a = x; b = x; }
     const pw = b > a ? ((b - a) * k) / ppi : F.box.w / ppi, prod = T.product;
     const asp = LOGO.canvas ? LOGO.canvas.width / LOGO.canvas.height : 1;   // logo width / height
-    const along = /^(Blade|Mid Mallet)$/.test(prod), stick = prod === "Alignment Stick Cover";
-    const orient = along ? "h" : stick ? "v" : P.orient || (asp > 1.12 ? "h" : asp < 0.9 ? "v" : /^(Driver|Fairway|Hybrid)$/.test(prod) ? "v" : "h");
-    let w, h, rot = 0;
-    if (along) { w = 1.5; h = 2.7; rot = 90; }                      // long side along the strip; logo turned to read across it
-    else if (stick) { w = pw - 0.3; h = w * 1.35; }
-    else if (orient === "v") { w = Math.min(1.75, pw - 0.9); h = w * 1.32; }
-    else { w = Math.min(2.9, pw - 0.9); h = Math.min(1.7, w * 0.6); }
+    const orient = P.orient || (asp >= 1 ? "h" : "v"), rot = 0;
+    const [w, h] = PLATE_SIZES[orient];
     const m = 0.36, r = RIVET_DIA_IN / 2;                            // screw centres 0.36" in from the edges
-    // the logo fills the plate between the screws, kept to its own proportions (turned on the blade / mid mallet)
-    const pw2 = rot ? h : w, ph2 = rot ? w : h;                      // plate size as the logo sees it
+    const pw2 = w, ph2 = h;   // the logo fills the plate between the screws, kept to its own proportions
     // the logo sits clear of the screw heads: between the left and right pairs, or between the top and bottom pairs,
     // whichever lets it be bigger (a tall logo on an upright plate goes between top and bottom)
     const gap = 2 * (m + r + 0.06), fit = (aw, ah) => { let fw = Math.min(aw, ah * asp); return [fw, fw / asp]; };

@@ -1474,14 +1474,14 @@ function HeadcoverStudioInner() {
                   })()}
                   {cur.spec.kind === "custom" && customEditor()}
                   {cur.spec.kind === "riveted" && (() => {   // Riveted Plate: upright or flat, rivet finish, the plate's cut file
-                    const P = { ...PLATE_DEFAULT, ...(cur.spec.plate || {}) }, fixed = /^(Blade|Mid Mallet)$/.test(cur.spec.product);
+                    const P = { ...PLATE_DEFAULT, ...(cur.spec.plate || {}) }, fixed = false;
                     const orient = P.orient || "auto";
                     const setP = (x) => liveSpec({ ...cur.spec, plate: { ...P, ...x } });
                     return (
                       <div className="patctl">
                         <div className="small">Plate</div>
                         {!fixed && <div className="lines" style={{ margin: "4px 0 8px" }}>
-                          {[["auto", "Follow the logo"], ["v", "Vertical"], ["h", "Horizontal"]].map(([k, n]) => <button key={k} className={orient === k ? "on" : ""} onClick={() => setP({ orient: k === "auto" ? null : k })}>{n}</button>)}
+                          {[["auto", "Follow the logo"], ["v", 'Vertical 1.6 × 2.4"'], ["h", 'Horizontal 2.6 × 1.6"']].map(([k, n]) => <button key={k} className={orient === k ? "on" : ""} onClick={() => setP({ orient: k === "auto" ? null : k })}>{n}</button>)}
                         </div>}
                         {fixed && <div className="small" style={{ marginBottom: 6 }}>Runs along the top, reading horizontal from the player's side, with the logo turned to match.</div>}
                         <div className="small">Screws (10 mm flat head)</div>
