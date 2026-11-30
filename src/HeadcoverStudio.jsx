@@ -764,6 +764,17 @@ function HeadcoverStudioInner() {
   const setDesignStroke = (st) => cur && liveSpec({ ...cur.spec, logoStroke: st || undefined });
   const setDesignLogoColors = (m) => cur && liveSpec({ ...cur.spec, logoColors: m && m.length ? m : undefined });
   const setDesignLogo = (v) => cur && liveSpec({ ...cur.spec, logoScale: v == null ? undefined : v });
+  const setDesignLogoAt = (at) => cur && liveSpec({ ...cur.spec, logoAt: at && (at.dx || at.dy) ? at : undefined });
+  // a different logo on just this design (e.g. a script logo on the putter): cleaned up like the main logo
+  const [altBusy, setAltBusy] = useState(false);
+  const setDesignAltLogo = async (file) => {
+    if (!cur) return;
+    if (!file) return liveSpec({ ...cur.spec, altLogo: undefined, logoColors: undefined });
+    setAltBusy(true);
+    try { const a = await S.makeAltLogo(file, tol, inside); liveSpec({ ...cur.spec, altLogo: a, logoColors: undefined }); }
+    catch (e) { showToast(e.message || "That logo couldn't be used."); }
+    finally { setAltBusy(false); }
+  };
   const liveSpec = (spec) => {
     updateDesign(cur.uid, { spec, locked: true });
     patNext.current = { uid: cur.uid, spec };
@@ -1522,6 +1533,29 @@ function HeadcoverStudioInner() {
                           <input type="range" min="60" max="400" step="5" value={Math.round(v * 100)} onChange={(e) => setDesignLogo(+e.target.value / 100)} />
                         </label>
                         {cur.spec.logoScale && <button className="ghost" onClick={() => setDesignLogo(null)}>Use session size</button>}
+                        {!cur.spec.plate && cur.spec.kind !== "number" && (() => {   // move the logo on this design (inches from its standard spot)
+                          const at = cur.spec.logoAt || { dx: 0, dy: 0 }, step = 0.125;
+                          const nudge = (dx, dy) => setDesignLogoAt({ dx: Math.round((at.dx + dx) * 1000) / 1000, dy: Math.round((at.dy + dy) * 1000) / 1000 });
+                          return (
+                            <div className="logomove">
+                              <span>Move logo{at.dx || at.dy ? <b>{`${at.dx > 0 ? "→" : at.dx < 0 ? "←" : ""}${at.dx ? Math.abs(at.dx) + '"' : ""} ${at.dy > 0 ? "↓" : at.dy < 0 ? "↑" : ""}${at.dy ? Math.abs(at.dy) + '"' : ""}`}</b> : " · standard spot"}</span>
+                              <span className="pad">
+                                <button onClick={() => nudge(0, -step)} aria-label="Up">↑</button>
+                                <button onClick={() => nudge(-step, 0)} aria-label="Left">←</button>
+                                <button onClick={() => nudge(step, 0)} aria-label="Right">→</button>
+                                <button onClick={() => nudge(0, step)} aria-label="Down">↓</button>
+                              </span>
+                              {(at.dx || at.dy) ? <button className="ghost" onClick={() => setDesignLogoAt(null)}>Standard spot</button> : null}
+                            </div>
+                          );
+                        })()}
+                        <div className="logomove">
+                          <span>{cur.spec.altLogo ? "This design has its own logo" : "Logo · the session logo"}</span>
+                          <label className="filebtn">{altBusy ? "Cleaning it up…" : cur.spec.altLogo ? "Change…" : "Use a different logo…"}
+                            <input type="file" accept="image/*" disabled={altBusy} style={{ display: "none" }} onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; setDesignAltLogo(f); }} />
+                          </label>
+                          {cur.spec.altLogo && <button className="ghost" onClick={() => setDesignAltLogo(null)}>Use the session logo</button>}
+                        </div>
                       </div>
                     );
                   })()}
@@ -1654,7 +1688,7 @@ function HeadcoverStudioInner() {
                       </div>
                     );
                   })()}
-                  {cur.spec.kind !== "patch" && cur.spec.kind !== "custom" && (() => {   // the circle patch logo is laser-engraved: one burnt tone
+                  {cur.spec.kind !== "patch" && cur.spec.kind !== "custom" && !cur.spec.altLogo && (() => {   // the circle patch logo is laser-engraved: one burnt tone; a design's own logo keeps its own colours
                     const own = cur.spec.logoColors || [];
                     const map = own.length ? own : logoMap;
                     const body = S.logoGroundMat(cur.spec) || cur.spec.roles[0].mat;

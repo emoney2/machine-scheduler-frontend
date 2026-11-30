@@ -349,3 +349,10 @@
 .hcs .dstat.art-sketch { background: #fff3d6; color: #8a5a00; }
 .hcs .dstat.art-progress { background: #e6eefc; color: #234b9b; }
 .hcs .dstat.art-final { background: #e3f4e6; color: #1d6b35; }
+
+/* Edit: move the logo / use a different logo on one design */
+.hcs .logomove{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;font-size:13px}
+.hcs .logomove>span:first-child{min-width:150px;color:var(--muted)}
+.hcs .logomove b{color:var(--ink);margin-left:6px}
+.hcs .logomove .pad{display:inline-flex;gap:4px}
+.hcs .logomove .pad button{width:34px;height:30px;padding:0}

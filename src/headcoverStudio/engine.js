@@ -2005,7 +2005,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       if (opts.plate) { const pb = plateBox(T, opts.plate);
         drawLogo(ctx, pb.cx, pb.cy, pb.logo.w, pb.logo.h, g, { tint: opts.oneColor ? pickThread({ ...c, body: g }) : null, rot: pb.logo.rot }); }
       else (T.logos || [T.logo]).forEach((L) =>
-        drawLogo(ctx, L.x + L.w / 2, L.y + L.h / 2, L.w * s, L.h * s, g, { tint: opts.oneColor ? pickThread({ ...c, body: g }) : null, rot: L.rot || 0, m: L.m }));
+        drawLogo(ctx, L.x + L.w / 2 + ((opts.logoAt && opts.logoAt.dx) || 0) * ppi, L.y + L.h / 2 + ((opts.logoAt && opts.logoAt.dy) || 0) * ppi, L.w * s, L.h * s, g, { tint: opts.oneColor ? pickThread({ ...c, body: g }) : null, rot: L.rot || 0, m: L.m }));
     }
     return cv;
   }
@@ -2555,14 +2555,17 @@ export function createStudio({ materials, furs, templates, proofs }) {
       case "argyle": case "houndstooth": case "racing": mats = [r[0], r[0], r[0], r[0]]; stockPrint = { type: spec.kind, mats: r }; break;
       default: mats = [r[0], r[0], r[0], r[0]];
     }
+    // a design can carry its own logo (spec.altLogo): swapped in for this drawing only, in its own colours
+    const alt = spec.altLogo && spec.altLogo.png ? await altLogoState(spec.altLogo) : null, mainLogo = alt ? { ...LOGO } : null;
+    if (alt) Object.assign(LOGO, alt);
     const own = spec.logoColors && spec.logoColors.length ? spec.logoColors : null;
     const map = own ? mergeMaps(LOGO.map, own) : null;
     ACTIVE = map ? { map, canvas: recolor(map) } : null;
     STROKE = spec.logoStroke && spec.logoStroke.width > 0 ? spec.logoStroke : null; PPI = T.pxPerInch || 60;
     let flat;
     PXK = (T.pxPerInch || 60) / 60;
-    try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, stockPrint, number, backMat, colorblock, perf, plate, handles: handleRole && handleRole.mat }); }
-    finally { ACTIVE = null; STROKE = null; PXK = 1; }
+    try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, logoAt: spec.logoAt, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, stockPrint, number, backMat, colorblock, perf, plate, handles: handleRole && handleRole.mat }); }
+    finally { ACTIVE = null; STROKE = null; PXK = 1; if (mainLogo) Object.assign(LOGO, mainLogo); }
     if (flatDpi) return { flat, dpi: T.pxPerInch };
     const canvas = P ? renderProof(P, flat, fur, handleRole && handleRole.mat, furMaskOf(T, flat)) : flat;
     return { flat, canvas, proof: canvas };
@@ -2594,6 +2597,32 @@ export function createStudio({ materials, furs, templates, proofs }) {
     return { out, ms: performance.now() - t0 };
   }
   /** Restore a saved (already cleaned) logo without running the background cleanup again. */
+  /* A second logo for one design: made from a picture with the same background cleanup, kept small (it travels
+     inside the design's recipe as a PNG), and swapped in only while that design is drawn. */
+  const ALT_LOGOS = new Map();   // id -> logo state
+  async function altLogoState(a) {
+    if (ALT_LOGOS.has(a.id)) return ALT_LOGOS.get(a.id);
+    const img = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error("The design's own logo couldn't be read.")); im.src = a.png; });
+    const c = makeCanvas(img.width, img.height); c.getContext("2d").drawImage(img, 0, 0);
+    const saved = { ...LOGO };
+    try {
+      Object.assign(LOGO, { canvas: c, base: c, orig: c, history: [], map: [], palette: null });
+      afterLogo(0, true);
+      const st = { ...LOGO, ver: "alt-" + a.id }; ALT_LOGOS.set(a.id, st); return st;
+    } finally { Object.assign(LOGO, saved); }
+  }
+  /** Picture -> { id, png } for spec.altLogo: background cleaned like the main logo, at most 900 px. */
+  async function makeAltLogo(blob, tol = 42, inside = false) {
+    const img = await new Promise((res, rej) => { const u = URL.createObjectURL(blob), im = new Image();
+      im.onload = () => { URL.revokeObjectURL(u); res(im); }; im.onerror = () => { URL.revokeObjectURL(u); rej(new Error("Couldn't read that image.")); }; im.src = u; });
+    const saved = { ...LOGO };   // from here on nothing waits, so no other drawing sees the swap
+    try {
+      setLogoSource(img); processLogo(tol, inside);
+      let c = LOGO.canvas; const k = Math.min(1, 900 / Math.max(c.width, c.height));
+      if (k < 1) { const d = makeCanvas(Math.round(c.width * k), Math.round(c.height * k)), x = d.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(c, 0, 0, d.width, d.height); c = d; }
+      return { id: "L" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), png: c.toDataURL("image/png") };
+    } finally { Object.assign(LOGO, saved); }
+  }
   async function restoreLogo(blob) {
     await loadBlob(blob);
     LOGO.base = cloneCanvas(LOGO.src); LOGO.canvas = cloneCanvas(LOGO.src); LOGO.history = []; LOGO.orig = cloneCanvas(LOGO.src);
@@ -2820,7 +2849,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     hasLogo: () => !!LOGO.canvas, logoCanvas: () => LOGO.canvas, logoPalette: () => LOGO.palette || [], logoMap: () => LOGO.map || [],
     brushStart, brushAt, brushEnd, setLogoColors, logoWith, mergeMaps, logoSnapshot, logoRestore, trimLogo,
     loadBlob, processLogo, eraseAt, undoErase, resetLogo, nearest, generate, sheet,
-    plan, renderSpec, renderFlat, restoreLogo, matById, toneMark,
+    plan, renderSpec, renderFlat, restoreLogo, makeAltLogo, matById, toneMark,
     setCustomArt, customArt, customTemplate, customProducts, fitCustomArt,
     // Riveted Plate: the plate's cut file (outline + rivet holes)
     async plateCutFile(spec) {
