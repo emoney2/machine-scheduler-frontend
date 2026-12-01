@@ -625,6 +625,9 @@ function Dashboard({ me, onMe, onSignOut }) {
   const [pickingLogo, setPickingLogo] = useState(false);
   const primary = (club.logos || []).find((l) => l.id === club.primaryLogo);
   const label = SECTIONS.find((s) => s[0] === section)[1];
+  useEffect(() => {
+    loadOrders().catch(() => {});   // get a head start on the orders screens
+  }, []);
 
   return (
     <Shell onSignOut={onSignOut} wide>
@@ -941,7 +944,7 @@ function Designs({ me }) {
     }
   }
 
-  if (designs === null) return <p className="pt-note">Loading</p>;
+  if (designs === null) return <LoadingCards label="Loading your designs" />;
   const opened = open && designs.find((x) => x.number === open);
   if (opened) {
     return (
@@ -1043,6 +1046,37 @@ function Designs({ me }) {
   );
 }
 
+// Orders start loading the moment the dashboard opens, so they're usually ready by the time someone taps
+// Open orders or Past orders. Kept for a minute, and shared by both screens.
+let ordersCache = null;   // { at, promise }
+function loadOrders(fresh) {
+  if (!fresh && ordersCache && Date.now() - ordersCache.at < 60000) return ordersCache.promise;
+  const promise = api("orders");
+  ordersCache = { at: Date.now(), promise };
+  promise.catch(() => { ordersCache = null; });
+  return promise;
+}
+
+function LoadingCards({ label }) {
+  return (
+    <div className="pt-loading" role="status" aria-live="polite">
+      <p className="pt-loading-label">
+        <span className="pt-spinner" aria-hidden="true" /> {label}
+      </p>
+      {[0, 1, 2].map((i) => (
+        <div className="pt-order pt-skeleton" key={i} aria-hidden="true">
+          <div className="pt-order-pic" />
+          <div className="pt-order-body">
+            <span className="pt-skel-line w60" />
+            <span className="pt-skel-line w40" />
+            <span className="pt-skel-line w50" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Orders({ me, which }) {
   const [orders, setOrders] = useState(null);
   const [again, setAgain] = useState(null);
@@ -1052,7 +1086,7 @@ function Orders({ me, which }) {
   const { busy, error, setError, run } = useSubmit();
 
   useEffect(() => {
-    api("orders").then(setOrders).catch((e) => {
+    loadOrders().then(setOrders).catch((e) => {
       setOrders({ open: [], past: [] });
       setError(e.message);
     });
@@ -1074,7 +1108,7 @@ function Orders({ me, which }) {
     }
   }
 
-  if (orders === null) return <p className="pt-note">Loading</p>;
+  if (orders === null) return <LoadingCards label="Loading your orders" />;
   const list = orders[which] || [];
   if (!list.length) {
     return (
