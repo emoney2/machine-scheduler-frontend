@@ -440,7 +440,7 @@ function OpenDesigns() {
   }, []);
   if (err) return <p style={{ ...S.meta, color: "#a13a2a" }}>{err}</p>;
   if (!data) return <p style={S.empty}>Loading designs</p>;
-  const noPortal = data.filter((d) => !d.club).length;
+
   const shown = data.filter((d) => show === "all" || (show === "none" ? !d.club : show === "unopened" ? d.club && !d.opens : show === "approved" ? d.status === "approved" || d.status === "account" : d.status === show));
   const pick = (key, label) => (
     <button style={{ ...S.tab(show === key), padding: "4px 10px", fontSize: 13 }} onClick={() => setShow(key)}>
@@ -450,14 +450,13 @@ function OpenDesigns() {
   return (
     <>
       <p style={S.meta}>
-        {data.length} designs sent and not ordered yet, newest first. {noPortal ? `${noPortal} are for companies not in the portal yet.` : ""}
+        {data.length} designs sent and not ordered yet, newest first.
       </p>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, margin: "8px 0 12px" }}>
         {pick("all", "All")}
         {pick("approved", "Approved")}
         {pick("changes", "Changes asked")}
         {pick("unopened", "Not opened")}
-        {pick("none", "Not in the portal")}
       </div>
       {!shown.length ? <p style={S.empty}>Nothing here.</p> : null}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", gap: 10 }}>
@@ -483,31 +482,11 @@ function OpenDesigns() {
                   <div style={S.meta}>
                     {d.opens ? `Opened ${d.opens} ${d.opens === 1 ? "time" : "times"}, last ${whenTime(d.lastOpened)}${d.lastBy ? ` by ${d.lastBy}` : ""}` : "Not opened yet"}
                   </div>
-                  {!d.club.people ? (
-                    <>
-                      <div style={{ ...S.meta, color: "#7a6a1f" }}>No one has a login yet.</div>
-                      <AddPerson clubId={d.club.id} onAdded={reload} />
-                    </>
-                  ) : null}
+                  {!d.club.people ? <div style={{ ...S.meta, color: "#7a6a1f" }}>No one has signed in yet.</div> : null}
                   {d.club.needsAccount && d.status !== "account" ? <div style={S.meta}>New customer. They fill in shipping, billing and tax when they approve.</div> : null}
                 </>
               ) : (
-                <>
-                  <div style={{ ...S.meta, color: "#7a6a1f", fontWeight: 600 }}>Not in the portal yet</div>
-                  <button
-                    style={{ ...S.no, padding: "4px 10px", marginTop: 6 }}
-                    onClick={async () => {
-                      try {
-                        await axios.post(`${API_ROOT}/portal/admin/club/from-studio`, { name: d.company });
-                        reload();
-                      } catch (x) {
-                        setErr((x.response && x.response.data && x.response.data.error) || "Couldn't add them.");
-                      }
-                    }}
-                  >
-                    Add to portal
-                  </button>
-                </>
+                <div style={S.meta}>A test, so it stays out of the portal.</div>
               )}
             </div>
           );
