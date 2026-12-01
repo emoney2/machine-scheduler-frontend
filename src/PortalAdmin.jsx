@@ -574,17 +574,20 @@ function Clubs({ clubs, onRemove, onSaved }) {
           <label style={{ ...S.meta, display: "inline-flex", alignItems: "center", gap: 6, marginLeft: 10 }}>
             Minimum per product
             <input
-              key={`${c.id}-${c.minQty}`}
-              defaultValue={c.minQty || 12}
+              key={`${c.id}-${c.flexMin}`}
+              defaultValue={c.flexMin || ""}
+              placeholder="Std"
               inputMode="numeric"
+              title="Empty: standard (6 of each product, 12 per design; custom 12 and 24). A number: that many of each product, no design total."
               style={{ width: 52, padding: "3px 6px", border: "1px solid #ccd3c9", borderRadius: 6 }}
               onBlur={async (e) => {
-                const n = parseInt(e.target.value, 10);
-                if (!n || n === c.minQty) return;
-                await axios.post(`${API_ROOT}/portal/admin/club/min-qty`, { clubId: c.id, minQty: n });
+                const n = parseInt(e.target.value, 10) || null;
+                if (n === (c.flexMin || null)) return;
+                await axios.post(`${API_ROOT}/portal/admin/club/min-qty`, { clubId: c.id, minQty: n || "" });
                 onSaved();
               }}
             />
+            <span>{c.flexMin ? "(their own)" : "(standard)"}</span>
           </label>
           <button
             style={{ ...S.no, padding: "4px 10px" }}

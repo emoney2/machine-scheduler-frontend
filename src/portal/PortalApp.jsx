@@ -802,10 +802,12 @@ function AutoText({ value, onChange, placeholder, inputRef, label }) {
   );
 }
 
-function ReviewFlow({ d, preview, clubId, minQty, onBack, onSaved }) {
+const STANDARD_RULES = { product: 6, design: 12, customProduct: 12, customDesign: 24, flexible: false };
+
+function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
   const pages = d.pages;
   const names = cleanNames(pages);
-  const MIN = minQty || 12;
+  const R = minRules || STANDARD_RULES;
   // their progress is kept on this device, so closing the page halfway loses nothing
   const KEY = `pt.review.${clubId || ""}.${d.number}.${d.updated}`;
   const saved = useRef(undefined);
@@ -888,7 +890,22 @@ function ReviewFlow({ d, preview, clubId, minQty, onBack, onSaved }) {
   const setN = (pg, p, v) => setQty((q) => ({ ...q, [pg.letter]: { ...(q[pg.letter] || {}), [p]: v.replace(/[^0-9]/g, "") } }));
   const asked = [...loveLines, ...changeLines].filter((x) => !pic(x.pg, x.product));
   const hasChanges = group("change").length > 0 || asked.length > 0;
-  const missingQty = loveLines.filter((x) => x.n < MIN);
+  // each design: so many of each product, and so many in total (custom art needs more)
+  const ruleOf = (pg) => (isCustom(pg) ? { each: R.customProduct, total: R.customDesign } : { each: R.product, total: R.design });
+  const shortOf = (pg, lines) => {
+    const { each, total } = ruleOf(pg);
+    const xs = lines.filter((x) => x.pg === pg && (react[pg.letter] === "love" || x.n > 0));
+    if (!xs.length) return null;
+    const low = xs.find((x) => x.n < each);
+    if (low) return `${names[pages.indexOf(pg)]} ${low.product}: at least ${each}`;
+    const sum = xs.reduce((n, x) => n + x.n, 0);
+    return sum < total ? `${names[pages.indexOf(pg)]}: at least ${total} in total` : null;
+  };
+  const ruleText = (pg) => {
+    const { each, total } = ruleOf(pg);
+    return total ? `At least ${each} of each product, ${total} in total` : `At least ${each} of each product`;
+  };
+  const missingQty = group("love").map((pg) => shortOf(pg, loveLines)).filter(Boolean);
   const state = unanswered.length
     ? { label: `Answer every design (${unanswered.length} left)`, off: true }
     : hasChanges
@@ -896,7 +913,7 @@ function ReviewFlow({ d, preview, clubId, minQty, onBack, onSaved }) {
     : !loveLines.length
     ? { label: "Send my answers", action: "changes" }
     : missingQty.length
-    ? { label: `Add how many (${MIN} or more each)`, off: true }
+    ? { label: `Add how many: ${missingQty[0]}`, off: true }
     : !turn || (turn === "sooner" && !neededBy)
     ? { label: "Choose your turnaround", off: true }
     : { label: "Approve and order", action: "approve" };
@@ -905,8 +922,8 @@ function ReviewFlow({ d, preview, clubId, minQty, onBack, onSaved }) {
     setError("");
     const noNote = group("change").find((pg) => !(notes[pg.letter] || "").trim());
     if (noNote) return setError(`Tell us what to change on ${names[pages.indexOf(noNote)]}.`);
-    const short = [...loveLines, ...changeLines].find((x) => x.n > 0 && x.n < MIN);
-    if (short) return setError(`${names[pages.indexOf(short.pg)]} ${short.product}: at least ${MIN}, or leave it empty.`);
+    const short = group("change").map((pg) => shortOf(pg, changeLines)).find(Boolean);
+    if (short) return setError(`${short}, or leave the quantities empty for now.`);
     if (state.off) return setError(`${state.label}.`);
     const items = [
       ...loveLines.map((x) => (pic(x.pg, x.product)
@@ -1063,7 +1080,7 @@ function ReviewFlow({ d, preview, clubId, minQty, onBack, onSaved }) {
                 <span className="pt-ord-prod">{p}</span>
                 {pic(pg, p) ? <img src={pic(pg, p).url} alt={`${names[k]} on a ${p}`} /> : <div className="pt-bone">{p} proof needed</div>}
                 {counts ? (
-                  <input className="pt-input" inputMode="numeric" aria-label={`How many ${p}`} placeholder={v === "love" ? `${MIN}+` : "How many?"}
+                  <input className="pt-input" inputMode="numeric" aria-label={`How many ${p}`} placeholder={v === "love" ? `${ruleOf(pg).each}+` : "How many?"}
                     value={(qty[pg.letter] || {})[p] || ""} onChange={(e) => setN(pg, p, e.target.value)} />
                 ) : null}
                 {counts && on.length > 1 ? (
@@ -1081,6 +1098,18 @@ function ReviewFlow({ d, preview, clubId, minQty, onBack, onSaved }) {
                 <option key={p} value={p}>{`${p}${pic(pg, p) ? "" : " (we'll draw it)"}`}</option>
               ))}
             </select>
+          ) : null}
+          {counts ? (
+            (() => {
+              const lines = (v === "love" ? loveLines : changeLines).filter((x) => x.pg === pg);
+              const sum = lines.reduce((n, x) => n + x.n, 0);
+              const bad = sum > 0 || v === "love" ? shortOf(pg, lines) : null;
+              return (
+                <p className={`pt-ord-rule${bad ? " short" : sum ? " ok" : ""}`}>
+                  {ruleText(pg)}{isCustom(pg) ? " (custom design)" : ""}. {sum ? `${sum} so far.` : ""}
+                </p>
+              );
+            })()
           ) : null}
           {v === "change" ? (
             <AutoText value={notes[pg.letter] || ""} label={`Changes for ${names[k]}`} placeholder="What would you like changed?"
@@ -1100,7 +1129,12 @@ function ReviewFlow({ d, preview, clubId, minQty, onBack, onSaved }) {
       </div>
       {progress()}
       <h2 className="pt-flow-name">Your order</h2>
-      <p className="pt-meta">At least {MIN} of each product per design. Tap Look again on any design to change your answer.</p>
+      <p className="pt-meta">
+        {R.flexible
+          ? `At least ${R.product} of each product.`
+          : `At least ${R.product} of each product and ${R.design} of a design. Custom designs: at least ${R.customProduct} of each product and ${R.customDesign} in total.`}{" "}
+        Tap Look again on any design to change your answer.
+      </p>
       {[...group("love"), ...group("change"), ...group("maybe")].map(row)}
       {unanswered.map(row)}
       {group("no").length ? (
@@ -1409,7 +1443,7 @@ function Designs({ me, onMe }) {
       <Review
         preview={!!me.preview}
         clubId={me.club.id}
-        minQty={me.club.minQty}
+        minRules={me.club.minRules}
         d={opened}
         onBack={() => setOpen(null)}
         onSaved={(list, action) => {

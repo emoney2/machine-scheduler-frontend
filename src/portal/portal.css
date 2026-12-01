@@ -531,3 +531,6 @@ button.pt-design-pic { border: 0; padding: 0; cursor: pointer; font: inherit; co
   .pt-ord-row { grid-template-columns: minmax(0, 1fr); }
   .pt-ord-cell { width: calc(50% - 5px); }
 }
+.pt-ord-rule { margin: 8px 0 0; font-size: 14px; color: var(--pt-muted); }
+.pt-ord-rule.short { color: var(--pt-error); font-weight: 600; }
+.pt-ord-rule.ok { color: #2f8a4c; }
