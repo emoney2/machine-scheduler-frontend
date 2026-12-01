@@ -329,6 +329,49 @@ function ClubOrders({ club }) {
   );
 }
 
+function ClubDesigns({ club }) {
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    axios
+      .get(`${API_ROOT}/portal/admin/club/${club.id}/designs`)
+      .then((r) => setData(r.data.designs))
+      .catch((e) => setErr((e.response && e.response.data && e.response.data.error) || "Couldn't load their designs."));
+  }, [club.id]);
+  if (err) return <p style={{ ...S.meta, color: "#a13a2a" }}>{err}</p>;
+  if (!data) return <p style={S.meta}>Loading their designs</p>;
+  if (!data.length) return <p style={S.meta}>No designs sent to this club yet.</p>;
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 10, marginTop: 10 }}>
+      {data.map((d) => (
+        <div key={d.number} style={{ border: "1px solid #e6e6e3", borderRadius: 8, padding: 8, fontSize: 13 }}>
+          <div style={{ aspectRatio: "1", background: "#f4f4f2", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", marginBottom: 6 }}>
+            {d.thumbUrl ? <img src={d.thumbUrl} alt={d.number} style={{ width: "100%", height: "100%", objectFit: "contain" }} loading="lazy" /> : null}
+          </div>
+          <b>{d.number}</b>
+          <div style={{ ...S.meta, color: d.opens ? "#2f6b3a" : "#a13a2a" }}>
+            {d.opens ? `Opened ${d.opens} ${d.opens === 1 ? "time" : "times"}` : "Not opened yet"}
+          </div>
+          {d.opens && d.opensThisVersion !== d.opens ? <div style={S.meta}>{d.opensThisVersion} since your last update</div> : null}
+          {d.lastOpened ? (
+            <div style={S.meta}>
+              Last {whenTime(d.lastOpened)}
+              {d.lastBy ? ` by ${d.lastBy}` : ""}
+            </div>
+          ) : null}
+          {d.people && d.people.length > 1 ? <div style={S.meta}>Seen by {d.people.join(", ")}</div> : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function whenTime(s) {
+  const t = new Date(s);
+  if (isNaN(t)) return "";
+  return t.toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
 function Clubs({ clubs, onRemove, onSaved }) {
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(null);
@@ -378,9 +421,25 @@ function Clubs({ clubs, onRemove, onSaved }) {
           <button style={{ ...S.no, padding: "4px 10px" }} onClick={() => setOpen(open === c.id ? null : c.id)}>
             {open === c.id ? "Hide orders" : "See their orders"}
           </button>{" "}
-          <a style={{ ...S.no, padding: "4px 10px", textDecoration: "none", display: "inline-block" }} href={`/headcover-studio?make3d=${c.id}`}>
-            Make 3D pictures
-          </a>{" "}
+          <button style={{ ...S.no, padding: "4px 10px" }} onClick={() => setOpen(open === `d${c.id}` ? null : `d${c.id}`)}>
+            {open === `d${c.id}` ? "Hide designs" : "Designs sent"}
+          </button>{" "}
+          {!c.showFlats ? (
+            <a style={{ ...S.no, padding: "4px 10px", textDecoration: "none", display: "inline-block" }} href={`/headcover-studio?make3d=${c.id}`}>
+              Make 3D pictures
+            </a>
+          ) : null}{" "}
+          <label style={{ ...S.meta, display: "inline-flex", alignItems: "center", gap: 6, marginLeft: 6 }}>
+            <input
+              type="checkbox"
+              checked={!!c.showFlats}
+              onChange={async (e) => {
+                const r = await axios.post(`${API_ROOT}/portal/admin/club/show-flats`, { clubId: c.id, on: e.target.checked });
+                onSaved(r.data.club);
+              }}
+            />
+            Show flats (their own patterns)
+          </label>
           <button
             style={{ ...S.no, padding: "4px 10px" }}
             onClick={async () => {
@@ -397,6 +456,7 @@ function Clubs({ clubs, onRemove, onSaved }) {
             Preview their portal
           </button>
           {open === c.id ? <ClubOrders club={c} /> : null}
+          {open === `d${c.id}` ? <ClubDesigns club={c} /> : null}
         </div>
       ) : null}
     </div>

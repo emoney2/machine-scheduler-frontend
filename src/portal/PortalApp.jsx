@@ -935,6 +935,12 @@ function Designs({ me }) {
     });
   }, [setError]);
 
+  // Log each open for JR & Co. (a preview of the portal doesn't count)
+  useEffect(() => {
+    if (!open || (me && me.preview)) return;
+    api(`designs/${encodeURIComponent(open)}/opened`, { method: "POST", body: {} }).catch(() => {});
+  }, [open, me]);
+
   async function review(number, action, text) {
     const r = await run(() => api(`designs/${encodeURIComponent(number)}/review`, { method: "POST", body: { action, note: text || "" } }));
     if (r) {
