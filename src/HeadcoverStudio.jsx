@@ -1192,7 +1192,8 @@ function HeadcoverStudioInner() {
     let todo = [];
     try {
       const r = await axios.get(`${API_ROOT}/portal/admin/order-flats`, { params: clubId && clubId !== "all" ? { club: clubId } : {}, withCredentials: true });
-      todo = (r.data.orders || []).filter((o) => !o.has3d);
+      // newest orders first: they're at the top of the club's portal
+      todo = (r.data.orders || []).filter((o) => !o.has3d).sort((a, b) => (parseInt(b.number, 10) || 0) - (parseInt(a.number, 10) || 0));
     } catch (e) {
       setConv({ running: false, total: 0, done: 0, made: 0, skipped: [], step: "Couldn't read the orders. Check you're signed in and try again." });
       return;

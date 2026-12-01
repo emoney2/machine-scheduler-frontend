@@ -1420,15 +1420,22 @@ function ClubDetails({ me, onMe }) {
 /* ─── app ──────────────────────────────────────────────────────────────────── */
 
 // Justin's "Preview their portal" link carries a read-only session in the #fragment.
-(function takePreviewFromUrl() {
+function takePreviewFromUrl() {
   try {
     const m = (window.location.hash || "").match(/#preview=([^&]+)/);
     if (m) {
       setSession(decodeURIComponent(m[1]));
       window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      return true;
     }
   } catch (_) {}
-})();
+  return false;
+}
+takePreviewFromUrl();
+// a second preview link opened in the same tab (only the #fragment changes): switch to that club
+window.addEventListener("hashchange", () => {
+  if (takePreviewFromUrl()) window.location.reload();
+});
 
 export default function PortalApp() {
   const loc = useLocation();
