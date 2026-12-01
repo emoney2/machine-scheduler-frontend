@@ -879,8 +879,7 @@ function DesignReview({ d, onBack, onSaved }) {
             <textarea className="pt-input pt-textarea" rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
           </label>
           <p className="pt-total">
-            {kept.length} product{kept.length === 1 ? "" : "s"}
-            {pieces ? `, ${pieces} pieces` : ""}
+            {kept.length ? `${kept.length} product${kept.length === 1 ? "" : "s"}${pieces ? `, ${pieces} pieces` : ""}` : "Nothing picked yet"}
           </p>
           <ErrorLine error={error} />
           <div className="pt-design-actions">
