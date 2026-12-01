@@ -707,7 +707,7 @@ function startChoices(d) {
   const sel = {};
   (d.pages || []).forEach((pg) => {
     const base = pg.products.find((x) => x.base) || pg.products[0];
-    sel[pg.letter] = base ? [{ product: base.product, reaction: "love", qty: "", note: "" }] : [];
+    sel[pg.letter] = base ? [{ product: base.product, reaction: "", qty: "", note: "" }] : [];
   });
   return sel;
 }
@@ -726,26 +726,29 @@ function DesignReview({ d, onBack, onSaved }) {
   const edit = (letter, product, patch) =>
     setSel((s) => ({ ...s, [letter]: s[letter].map((x) => (x.product === product ? { ...x, ...patch } : x)) }));
   const add = (letter, product, asked) =>
-    setSel((s) => ({ ...s, [letter]: [...s[letter], { product, reaction: "love", qty: "", note: "", asked: !!asked }] }));
+    setSel((s) => ({ ...s, [letter]: [...s[letter], { product, reaction: "", qty: "", note: "", asked: !!asked }] }));
   const remove = (letter, product) => setSel((s) => ({ ...s, [letter]: s[letter].filter((x) => x.product !== product) }));
 
-  const items = d.pages.flatMap((pg) => (sel[pg.letter] || []).map((x) => ({ ...x, letter: pg.letter })));
-  const kept = items.filter((x) => x.reaction !== "drop");
+  // Nothing is picked until they choose; typing a quantity counts as Keep. Untouched designs aren't sent.
+  const items = d.pages
+    .flatMap((pg) => (sel[pg.letter] || []).map((x) => ({ ...x, letter: pg.letter, reaction: x.reaction || (Number(x.qty) ? "love" : "") })))
+    .filter((x) => x.reaction || x.note.trim());
+  const kept = items.filter((x) => x.reaction === "love" || x.reaction === "change");
   const pieces = kept.reduce((n, x) => n + (Number(x.qty) || 0), 0);
 
   async function send(action) {
     setError("");
     if (action === "approve") {
       const short = kept.find((x) => (Number(x.qty) || 0) < MIN_QTY);
-      if (!kept.length) return setError("Keep at least one product to order.");
+      if (!kept.length) return setError("Tap Keep, or type how many, on what you'd like to order.");
       if (short) return setError(`Add a quantity of at least ${MIN_QTY} for ${short.product}.`);
-    } else if (!note.trim() && !items.some((x) => x.note.trim() || x.reaction !== "love")) {
+    } else if (!note.trim() && !items.some((x) => x.note.trim() || x.reaction === "change" || x.reaction === "drop")) {
       return setError("Tell us what you'd like changed: tap Change on a product, or write a note at the bottom.");
     }
     const r = await run(() =>
       api(`designs/${encodeURIComponent(d.number)}/review`, {
         method: "POST",
-        body: { action, note, neededBy, reason, items: items.map((x) => ({ ...x, qty: Number(x.qty) || 0 })) },
+        body: { action, note, neededBy, reason, items: items.map((x) => ({ ...x, reaction: x.reaction || "change", qty: Number(x.qty) || 0 })) },
       })
     );
     if (r) onSaved(r.designs, action);
@@ -780,7 +783,7 @@ function DesignReview({ d, onBack, onSaved }) {
               {chosen.map((c) => {
                 const p = pic(c.product);
                 return (
-                  <div className={`pt-tile${c.reaction === "drop" ? " pt-tile-off" : ""}`} key={c.product}>
+                  <div className={`pt-tile${c.reaction === "drop" ? " pt-tile-off" : ""}${c.reaction === "love" || (!c.reaction && Number(c.qty)) ? " pt-tile-on" : ""}`} key={c.product}>
                     <button type="button" className="pt-tile-pic" onClick={() => p && setZoom(p)} aria-label={`See ${c.product} larger`}>
                       {p ? <img src={p.url} alt={`${pg.name} on a ${c.product}`} loading="lazy" /> : <span>We'll draw this one for you</span>}
                     </button>
@@ -801,7 +804,7 @@ function DesignReview({ d, onBack, onSaved }) {
                               key={o.v}
                               className={c.reaction === o.v ? "on" : ""}
                               aria-pressed={c.reaction === o.v}
-                              onClick={() => edit(pg.letter, c.product, { reaction: o.v })}
+                              onClick={() => edit(pg.letter, c.product, { reaction: c.reaction === o.v ? "" : o.v })}
                             >
                               {o.label}
                             </button>
