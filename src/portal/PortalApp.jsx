@@ -755,17 +755,8 @@ function startChoices(d) {
 }
 
 
-/* ─── the new approval flow (trial): one design at a time, then the order ──────────────────────────────
-   Turned on with ?try=new on the portal link (remembered for the visit). In a preview nothing is sent:
-   the last step shows what JR & Co. would get. */
-const tryNewReview = () => {
-  try {
-    if (/[?&]try=new\b/.test(window.location.search)) sessionStorage.setItem("pt.tryNew", "1");
-    return sessionStorage.getItem("pt.tryNew") === "1";
-  } catch (_) {
-    return false;
-  }
-};
+/* ─── the approval flow: one design at a time, then the order ──────────────────────────────────────────
+   In a preview nothing is sent: the last step shows what JR & Co. would get. */
 const ALL_PRODUCTS = ["Driver", "Fairway", "Hybrid", "Blade", "Mallet", "Mid Mallet", "Center Shaft Mallet", "DF3 Mallet",
   "Barrel", "Alignment Stick Cover", "Zipper Pouch", "Valuables Pouch", "Range Finder Case", "Yardage Book Holder",
   "Scorecard Holder", "Wine Tote"];
@@ -953,7 +944,7 @@ function ReviewFlow({ d, preview, clubId, minQty, onBack, onSaved }) {
   if (sent) {
     return (
       <div className="pt-flow">
-        <p className="pt-flow-note">Trial in a preview. Nothing was sent. This is what JR &amp; Co. would get:</p>
+        <p className="pt-flow-note">This is a preview, so nothing was sent. This is what JR &amp; Co. would get:</p>
         <section className="pt-page-card">
           <h3 className="pt-page-name">{sent.action === "approve" ? `Approved ${d.number}, ${pieces} pieces` : `Changes asked on ${d.number} (not an order yet)`}</h3>
           <ul className="pt-sent-list">
@@ -1411,7 +1402,9 @@ function Designs({ me, onMe }) {
   if (designs === null) return <LoadingCards label="Loading your designs" />;
   const opened = open && designs.find((x) => x.number === open);
   if (opened) {
-    const Review = tryNewReview() && opened.pages && opened.pages.length ? ReviewFlow : DesignReview;
+    // the one-design-at-a-time review; designs already approved or ordered (and old proofs without pages) keep the summary view
+    const done = opened.status === "approved" || opened.status === "ordered";
+    const Review = !done && opened.pages && opened.pages.length ? ReviewFlow : DesignReview;
     return (
       <Review
         preview={!!me.preview}
