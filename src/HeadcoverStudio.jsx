@@ -37,6 +37,15 @@ async function canvasFromBlob(b) {
   c.width = im.width; c.height = im.height; c.getContext("2d").drawImage(im, 0, 0); if (im.close) im.close();
   return c;
 }
+// The Studio product an order line is ("Quilted Driver Front" -> Driver, "Center Shafted Mallet" -> Center Shaft Mallet).
+const studioProductFor = (raw, products) => {
+  let n = String(raw || "").toLowerCase().replace(/^(ow&co\.?|mackmade)\s+/, "").replace(/\b(quilted|full|front|back)\b/g, " ")
+    .replace(/barrell?/g, "").replace(/center shafted/g, "center shaft").replace(/long neck blade/g, "blade")
+    .replace(/(round|standard|mezz) mallet/g, "mallet").replace(/mini driver/g, "driver").replace(/\s+/g, " ").trim();
+  const byLen = [...products].sort((a, b) => b.length - a.length);
+  return byLen.find((p) => p.toLowerCase() === n) || byLen.find((p) => n.includes(p.toLowerCase())) || null;
+};
+
 // Products a club can tap in the Client Portal to see a design on (headcovers; the sent product is always included).
 const PORTAL_PRODUCTS = ["Driver", "Fairway", "Hybrid", "Blade", "Mallet", "Mid Mallet", "Center Shaft Mallet", "DF3 Mallet"];
 const drawn = (d) => !!(d && (d.canvas || d.parked));   // rendered (on screen or parked)
@@ -1160,7 +1169,8 @@ function HeadcoverStudioInner() {
     if (!ready || askLoaded.current) return;
     askLoaded.current = true;
     const q = new URLSearchParams(window.location.search);
-    const no = q.get("design"), alertId = q.get("alert");
+    const no = q.get("design"), alertId = q.get("alert"), m3 = q.get("make3d");
+    if (m3) { window.history.replaceState(null, "", window.location.pathname); make3d(m3); return; }
     if (!no) return;
     window.history.replaceState(null, "", window.location.pathname);
     openByNumber(no);
@@ -1171,6 +1181,66 @@ function HeadcoverStudioInner() {
         ...a.payload, open: true });
     }).catch(() => {});
   }, [ready]);
+  /* Past orders in 3D for the Client Portal: each order's flat (the Image in Production Orders) goes through the same
+     custom-art path as Custom design, and the 3D proof is saved for the portal. Started from the Client Portal page
+     (/headcover-studio?make3d=<club id> or all). Runs here because the patterns never leave this computer. */
+  const [conv, setConv] = useState(null);
+  const convRun = useRef(false);
+  const make3d = async (clubId) => {
+    convRun.current = true;
+    setConv({ running: true, total: 0, done: 0, made: 0, skipped: [], step: "Finding orders…" });
+    let todo = [];
+    try {
+      const r = await axios.get(`${API_ROOT}/portal/admin/order-flats`, { params: clubId && clubId !== "all" ? { club: clubId } : {}, withCredentials: true });
+      todo = (r.data.orders || []).filter((o) => !o.has3d);
+    } catch (e) {
+      setConv({ running: false, total: 0, done: 0, made: 0, skipped: [], step: "Couldn't read the orders. Check you're signed in and try again." });
+      return;
+    }
+    const products = S.customProducts();
+    let made = 0; const skipped = [];
+    setConv({ running: true, total: todo.length, done: 0, made, skipped, step: todo.length ? "" : "Every order already has its 3D picture." });
+    for (const [i, o] of todo.entries()) {
+      if (!convRun.current) break;
+      setConv((c) => ({ ...c, step: `${o.club}: ${o.design || o.product}` }));
+      let why = "";
+      try {
+        const prod = studioProductFor(o.product, products), T = prod && S.customTemplate(prod);
+        if (!T) why = `no ${o.product} pattern in the Studio`;
+        else {
+          const blob = (await axios.get(`${API_ROOT}/headcover-studio/order-flat/${o.fileId}`, { responseType: "blob", withCredentials: true })).data;
+          const url = URL.createObjectURL(blob);
+          const img = await loadImage(url);
+          const id = `order-${o.number}`;
+          S.setCustomArt(id, img);
+          const fit = await S.fitCustomArt(T.id, img);
+          const spec = { tpl: T.id, product: prod, name: o.design || prod, design: `${prod} · ${o.design || ""}`, cw: "", kind: "custom",
+            roles: [{ label: "Leather", mat: S.WHITE }], custom: { fileId: id, file: "", w: img.width, h: img.height, dpi: 0, fit, fit0: fit, status: "sketch", note: "" } };
+          const res = await S.renderSpec(spec, optsFor(spec));
+          URL.revokeObjectURL(url);
+          if (!res || !res.canvas) why = "couldn't draw it";
+          else if (res.outside && res.outside.shape) why = "the art goes past the pattern, so no 3D";
+          else {
+            const cv = res.canvas, k = Math.min(1, 700 / cv.width), c = document.createElement("canvas");
+            c.width = Math.round(cv.width * k); c.height = Math.round(cv.height * k);
+            const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(cv, 0, 0, c.width, c.height);
+            const jpg = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.85));
+            const fd = new FormData(); fd.append("number", o.number); fd.append("file", jpg, "order.jpg");
+            await axios.post(`${API_ROOT}/headcover-studio/order-picture`, fd, { withCredentials: true });
+            made++;
+          }
+        }
+      } catch (e) {
+        why = e?.response?.data?.error || e.message || "failed";
+      }
+      if (why) skipped.push({ number: o.number, club: o.club, what: `${o.design || ""} ${o.product}`.trim(), why });
+      setConv((c) => ({ ...c, done: i + 1, made, skipped: [...skipped] }));
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    convRun.current = false;
+    setConv((c) => ({ ...c, running: false, step: "" }));
+  };
+
   const finishAsk = async () => {
     try { await axios.post(`${API_ROOT}/portal/admin/decide`, { alertId: clubAsk.id, action: "dismiss" }, { withCredentials: true }); } catch { /* still close it */ }
     setClubAsk(null);
@@ -2040,6 +2110,23 @@ function HeadcoverStudioInner() {
   ) : null;
   return (
     <div className={full ? "hcs hcs-full" : "hcs"} ref={rootRef}>
+      {conv ? (
+        <div className="club-ask">
+          <div className="club-ask-head"><b>3D pictures for the Client Portal</b></div>
+          <div className="club-ask-body">
+            {conv.total ? <p className="club-ask-note"><b>{conv.done} of {conv.total}</b> orders · {conv.made} made{conv.skipped.length ? ` · ${conv.skipped.length} skipped` : ""}</p> : null}
+            {conv.step ? <p className="club-ask-tip">{conv.step}</p> : null}
+            {!conv.running && conv.skipped.length ? (
+              <div className="club-ask-skips">
+                {conv.skipped.map((x) => <p key={x.number} className="club-ask-tip">{x.club}, {x.what}: {x.why}</p>)}
+              </div>
+            ) : null}
+            {conv.running
+              ? <button className="primary ghost" onClick={() => { convRun.current = false; }}>Stop</button>
+              : <button className="primary" onClick={() => setConv(null)}>Done</button>}
+          </div>
+        </div>
+      ) : null}
       {clubAsk ? (
         <div className={`club-ask${clubAsk.open ? "" : " closed"}`}>
           <button className="club-ask-head" onClick={() => setClubAsk({ ...clubAsk, open: !clubAsk.open })}>

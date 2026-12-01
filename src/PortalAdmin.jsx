@@ -336,6 +336,9 @@ function Clubs({ clubs, onRemove, onSaved }) {
   const shown = clubs.filter((c) => !q || `${c.name} ${(c.people || []).map((p) => p.email).join(" ")}`.toLowerCase().includes(q.toLowerCase()));
   return (
     <>
+      <p style={S.meta}>
+        Past orders show in 3D only. <a href="/headcover-studio?make3d=all">Make 3D pictures for every club's orders</a> (runs in the Headcover Studio on this computer).
+      </p>
       <input
         value={q}
         onChange={(e) => setQ(e.target.value)}
@@ -375,6 +378,9 @@ function Clubs({ clubs, onRemove, onSaved }) {
           <button style={{ ...S.no, padding: "4px 10px" }} onClick={() => setOpen(open === c.id ? null : c.id)}>
             {open === c.id ? "Hide orders" : "See their orders"}
           </button>{" "}
+          <a style={{ ...S.no, padding: "4px 10px", textDecoration: "none", display: "inline-block" }} href={`/headcover-studio?make3d=${c.id}`}>
+            Make 3D pictures
+          </a>{" "}
           <button
             style={{ ...S.no, padding: "4px 10px" }}
             onClick={async () => {

@@ -409,3 +409,5 @@
 .hcs .club-ask button.ask-drop{opacity:.6}
 .hcs .club-ask-item .l{font-weight:700;min-width:18px}
 .hcs .club-ask button.primary{margin-top:4px}
+.hcs .club-ask div.club-ask-head{background:#000;color:#fff;padding:10px 12px}
+.hcs .club-ask-skips{max-height:30vh;overflow:auto;display:flex;flex-direction:column;gap:4px}
