@@ -48,6 +48,8 @@ const studioProductFor = (raw, products) => {
 
 // Products a club can tap in the Client Portal to see a design on (headcovers; the sent product is always included).
 const PORTAL_PRODUCTS = ["Driver", "Fairway", "Hybrid", "Blade", "Mallet", "Mid Mallet", "Center Shaft Mallet", "DF3 Mallet"];
+// every product the portal can show, in the order clubs see them
+const PORTAL_ORDER = [...PORTAL_PRODUCTS, "Barrel", "Alignment Stick Cover", "Zipper Pouch", "Valuables Pouch", "Wine Tote"];
 const drawn = (d) => !!(d && (d.canvas || d.parked));   // rendered (on screen or parked)
 // the design with its full-size pictures, unpacking them if parked (the copy is only for this one use)
 async function unparked(d) {
@@ -1165,6 +1167,20 @@ function HeadcoverStudioInner() {
      club's request beside it while it's adjusted. */
   const [clubAsk, setClubAsk] = useState(null);
   const askLoaded = useRef(false);
+  /* Redraw a sent design's portal pictures (?design=D1042&redraw=1): once every page is drawn, the pictures for all
+     products go up again from the outbox. Nothing else about the design changes. */
+  const redrawFor = useRef(null);
+  useEffect(() => {
+    if (!redrawFor.current || !designs.length || !shareToken || !club.trim()) return;
+    if (!designs.every((d) => drawn(d) && d.letter)) return;
+    redrawFor.current = null;
+    const letters = {};
+    designs.forEach((d) => { letters[d.uid] = d.letter; });
+    showToast(`Drawing ${designs.length} designs on every product for the Client Portal. Keep this tab open.`, null, null, 15000);
+    drawProductPictures(designs, letters, shareToken, club.trim())
+      .then(() => showToast("Portal pictures are drawn and uploading. They show in the portal as they finish."))
+      .catch((e) => showToast(`Couldn't redraw the pictures: ${e.message || e}`));
+  }, [designs, shareToken, club]);
   useEffect(() => {
     if (!ready || askLoaded.current) return;
     askLoaded.current = true;
@@ -1173,6 +1189,7 @@ function HeadcoverStudioInner() {
     if (m3) { window.history.replaceState(null, "", window.location.pathname); make3d(m3); return; }
     if (!no) return;
     window.history.replaceState(null, "", window.location.pathname);
+    if (q.get("redraw")) redrawFor.current = no;
     openByNumber(no);
     if (!alertId) return;
     axios.get(`${API_ROOT}/portal/admin/inbox`, { withCredentials: true }).then((r) => {
@@ -1505,7 +1522,7 @@ function HeadcoverStudioInner() {
       const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(cv, 0, 0, c.width, c.height);
       c.toBlob(r, "image/jpeg", 0.85); });
     const pause = () => new Promise((r) => setTimeout(r, 0));   // let the screen breathe between drawings
-    const covers = S.products.filter((p) => PORTAL_PRODUCTS.includes(p));
+    const covers = [...S.products].sort((a, b) => (PORTAL_ORDER.indexOf(a) + 99) % 99 - (PORTAL_ORDER.indexOf(b) + 99) % 99);
     for (const d of list) {
       const src = d.spec, letter = letters[d.uid], title = designTitle(src);
       for (const p of [src.product, ...covers.filter((x) => x !== src.product)]) {
