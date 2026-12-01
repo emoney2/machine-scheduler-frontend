@@ -840,22 +840,25 @@ function ReviewFlow({ d, preview, onBack, onSaved }) {
       if (on.includes(product)) return on.length > 1 ? { ...s, [pg.letter]: on.filter((x) => x !== product) } : s;   // keep one showing
       return { ...s, [pg.letter]: productsOf(pg).filter((x) => x === product || on.includes(x)) };                  // keep the product order
     });
+  // after an answer: the next design that still needs one (wrapping round), or the order when they're all done
+  const moveOn = (answered) => {
+    const open = (k) => !answered[pages[k].letter];
+    let k = pages.findIndex((x, n) => n > i && open(n));
+    if (k < 0) k = pages.findIndex((x, n) => open(n));
+    if (k < 0) {
+      setStep("order");
+      window.scrollTo(0, 0);
+    } else go(k);
+  };
   const answer = (v) => {
     const pg = pages[i];
-    setReact((r) => ({ ...r, [pg.letter]: v }));
+    const answered = { ...react, [pg.letter]: v };
+    setReact(answered);
     if (v === "change") {
       setTimeout(() => noteBox.current && noteBox.current.focus(), 50);
       return;
     }
-    if (i < pages.length - 1) setTimeout(() => go(i + 1), 220);
-    else setTimeout(() => {
-      const left = pages.filter((x) => x.letter !== pg.letter && !react[x.letter]);
-      if (left.length) {
-        setFlash(`${left.length} ${left.length === 1 ? "design still needs" : "designs still need"} an answer. Here's the first one.`);
-        setI(pages.indexOf(left[0]));
-      } else setStep("order");
-      window.scrollTo(0, 0);
-    }, 220);
+    setTimeout(() => moveOn(answered), 220);
   };
 
   const ordering = (v) => pages.filter((pg) => react[pg.letter] === v);
@@ -910,7 +913,7 @@ function ReviewFlow({ d, preview, onBack, onSaved }) {
     );
   }
 
-  const Dots = () => (
+  const dots = () => (
     <div className="pt-flow-dots">
       {pages.map((x, k) => (
         <button
@@ -941,7 +944,7 @@ function ReviewFlow({ d, preview, onBack, onSaved }) {
             {i < pages.length - 1 ? "Next" : "Finish"}
           </button>
         </div>
-        <Dots />
+        {dots()}
         <p className="pt-flow-left">{unanswered.length ? `${pages.length - unanswered.length} of ${pages.length} answered` : "All answered"}</p>
         {flash ? <p className="pt-flow-note">{flash}</p> : null}
         <h2 className="pt-flow-name">{names[i]}</h2>
@@ -995,8 +998,8 @@ function ReviewFlow({ d, preview, onBack, onSaved }) {
               value={notes[pg.letter] || ""}
               onChange={(e) => setNotes((n) => ({ ...n, [pg.letter]: e.target.value }))}
             />
-            <button type="button" className="pt-btn" onClick={next}>
-              {i < pages.length - 1 ? "Next design" : "Finish"}
+            <button type="button" className="pt-btn" onClick={() => moveOn(react)}>
+              {unanswered.length ? "Next design" : "See my picks"}
             </button>
           </div>
         ) : null}
