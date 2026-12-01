@@ -37,6 +37,8 @@ async function canvasFromBlob(b) {
   c.width = im.width; c.height = im.height; c.getContext("2d").drawImage(im, 0, 0); if (im.close) im.close();
   return c;
 }
+// Products a club can tap in the Client Portal to see a design on (headcovers; the sent product is always included).
+const PORTAL_PRODUCTS = ["Driver", "Fairway", "Hybrid", "Blade", "Mallet", "Mid Mallet", "Center Shaft Mallet", "DF3 Mallet"];
 const drawn = (d) => !!(d && (d.canvas || d.parked));   // rendered (on screen or parked)
 // the design with its full-size pictures, unpacking them if parked (the copy is only for this one use)
 async function unparked(d) {
@@ -1384,9 +1386,12 @@ function HeadcoverStudioInner() {
       c.width = Math.round(cv.width * k); c.height = Math.round(cv.height * k);
       const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(cv, 0, 0, c.width, c.height);
       c.toBlob(r, "image/jpeg", 0.85); });
+    const pause = () => new Promise((r) => setTimeout(r, 0));   // let the screen breathe between drawings
+    const covers = S.products.filter((p) => PORTAL_PRODUCTS.includes(p));
     for (const d of list) {
       const src = d.spec, letter = letters[d.uid], title = designTitle(src);
-      for (const p of S.products) {
+      for (const p of [src.product, ...covers.filter((x) => x !== src.product)]) {
+        await pause();
         try {
           let canvas = null;
           if (p === src.product) canvas = (await unparked(d)).canvas;
