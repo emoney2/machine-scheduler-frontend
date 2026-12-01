@@ -694,8 +694,235 @@ function when(v) {
   }
 }
 
+const MIN_QTY = 6;
+const ASK_PRODUCTS = ["Driver", "Fairway", "Hybrid", "Blade", "Mallet", "Mid Mallet"];
+const REASONS = ["Member-guest", "Tournament", "Holiday", "Shop stock"];
+const CHOICES = [
+  { v: "love", label: "Keep" },
+  { v: "change", label: "Change" },
+  { v: "drop", label: "Not for us" },
+];
+
+function startChoices(d) {
+  const sel = {};
+  (d.pages || []).forEach((pg) => {
+    const base = pg.products.find((x) => x.base) || pg.products[0];
+    sel[pg.letter] = base ? [{ product: base.product, reaction: "love", qty: "", note: "" }] : [];
+  });
+  return sel;
+}
+
+function DesignReview({ d, onBack, onSaved }) {
+  const [sel, setSel] = useState(() => startChoices(d));
+  const [neededBy, setNeededBy] = useState("");
+  const [reason, setReason] = useState("");
+  const [note, setNote] = useState("");
+  const [zoom, setZoom] = useState(null);
+  const { busy, error, setError, run } = useSubmit();
+  const done = d.status === "approved" || d.status === "ordered";
+  const allProducts = [...new Set(d.pages.flatMap((pg) => pg.products.map((x) => x.product)))];
+  const askList = allProducts.length > 1 ? allProducts : ASK_PRODUCTS;
+
+  const edit = (letter, product, patch) =>
+    setSel((s) => ({ ...s, [letter]: s[letter].map((x) => (x.product === product ? { ...x, ...patch } : x)) }));
+  const add = (letter, product, asked) =>
+    setSel((s) => ({ ...s, [letter]: [...s[letter], { product, reaction: "love", qty: "", note: "", asked: !!asked }] }));
+  const remove = (letter, product) => setSel((s) => ({ ...s, [letter]: s[letter].filter((x) => x.product !== product) }));
+
+  const items = d.pages.flatMap((pg) => (sel[pg.letter] || []).map((x) => ({ ...x, letter: pg.letter })));
+  const kept = items.filter((x) => x.reaction !== "drop");
+  const pieces = kept.reduce((n, x) => n + (Number(x.qty) || 0), 0);
+
+  async function send(action) {
+    setError("");
+    if (action === "approve") {
+      const short = kept.find((x) => (Number(x.qty) || 0) < MIN_QTY);
+      if (!kept.length) return setError("Keep at least one product to order.");
+      if (short) return setError(`Add a quantity of at least ${MIN_QTY} for ${short.product}.`);
+    } else if (!note.trim() && !items.some((x) => x.note.trim() || x.reaction !== "love")) {
+      return setError("Tell us what you'd like changed: tap Change on a product, or write a note at the bottom.");
+    }
+    const r = await run(() =>
+      api(`designs/${encodeURIComponent(d.number)}/review`, {
+        method: "POST",
+        body: { action, note, neededBy, reason, items: items.map((x) => ({ ...x, qty: Number(x.qty) || 0 })) },
+      })
+    );
+    if (r) onSaved(r.designs, action);
+  }
+
+  return (
+    <div className="pt-review">
+      <button type="button" className="pt-link pt-back" onClick={onBack}>
+        All designs
+      </button>
+      <div className="pt-design-head">
+        <h2 className="pt-review-title">Your designs</h2>
+        <span className={`pt-badge pt-badge-${d.status}`}>{STATUS[d.status] || d.status}</span>
+      </div>
+      <p className="pt-meta">
+        Sent {when(d.updated)}.{" "}
+        <a href={d.proofUrl} target="_blank" rel="noopener noreferrer">
+          Open the full proof
+        </a>
+      </p>
+      {!done ? (
+        <p className="pt-review-help">
+          Tap a product to see this design on it. Keep what you like, ask for changes, and add how many you want.
+        </p>
+      ) : null}
+
+      {d.pages.map((pg) => {
+        const chosen = sel[pg.letter] || [];
+        const pic = (product) => pg.products.find((x) => x.product === product);
+        const notYet = pg.products.filter((x) => !chosen.some((c) => c.product === x.product));
+        const askable = pg.products.length <= 1 ? askList.filter((p) => !chosen.some((c) => c.product === p) && !pic(p)) : [];
+        return (
+          <section className="pt-page-card" key={pg.letter}>
+            <h3 className="pt-page-name">{pg.name || `Design ${pg.letter}`}</h3>
+            <div className="pt-tiles">
+              {chosen.map((c) => {
+                const p = pic(c.product);
+                return (
+                  <div className={`pt-tile${c.reaction === "drop" ? " pt-tile-off" : ""}`} key={c.product}>
+                    <button type="button" className="pt-tile-pic" onClick={() => p && setZoom(p)} aria-label={`See ${c.product} larger`}>
+                      {p ? <img src={p.url} alt={`${pg.name} on a ${c.product}`} loading="lazy" /> : <span>We'll draw this one for you</span>}
+                    </button>
+                    <div className="pt-tile-head">
+                      <b>{c.product}</b>
+                      {!done && !(p && p.base) ? (
+                        <button type="button" className="pt-link pt-tile-x" onClick={() => remove(pg.letter, c.product)} aria-label={`Take off ${c.product}`}>
+                          Remove
+                        </button>
+                      ) : null}
+                    </div>
+                    {!done ? (
+                      <>
+                        <div className="pt-seg" role="group" aria-label={`${c.product} choice`}>
+                          {CHOICES.map((o) => (
+                            <button
+                              type="button"
+                              key={o.v}
+                              className={c.reaction === o.v ? "on" : ""}
+                              aria-pressed={c.reaction === o.v}
+                              onClick={() => edit(pg.letter, c.product, { reaction: o.v })}
+                            >
+                              {o.label}
+                            </button>
+                          ))}
+                        </div>
+                        {c.reaction !== "drop" ? (
+                          <label className="pt-qty">
+                            <span>How many</span>
+                            <input
+                              className="pt-input"
+                              inputMode="numeric"
+                              placeholder={`${MIN_QTY} or more`}
+                              value={c.qty}
+                              onChange={(e) => edit(pg.letter, c.product, { qty: e.target.value.replace(/[^0-9]/g, "") })}
+                            />
+                          </label>
+                        ) : null}
+                        {c.reaction === "change" || c.note ? (
+                          <textarea
+                            className="pt-input pt-textarea pt-tile-note"
+                            rows={2}
+                            placeholder="What should we change?"
+                            value={c.note}
+                            onChange={(e) => edit(pg.letter, c.product, { note: e.target.value })}
+                          />
+                        ) : null}
+                      </>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+            {!done && (notYet.length || askable.length) ? (
+              <div className="pt-addon">
+                <span className="pt-addon-label">See it on</span>
+                {notYet.map((x) => (
+                  <button type="button" className="pt-chip" key={x.product} onClick={() => add(pg.letter, x.product)}>
+                    {x.product}
+                  </button>
+                ))}
+                {askable.map((product) => (
+                  <button type="button" className="pt-chip pt-chip-ask" key={product} onClick={() => add(pg.letter, product, true)}>
+                    {product}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </section>
+        );
+      })}
+
+      {!done ? (
+        <section className="pt-page-card pt-finish">
+          <div className="pt-finish-row">
+            <label className="pt-qty">
+              <span>Needed by</span>
+              <input className="pt-input" type="date" value={neededBy} onChange={(e) => setNeededBy(e.target.value)} />
+            </label>
+            <div>
+              <span className="pt-addon-label">For</span>
+              <div className="pt-addon">
+                {REASONS.map((r) => (
+                  <button type="button" key={r} className={`pt-chip${reason === r ? " on" : ""}`} aria-pressed={reason === r} onClick={() => setReason(reason === r ? "" : r)}>
+                    {r}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          <label className="pt-qty">
+            <span>Anything else</span>
+            <textarea className="pt-input pt-textarea" rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
+          </label>
+          <p className="pt-total">
+            {kept.length} product{kept.length === 1 ? "" : "s"}
+            {pieces ? `, ${pieces} pieces` : ""}
+          </p>
+          <ErrorLine error={error} />
+          <div className="pt-design-actions">
+            <button type="button" className="pt-btn pt-btn-quiet" disabled={busy} onClick={() => send("changes")}>
+              Send changes
+            </button>
+            <button type="button" className="pt-btn" disabled={busy} onClick={() => send("approve")}>
+              Approve and order
+            </button>
+          </div>
+          <p className="pt-meta">Approving sends us your order. We confirm the details with you before anything starts.</p>
+        </section>
+      ) : d.details && d.details.items && d.details.items.length ? (
+        <section className="pt-page-card">
+          <h3 className="pt-page-name">What you sent us</h3>
+          <ul className="pt-sent-list">
+            {d.details.items.map((x, i) => (
+              <li key={i}>
+                {x.design ? `${x.design}, ` : ""}
+                {x.product}: {x.reaction === "drop" ? "not for us" : `${x.qty} pcs`}
+                {x.note ? `. "${x.note}"` : ""}
+              </li>
+            ))}
+          </ul>
+          {d.details.neededBy ? <p className="pt-meta">Needed by {when(d.details.neededBy)}{d.details.reason ? ` for ${d.details.reason}` : ""}</p> : null}
+        </section>
+      ) : null}
+
+      {zoom ? (
+        <Modal title={zoom.product} onClose={() => setZoom(null)}>
+          <img className="pt-zoom" src={zoom.url} alt={zoom.product} />
+        </Modal>
+      ) : null}
+    </div>
+  );
+}
+
 function Designs({ me }) {
   const [designs, setDesigns] = useState(null);
+  const [open, setOpen] = useState(null);
+  const [flash, setFlash] = useState("");
   const [asking, setAsking] = useState(null);
   const [note, setNote] = useState("");
   const { busy, error, setError, run } = useSubmit();
@@ -717,6 +944,20 @@ function Designs({ me }) {
   }
 
   if (designs === null) return <p className="pt-note">Loading</p>;
+  const opened = open && designs.find((x) => x.number === open);
+  if (opened) {
+    return (
+      <DesignReview
+        d={opened}
+        onBack={() => setOpen(null)}
+        onSaved={(list, action) => {
+          setDesigns(list);
+          setOpen(null);
+          setFlash(action === "approve" ? "Sent. We'll confirm your order with you shortly." : "Sent. We'll update the design and it'll show up here again.");
+        }}
+      />
+    );
+  }
   if (!designs.length) {
     return (
       <>
@@ -729,14 +970,22 @@ function Designs({ me }) {
   }
   return (
     <>
+      {flash ? <p className="pt-flash">{flash}</p> : null}
       <div className="pt-designs">
         {designs.map((d) => {
           const done = d.status === "approved" || d.status === "ordered";
+          const pages = d.pages && d.pages.length;
           return (
             <article className="pt-design" key={d.number}>
-              <a className="pt-design-pic" href={d.proofUrl} target="_blank" rel="noopener noreferrer" aria-label={`View proofs for ${d.number}`}>
-                {d.thumbUrl ? <img src={d.thumbUrl} alt={`Design ${d.number}`} loading="lazy" /> : <span>{d.number}</span>}
-              </a>
+              {pages ? (
+                <button type="button" className="pt-design-pic" onClick={() => { setFlash(""); setOpen(d.number); }} aria-label="Review this design">
+                  {d.thumbUrl ? <img src={d.thumbUrl} alt="Design preview" loading="lazy" /> : <span>{d.count} designs</span>}
+                </button>
+              ) : (
+                <a className="pt-design-pic" href={d.proofUrl} target="_blank" rel="noopener noreferrer" aria-label={`View proofs for ${d.number}`}>
+                  {d.thumbUrl ? <img src={d.thumbUrl} alt={`Design ${d.number}`} loading="lazy" /> : <span>{d.number}</span>}
+                </a>
+              )}
               <div className="pt-design-body">
                 <div className="pt-design-head">
                   <h2 className="pt-design-no">{d.number}</h2>
@@ -751,10 +1000,16 @@ function Designs({ me }) {
                   <p className="pt-meta">You asked: {d.earlierRequests[d.earlierRequests.length - 1].note}</p>
                 ) : null}
                 <div className="pt-design-actions">
-                  <a className="pt-btn pt-btn-small pt-btn-quiet" href={d.proofUrl} target="_blank" rel="noopener noreferrer">
-                    View proofs
-                  </a>
-                  {!done ? (
+                  {pages ? (
+                    <button type="button" className="pt-btn pt-btn-small" onClick={() => { setFlash(""); setOpen(d.number); }}>
+                      {done ? "See what you ordered" : "Review and order"}
+                    </button>
+                  ) : (
+                    <a className="pt-btn pt-btn-small pt-btn-quiet" href={d.proofUrl} target="_blank" rel="noopener noreferrer">
+                      View proofs
+                    </a>
+                  )}
+                  {!done && !pages ? (
                     <>
                       <button type="button" className="pt-btn pt-btn-small" disabled={busy} onClick={() => review(d.number, "approve")}>
                         Approve

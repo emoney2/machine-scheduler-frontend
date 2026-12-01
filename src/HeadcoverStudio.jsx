@@ -798,6 +798,13 @@ function HeadcoverStudioInner() {
     }
     return sp;
   };
+  const sameDesignFor = async (src, p) => {   // this design on product p, or null when the plan has no match
+    const plan = await S.plan({ slots, swapped, products: [p], variant: 0 });
+    const same = (x) => x.kind === src.kind && (src.kind !== "quilted" || (x.quilt && src.quilt && x.quilt.pattern === src.quilt.pattern))
+      && (!["stockcamo", "camotext"].includes(src.kind) || x.name === src.name);
+    const cands = plan.filter(same), c = cands.find((x) => x.cw === src.cw) || cands[0];
+    return c ? sameDesignOn(src, c) : null;
+  };
   const openAddProducts = async () => {
     if (!cur || !S) return;
     const src = cur.spec;
@@ -806,11 +813,7 @@ function HeadcoverStudioInner() {
     const options = [];
     for (const p of S.products) {
       if (p === src.product) continue;
-      const plan = await S.plan({ slots, swapped, products: [p], variant: 0 });
-      const same = (x) => x.kind === src.kind && (src.kind !== "quilted" || (x.quilt && src.quilt && x.quilt.pattern === src.quilt.pattern))
-        && (!["stockcamo", "camotext"].includes(src.kind) || x.name === src.name);
-      const cands = plan.filter(same), c = cands.find((x) => x.cw === src.cw) || cands[0];
-      options.push({ product: p, spec: c ? sameDesignOn(src, c) : null });
+      options.push({ product: p, spec: await sameDesignFor(src, p) });
     }
     setAddProd((v) => (v && v.uid === cur.uid ? { ...v, options } : v));
   };
@@ -1223,7 +1226,7 @@ function HeadcoverStudioInner() {
   const SHARE_HOST = /netlify\.app$|jrcogolf\.com$/.test(window.location.hostname) ? "https://headcoverstudio.jrcogolf.com" : window.location.origin;
   const shareUrl = (t) => `${SHARE_HOST}/designs/${t}`;
   const [outbox, setOutbox] = useState([]);   // saves waiting to go up (no internet, or a folder to pick)
-  const refreshOutbox = useCallback(async () => { try { setOutbox((await listJobs()).map((j) => ({ id: j.id, club: j.club, status: j.status, n: j.designs.length, error: j.error, flatsPending: j.flatsPending }))); } catch { /* storage unavailable */ } }, []);
+  const refreshOutbox = useCallback(async () => { try { setOutbox((await listJobs()).filter((j) => j.type !== "pictures").map((j) => ({ id: j.id, club: j.club, status: j.status, n: j.designs.length, error: j.error, flatsPending: j.flatsPending }))); } catch { /* storage unavailable */ } }, []);
   const pendingCanvas = useRef(new Map());   // outbox design key -> its canvas, so a later save reuses the uploaded flat
   const saveRef = useRef(null); saveRef.current = save;
   // a cover for the customer's copy: the club's logo and name, from JR & Co.
@@ -1259,6 +1262,25 @@ function HeadcoverStudioInner() {
     try {
       for (const job of await listJobs()) {
         if (job.status === "choose") continue;   // waiting for the person to pick the customer folder
+        if (job.type === "pictures") {   // the Client Portal's pictures of each design on every product
+          try {
+            for (const pic of job.pics) {
+              if (pic.done) continue;
+              const fd = new FormData();
+              fd.append("key", job.sessionKey); fd.append("batch", job.batch); fd.append("letter", pic.letter || "");
+              fd.append("product", pic.product); fd.append("name", pic.name || ""); fd.append("base", pic.base ? "1" : "0");
+              fd.append("file", pic.blob, "picture.jpg");
+              await axios.post(`${API_ROOT}/headcover-studio/design-picture`, fd, cfg);
+              pic.done = true; pic.blob = null; await putJob(job);
+            }
+            await deleteJob(job.id);
+          } catch (e) {
+            if (isOffline(e)) break;
+            if ((job.tries = (job.tries || 0) + 1) >= 5) await deleteJob(job.id);   // the proof itself is safe: give up on the extras
+            else await putJob(job);
+          }
+          continue;
+        }
         try {
           if (!job.shareDone) {
             show(job.id, { step: "Sending the customer's copy…" });
@@ -1353,6 +1375,35 @@ function HeadcoverStudioInner() {
      The order form rebuilds the picked design's 300 dpi flat from the recipe on the computer that submits it. */
   useEffect(() => { try { localStorage.removeItem("hcs-flat-busy"); localStorage.removeItem("hcs-flat-dpi"); } catch { /* ignore */ } }, []);   // from the old flat-at-save version
 
+  /* The Client Portal lets the club tap any product and see this design on it. The pictures are drawn here, right
+     after the save while this club's logo and colors are loaded, and go up quietly from the outbox. Clubs only ever
+     get finished pictures, never the patterns. */
+  const drawProductPictures = async (list, letters, token, name) => {
+    const batch = String(Date.now()), pics = [];
+    const toJpeg = (cv) => new Promise((r) => { const k = Math.min(1, 700 / cv.width), c = document.createElement("canvas");
+      c.width = Math.round(cv.width * k); c.height = Math.round(cv.height * k);
+      const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(cv, 0, 0, c.width, c.height);
+      c.toBlob(r, "image/jpeg", 0.85); });
+    for (const d of list) {
+      const src = d.spec, letter = letters[d.uid], title = designTitle(src);
+      for (const p of S.products) {
+        try {
+          let canvas = null;
+          if (p === src.product) canvas = (await unparked(d)).canvas;
+          else if (src.kind !== "custom") {
+            const spec = await sameDesignFor(src, p);
+            const r = spec ? await S.renderSpec(spec, optsFor(spec)) : null;
+            canvas = r && r.canvas;
+          }
+          if (canvas) pics.push({ letter, product: p, base: p === src.product, name: title, blob: await toJpeg(canvas) });
+        } catch (e) { console.warn("[HeadcoverStudio] picture skipped", p, e); }
+      }
+    }
+    if (!pics.length) return;
+    await putJob({ id: uuid(), type: "pictures", createdAt: Date.now(), club: name, sessionKey: token, batch, pics, status: "waiting" });
+    runOutbox();
+  };
+
   const latestSave = useRef(null);
   const [askName, setAskName] = useState(null);   // the "Which customer?" box when saving without a club name
   const saveToFolder = async () => {
@@ -1430,6 +1481,7 @@ function HeadcoverStudioInner() {
       setSave((v) => ({ ...v, state: "sending", jobId: job.id, step: "Sending the customer's copy…" }));
       refreshOutbox();
       runOutbox();
+      drawProductPictures(list, letters, token, name).catch((e) => console.warn("[HeadcoverStudio] product pictures", e));
     } catch (e) {
       setSave((v) => ({ ...(v || {}), state: "error", error: e?.message || String(e) }));
     }
