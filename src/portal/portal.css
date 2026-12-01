@@ -512,7 +512,7 @@ button.pt-design-pic { border: 0; padding: 0; cursor: pointer; font: inherit; co
   .pt-look-panel { gap: 8px; }
   .pt-look-panel .pt-flow-name { order: -2; font-size: 21px; }
   .pt-look-hint { display: none; }
-  .pt-look { display: flex; flex-direction: column; }
+  .pt-look { display: flex; flex-direction: column; align-items: stretch; }
   .pt-look-panel { display: contents; }
   .pt-flow-name { order: 1; }
   .pt-look-stage { order: 2; position: relative; display: block; }
