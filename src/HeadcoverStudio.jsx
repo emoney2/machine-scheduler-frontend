@@ -1215,11 +1215,10 @@ function HeadcoverStudioInner() {
           S.setCustomArt(id, img);
           const fit = await S.fitCustomArt(T.id, img);
           const spec = { tpl: T.id, product: prod, name: o.design || prod, design: `${prod} · ${o.design || ""}`, cw: "", kind: "custom",
-            roles: [{ label: "Leather", mat: S.WHITE }], custom: { fileId: id, file: "", w: img.width, h: img.height, dpi: 0, fit, fit0: fit, status: "sketch", note: "" } };
+            roles: [{ label: "Leather", mat: S.WHITE }], custom: { fileId: id, file: "", w: img.width, h: img.height, dpi: 0, fit, fit0: fit, status: "sketch", note: "", shape: "trim" } };   // the flat's labels and marks sit outside the pattern: cut them off
           const res = await S.renderSpec(spec, optsFor(spec));
           URL.revokeObjectURL(url);
           if (!res || !res.canvas) why = "couldn't draw it";
-          else if (res.outside && res.outside.shape) why = "the art goes past the pattern, so no 3D";
           else {
             const cv = res.canvas, k = Math.min(1, 700 / cv.width), c = document.createElement("canvas");
             c.width = Math.round(cv.width * k); c.height = Math.round(cv.height * k);
