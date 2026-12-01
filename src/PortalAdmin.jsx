@@ -316,7 +316,7 @@ function ClubOrders({ club }) {
       {all.map((o) => (
         <div key={o.number} style={{ border: "1px solid #e6e6e3", borderRadius: 8, padding: 8, fontSize: 13 }}>
           <div style={{ aspectRatio: "1", background: "#f4f4f2", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", marginBottom: 6 }}>
-            {o.imageUrl ? <img src={o.imageUrl} alt={o.design} style={{ width: "100%", height: "100%", objectFit: "contain" }} loading="lazy" /> : <span style={S.meta}>No picture</span>}
+            {o.imageUrl ? <img src={o.imageUrl} alt={o.design} style={{ width: "100%", height: "100%", objectFit: "contain" }} loading="lazy" /> : <span style={S.meta}>No 3D picture</span>}
           </div>
           <b>{o.design || o.product}</b>
           <div style={S.meta}>

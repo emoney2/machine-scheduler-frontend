@@ -1093,10 +1093,12 @@ function Orders({ me, which }) {
       {sent ? <p className="pt-flash">Reorder sent. Justin will confirm the details with you.</p> : null}
       <div className="pt-orders">
         {list.map((o) => (
-          <article className="pt-order" key={o.number}>
-            <div className="pt-order-pic">
-              {o.imageUrl ? <img src={o.imageUrl} alt={o.design || o.product} loading="lazy" /> : <span>{o.product}</span>}
-            </div>
+          <article className={`pt-order${o.imageUrl ? "" : " pt-order-nopic"}`} key={o.number}>
+            {o.imageUrl ? (
+              <div className="pt-order-pic">
+                <img src={o.imageUrl} alt={o.design || o.product} loading="lazy" />
+              </div>
+            ) : null}
             <div className="pt-order-body">
               <div className="pt-design-head">
                 <h2 className="pt-order-name">{o.design || o.product}</h2>
