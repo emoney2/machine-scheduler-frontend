@@ -1234,7 +1234,14 @@ function HeadcoverStudioInner() {
   // a page: the 3D proof with the "How it's made" strip under it, 1536 x 1024 JPEG, like the Photoshop presentation
   // pages (10.67 x 7.11 in at 144 ppi); the design's number sits in the bottom corner
   const proofPage = async (d0, label) => {
-    const d = await unparked(d0), W = d.canvas.width, H = d.canvas.height, band = Math.round(H * 0.17);
+    const d = await unparked(d0);
+    const c = await pageWithHowMade(d.spec, d.canvas, d.flat, d.outside, label);
+    return new Promise((r) => c.toBlob(r, "image/jpeg", 0.92));
+  };
+  // a design's page: the 3D proof (or its flat, when set to send the flat) with the How it's made strip along the bottom.
+  // Used for the customer's copy and for the Client Portal's product pictures, so both read the same.
+  const pageWithHowMade = async (spec, canvas, flat, outside, label) => {
+    const d = { spec, canvas, flat, outside }, W = d.canvas.width, H = d.canvas.height, band = Math.round(H * 0.17);
     const c = document.createElement("canvas"); c.width = W; c.height = H;
     const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
     if (d.spec.pageView === "flat" && d.flat) {   // this design goes to the customer as its flat layout instead of the 3D proof
@@ -1250,7 +1257,7 @@ function HeadcoverStudioInner() {
     const artColors = d.spec.kind === "custom" ? await S.customArtColors(d.spec).catch(() => []) : [];
     drawHowMade(g, howItsMade(d.spec, furOf(d.spec), { artColors, shape: d.spec.kind === "custom" ? S.customShapeOf(d.spec.custom || {}, (d.outside && d.outside.pieces) ? [1] : []) : "" }), 60 * sc, H - band - 6 * sc, W - 120 * sc, sc, logo);
     if (label) { g.font = `600 ${Math.round(18 * sc)}px Helvetica, Arial, sans-serif`; g.fillStyle = "#9a9a9a"; g.textBaseline = "alphabetic"; g.textAlign = "right"; g.fillText(label, W - 28 * sc, H - 16 * sc); }
-    return new Promise((r) => c.toBlob(r, "image/jpeg", 0.92));
+    return c;
   };
   const uuid = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : newId());
   // the customer's copy opens from a QR code: one link per session, made on this device so the code shows at once
@@ -1422,7 +1429,8 @@ function HeadcoverStudioInner() {
      get finished pictures, never the patterns. */
   const drawProductPictures = async (list, letters, token, name) => {
     const batch = String(Date.now()), pics = [];
-    const toJpeg = (cv) => new Promise((r) => { const k = Math.min(1, 700 / cv.width), c = document.createElement("canvas");
+    // 1200 px wide so the How it's made strip under each picture stays readable on a phone
+    const toJpeg = (cv) => new Promise((r) => { const k = Math.min(1, 1200 / cv.width), c = document.createElement("canvas");
       c.width = Math.round(cv.width * k); c.height = Math.round(cv.height * k);
       const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(cv, 0, 0, c.width, c.height);
       c.toBlob(r, "image/jpeg", 0.85); });
@@ -1433,14 +1441,17 @@ function HeadcoverStudioInner() {
       for (const p of [src.product, ...covers.filter((x) => x !== src.product)]) {
         await pause();
         try {
-          let canvas = null;
-          if (p === src.product) canvas = (await unparked(d)).canvas;
+          let page = null;
+          if (p === src.product) { const u = await unparked(d); if (u.canvas) page = await pageWithHowMade(u.spec, u.canvas, u.flat, u.outside); }
           else if (src.kind !== "custom") {
             const spec = await sameDesignFor(src, p);
             const r = spec ? await S.renderSpec(spec, optsFor(spec)) : null;
-            canvas = r && r.canvas;
+            if (r && r.canvas) {
+              page = await pageWithHowMade(spec, r.canvas, r.flat, r.outside);
+              r.canvas.width = r.canvas.height = 0; if (r.flat) r.flat.width = r.flat.height = 0;   // only the finished picture is kept
+            }
           }
-          if (canvas) pics.push({ letter, product: p, base: p === src.product, name: title, blob: await toJpeg(canvas) });
+          if (page) { pics.push({ letter, product: p, base: p === src.product, name: title, blob: await toJpeg(page) }); page.width = page.height = 0; }
         } catch (e) { console.warn("[HeadcoverStudio] picture skipped", p, e); }
       }
     }
