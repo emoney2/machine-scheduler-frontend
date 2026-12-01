@@ -12,7 +12,7 @@ const KIND = {
   moved: { title: "Pro moved clubs", yes: "Got it", yesAction: "dismiss" },
   inactive: { title: "No sign in for 6 months", yes: "Keep", yesAction: "dismiss", no: "Remove", noAction: "remove" },
   club_updated: { title: "Club changed their details", yes: "Got it", yesAction: "dismiss" },
-  design_approved: { title: "Design approved", yes: "Got it", yesAction: "dismiss" },
+  design_approved: { title: "Design approved", yes: "Done, order entered", yesAction: "dismiss" },
   design_changes: { title: "Changes requested", yes: "Done, I updated it", yesAction: "dismiss" },
   reorder: { title: "Reorder", yes: "Done, I entered it", yesAction: "dismiss" },
 };
@@ -50,6 +50,34 @@ function when(v) {
   }
 }
 
+const CHOICE_WORD = { love: "Keep", change: "Change", drop: "Not for us" };
+
+function WorkOrder({ items }) {
+  const cell = { padding: "6px 8px", borderBottom: "1px solid #eef0ec", textAlign: "left", verticalAlign: "top", fontSize: 14 };
+  return (
+    <div style={{ overflowX: "auto", margin: "8px 0" }}>
+      <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 420 }}>
+        <thead>
+          <tr>
+            <th style={cell}>Design</th><th style={cell}>Product</th><th style={cell}>Choice</th><th style={cell}>Qty</th><th style={cell}>Note</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((x, i) => (
+            <tr key={i} style={{ opacity: x.reaction === "drop" ? 0.55 : 1 }}>
+              <td style={cell}>{[x.letter, x.design].filter(Boolean).join(" ")}</td>
+              <td style={cell}>{x.product}{x.asked ? " (draw it)" : ""}</td>
+              <td style={cell}>{CHOICE_WORD[x.reaction] || ""}</td>
+              <td style={cell}>{x.reaction === "drop" ? "" : x.qty || ""}</td>
+              <td style={cell}>{x.note}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function Alert({ a, onDecide, busy }) {
   const k = KIND[a.kind] || { title: a.kind, yes: "Done", yesAction: "dismiss" };
   const m = a.member;
@@ -67,11 +95,12 @@ function Alert({ a, onDecide, busy }) {
   else if (a.kind === "join_request") {
     detail = `${personName(m)}, ${(m && m.role) || ""}, ${m && m.email}`;
     if (claim.name) extra.push(`They typed "${claim.name}" in ${claim.city}, ${claim.state}`);
-  } else if (a.kind === "design_approved") detail = `${personName(m)} approved ${a.payload.designNo}.`;
-  else if (a.kind === "design_changes") {
-    detail = `${personName(m)} wants changes to ${a.payload.designNo}:`;
-    extra.push(`"${a.payload.note}"`);
-    extra.push("Open it in the Headcover Studio by its number and save. The new version shows up in their portal.");
+  } else if (a.kind === "design_approved" || a.kind === "design_changes") {
+    detail = a.kind === "design_approved"
+      ? `${personName(m)} approved ${a.payload.designNo} and wants to order.`
+      : `${personName(m)} wants changes to ${a.payload.designNo}.`;
+    if (a.payload.note) extra.push(`"${a.payload.note}"`);
+    if (a.payload.neededBy) extra.push(`Needed by ${when(a.payload.neededBy)}${a.payload.reason ? ` for ${a.payload.reason}` : ""}`);
   } else if (a.kind === "reorder") {
     detail = `${personName(m)} wants ${a.payload.quantity} more of ${a.payload.design || "order " + a.payload.orderNo} (${a.payload.product || ""}), from order ${a.payload.orderNo}. Last time: ${a.payload.lastQuantity || "?"}.`;
     if (a.payload.note) extra.push(`"${a.payload.note}"`);
@@ -88,7 +117,14 @@ function Alert({ a, onDecide, busy }) {
       {extra.map((x) => (
         <p key={x} style={S.meta}>{x}</p>
       ))}
+      {(a.kind === "design_approved" || a.kind === "design_changes") && (a.payload.items || []).length ? <WorkOrder items={a.payload.items} /> : null}
       <div style={S.row}>
+        {a.kind === "design_approved" || a.kind === "design_changes" ? (
+          <a style={{ ...S.yes, textDecoration: "none", display: "inline-block" }}
+            href={`/headcover-studio?design=${encodeURIComponent(a.payload.designNo || "")}&alert=${encodeURIComponent(a.id)}`}>
+            Open in the Studio
+          </a>
+        ) : null}
         <button style={S.yes} disabled={busy} onClick={() => onDecide(a.id, k.yesAction || "approve")}>
           {k.yes}
         </button>

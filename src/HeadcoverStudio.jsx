@@ -1146,6 +1146,30 @@ function HeadcoverStudioInner() {
       showToast(e?.response?.data?.error || `Couldn't open ${n}.`);
     }
   };
+  /* Opened from the Client Portal inbox (/headcover-studio?design=D1042&alert=...): open that design and keep the
+     club's request beside it while it's adjusted. */
+  const [clubAsk, setClubAsk] = useState(null);
+  const askLoaded = useRef(false);
+  useEffect(() => {
+    if (!ready || askLoaded.current) return;
+    askLoaded.current = true;
+    const q = new URLSearchParams(window.location.search);
+    const no = q.get("design"), alertId = q.get("alert");
+    if (!no) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    openByNumber(no);
+    if (!alertId) return;
+    axios.get(`${API_ROOT}/portal/admin/inbox`, { withCredentials: true }).then((r) => {
+      const a = (r.data.alerts || []).find((x) => x.id === alertId);
+      if (a) setClubAsk({ id: a.id, kind: a.kind, club: (a.club && a.club.name) || "", who: a.member ? `${a.member.first_name || ""} ${a.member.last_name || ""}`.trim() : "",
+        ...a.payload, open: true });
+    }).catch(() => {});
+  }, [ready]);
+  const finishAsk = async () => {
+    try { await axios.post(`${API_ROOT}/portal/admin/decide`, { alertId: clubAsk.id, action: "dismiss" }, { withCredentials: true }); } catch { /* still close it */ }
+    setClubAsk(null);
+    showToast("Marked done in your Client Portal inbox.");
+  };
   const removeSession = async (id) => {
     await deleteSession(id);
     setSessions(await listSessions());
@@ -1999,6 +2023,36 @@ function HeadcoverStudioInner() {
   ) : null;
   return (
     <div className={full ? "hcs hcs-full" : "hcs"} ref={rootRef}>
+      {clubAsk ? (
+        <div className={`club-ask${clubAsk.open ? "" : " closed"}`}>
+          <button className="club-ask-head" onClick={() => setClubAsk({ ...clubAsk, open: !clubAsk.open })}>
+            <b>{clubAsk.club}</b> {clubAsk.kind === "design_approved" ? "approved" : "wants changes"}{clubAsk.who ? ` (${clubAsk.who})` : ""}
+            <span>{clubAsk.open ? "Hide" : "Show"}</span>
+          </button>
+          {clubAsk.open ? (
+            <div className="club-ask-body">
+              {clubAsk.note ? <p className="club-ask-note">"{clubAsk.note}"</p> : null}
+              {(clubAsk.items || []).map((x, i) => {
+                const at = designs.findIndex((d) => d.letter && d.letter === x.letter);
+                return (
+                  <button key={i} className={`club-ask-item ${x.reaction}`} disabled={at < 0} onClick={() => at >= 0 && setIdx(at)} title={at >= 0 ? "Show this design" : ""}>
+                    <span className="l">{x.letter}</span>
+                    <span>
+                      <b>{x.product}</b>{x.design ? ` · ${x.design}` : ""}{x.asked ? " · draw it" : ""}
+                      <br />
+                      {x.reaction === "drop" ? "Not for us" : x.reaction === "change" ? "Change" : "Keep"}{x.qty && x.reaction !== "drop" ? `, ${x.qty} pcs` : ""}
+                      {x.note ? <><br /><i>{x.note}</i></> : null}
+                    </span>
+                  </button>
+                );
+              })}
+              {clubAsk.neededBy ? <p className="club-ask-note">Needed by {clubAsk.neededBy}{clubAsk.reason ? ` for ${clubAsk.reason}` : ""}</p> : null}
+              <p className="club-ask-tip">Make the changes, then Save to customer folder. The new version shows up in their portal.</p>
+              <button className="primary" onClick={finishAsk}>{clubAsk.kind === "design_approved" ? "Done, order entered" : "Done, I updated it"}</button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       <div className="hcs-head">
         <AppMenu />
         <img className="jrlogo" src={`${process.env.PUBLIC_URL || ""}/android-chrome-512x512.png`} alt="JR & Co." /><div className="sub">Headcover Studio</div>
