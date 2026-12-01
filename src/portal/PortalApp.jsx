@@ -406,14 +406,109 @@ function LogoPicker({ logos, onAdd, onRemove }) {
   );
 }
 
+function AccountFields({ acct, setAcct, o }) {
+  const a = (k) => (e) => setAcct((s) => ({ ...s, [k]: e && e.target ? e.target.value : e }));
+  const phone = (k) => (e) => setAcct((s) => ({ ...s, [k]: formatPhone(e.target.value) }));
+  return (
+    <>
+    <Field label="Shipping address">
+      <input className="pt-input" autoComplete="address-line1" value={acct.shipAddr1} onChange={a("shipAddr1")} />
+    </Field>
+    <input className="pt-input" placeholder="Address line 2 (optional)" aria-label="Address line 2" autoComplete="address-line2" value={acct.shipAddr2} onChange={a("shipAddr2")} />
+    <input className="pt-input" placeholder="Address line 3 (optional)" aria-label="Address line 3" autoComplete="address-line3" value={acct.shipAddr3} onChange={a("shipAddr3")} />
+    <div className="pt-three">
+      <input className="pt-input" placeholder="City" aria-label="Shipping city" autoComplete="address-level2" value={acct.city} onChange={a("city")} />
+      <StateSelect value={acct.state} onChange={a("state")} states={o.states} />
+      <input className="pt-input" placeholder="ZIP" aria-label="Shipping ZIP" inputMode="numeric" autoComplete="postal-code" value={acct.zip} onChange={a("zip")} />
+    </div>
+    <div className="pt-two">
+      <Field label="Shipping email">
+        <input className="pt-input" type="email" value={acct.shipEmail} onChange={a("shipEmail")} />
+      </Field>
+      <Field label="Shipping phone">
+        <input className="pt-input" type="tel" value={acct.shipPhone} onChange={phone("shipPhone")} />
+      </Field>
+    </div>
+    <Choices
+      label="Is your billing address the same as your shipping address?"
+      options={["Yes", "No"]}
+      value={acct.billingSame === "no" ? "No" : "Yes"}
+      onChange={(v) => setAcct((s) => ({ ...s, billingSame: v === "No" ? "no" : "yes" }))}
+    />
+    {acct.billingSame === "no" ? (
+      <>
+        <div className="pt-two">
+          <Field label="Billing first name">
+            <input className="pt-input" value={acct.billFirst} onChange={a("billFirst")} />
+          </Field>
+          <Field label="Billing last name">
+            <input className="pt-input" value={acct.billLast} onChange={a("billLast")} />
+          </Field>
+        </div>
+        <Field label="Billing address">
+          <input className="pt-input" value={acct.billAddr1} onChange={a("billAddr1")} />
+        </Field>
+        <input className="pt-input" placeholder="Address line 2 (optional)" aria-label="Billing address line 2" value={acct.billAddr2} onChange={a("billAddr2")} />
+        <input className="pt-input" placeholder="Address line 3 (optional)" aria-label="Billing address line 3" value={acct.billAddr3} onChange={a("billAddr3")} />
+        <div className="pt-three">
+          <input className="pt-input" placeholder="City" aria-label="Billing city" value={acct.billCity} onChange={a("billCity")} />
+          <StateSelect value={acct.billState} onChange={a("billState")} states={o.states} />
+          <input className="pt-input" placeholder="ZIP" aria-label="Billing ZIP" value={acct.billZip} onChange={a("billZip")} />
+        </div>
+      </>
+    ) : null}
+    <Field label="Billing phone">
+      <input className="pt-input" type="tel" value={acct.billPhone} onChange={phone("billPhone")} />
+    </Field>
+    <Field label="Billing email">
+      <input className="pt-input" type="email" value={acct.billEmail1} onChange={a("billEmail1")} />
+    </Field>
+    <div className="pt-two">
+      <input className="pt-input" type="email" placeholder="Second billing email (optional)" aria-label="Second billing email" value={acct.billEmail2} onChange={a("billEmail2")} />
+      <input className="pt-input" type="email" placeholder="Third billing email (optional)" aria-label="Third billing email" value={acct.billEmail3} onChange={a("billEmail3")} />
+    </div>
+    <fieldset className="pt-field">
+      <legend className="pt-label">How would you like to pay?</legend>
+      <div className="pt-radios">
+        {o.payment.map((p) => (
+          <label className="pt-radio" key={p.value}>
+            <input type="radio" name="pay" checked={acct.paymentPreference === p.value} onChange={() => setAcct((s) => ({ ...s, paymentPreference: p.value }))} />
+            <span>{p.label}</span>
+          </label>
+        ))}
+      </div>
+      <span className="pt-hint">Credit card adds 3% to your invoice to cover processing fees.</span>
+    </fieldset>
+    <fieldset className="pt-field">
+      <legend className="pt-label">Sales tax exempt certificate</legend>
+      <input
+        className="pt-input"
+        type="file"
+        accept="application/pdf,image/*"
+        onChange={async (e) => {
+          const file = e.target.files && e.target.files[0];
+          setAcct((s) => ({ ...s, taxFile: null }));
+          if (file) {
+            const r = await readFile(file);
+            setAcct((s) => ({ ...s, taxFile: r, notTaxExempt: false }));
+          }
+        }}
+      />
+      <label className="pt-check">
+        <input type="checkbox" checked={acct.notTaxExempt} disabled={!!acct.taxFile} onChange={(e) => setAcct((s) => ({ ...s, notTaxExempt: e.target.checked }))} />
+        <span>We're not tax exempt.</span>
+      </label>
+    </fieldset>
+    </>
+  );
+}
+
 function ClubStep({ me, onMe, onSignOut }) {
   const o = me.options;
   const [f, setF] = useState({ name: "", city: "", state: "", hasAccount: false, clubType: "", holes: "", interests: [], buySeasons: [], heardFrom: "" });
   const [acct, setAcct] = useState(EMPTY_ACCOUNT);
   const [logos, setLogos] = useState([]);
   const set = (k) => (v) => setF((s) => ({ ...s, [k]: v && v.target ? v.target.value : v }));
-  const a = (k) => (e) => setAcct((s) => ({ ...s, [k]: e && e.target ? e.target.value : e }));
-  const phone = (k) => (e) => setAcct((s) => ({ ...s, [k]: formatPhone(e.target.value) }));
   const { busy, error, run } = useSubmit();
 
   async function save(e) {
@@ -453,94 +548,7 @@ function ClubStep({ me, onMe, onSignOut }) {
           </label>
           {!f.hasAccount ? (
             <>
-              <Field label="Shipping address">
-                <input className="pt-input" autoComplete="address-line1" value={acct.shipAddr1} onChange={a("shipAddr1")} />
-              </Field>
-              <input className="pt-input" placeholder="Address line 2 (optional)" aria-label="Address line 2" autoComplete="address-line2" value={acct.shipAddr2} onChange={a("shipAddr2")} />
-              <input className="pt-input" placeholder="Address line 3 (optional)" aria-label="Address line 3" autoComplete="address-line3" value={acct.shipAddr3} onChange={a("shipAddr3")} />
-              <div className="pt-three">
-                <input className="pt-input" placeholder="City" aria-label="Shipping city" autoComplete="address-level2" value={acct.city} onChange={a("city")} />
-                <StateSelect value={acct.state} onChange={a("state")} states={o.states} />
-                <input className="pt-input" placeholder="ZIP" aria-label="Shipping ZIP" inputMode="numeric" autoComplete="postal-code" value={acct.zip} onChange={a("zip")} />
-              </div>
-              <div className="pt-two">
-                <Field label="Shipping email">
-                  <input className="pt-input" type="email" value={acct.shipEmail} onChange={a("shipEmail")} />
-                </Field>
-                <Field label="Shipping phone">
-                  <input className="pt-input" type="tel" value={acct.shipPhone} onChange={phone("shipPhone")} />
-                </Field>
-              </div>
-              <Choices
-                label="Is your billing address the same as your shipping address?"
-                options={["Yes", "No"]}
-                value={acct.billingSame === "no" ? "No" : "Yes"}
-                onChange={(v) => setAcct((s) => ({ ...s, billingSame: v === "No" ? "no" : "yes" }))}
-              />
-              {acct.billingSame === "no" ? (
-                <>
-                  <div className="pt-two">
-                    <Field label="Billing first name">
-                      <input className="pt-input" value={acct.billFirst} onChange={a("billFirst")} />
-                    </Field>
-                    <Field label="Billing last name">
-                      <input className="pt-input" value={acct.billLast} onChange={a("billLast")} />
-                    </Field>
-                  </div>
-                  <Field label="Billing address">
-                    <input className="pt-input" value={acct.billAddr1} onChange={a("billAddr1")} />
-                  </Field>
-                  <input className="pt-input" placeholder="Address line 2 (optional)" aria-label="Billing address line 2" value={acct.billAddr2} onChange={a("billAddr2")} />
-                  <input className="pt-input" placeholder="Address line 3 (optional)" aria-label="Billing address line 3" value={acct.billAddr3} onChange={a("billAddr3")} />
-                  <div className="pt-three">
-                    <input className="pt-input" placeholder="City" aria-label="Billing city" value={acct.billCity} onChange={a("billCity")} />
-                    <StateSelect value={acct.billState} onChange={a("billState")} states={o.states} />
-                    <input className="pt-input" placeholder="ZIP" aria-label="Billing ZIP" value={acct.billZip} onChange={a("billZip")} />
-                  </div>
-                </>
-              ) : null}
-              <Field label="Billing phone">
-                <input className="pt-input" type="tel" value={acct.billPhone} onChange={phone("billPhone")} />
-              </Field>
-              <Field label="Billing email">
-                <input className="pt-input" type="email" value={acct.billEmail1} onChange={a("billEmail1")} />
-              </Field>
-              <div className="pt-two">
-                <input className="pt-input" type="email" placeholder="Second billing email (optional)" aria-label="Second billing email" value={acct.billEmail2} onChange={a("billEmail2")} />
-                <input className="pt-input" type="email" placeholder="Third billing email (optional)" aria-label="Third billing email" value={acct.billEmail3} onChange={a("billEmail3")} />
-              </div>
-              <fieldset className="pt-field">
-                <legend className="pt-label">How would you like to pay?</legend>
-                <div className="pt-radios">
-                  {o.payment.map((p) => (
-                    <label className="pt-radio" key={p.value}>
-                      <input type="radio" name="pay" checked={acct.paymentPreference === p.value} onChange={() => setAcct((s) => ({ ...s, paymentPreference: p.value }))} />
-                      <span>{p.label}</span>
-                    </label>
-                  ))}
-                </div>
-                <span className="pt-hint">Credit card adds 3% to your invoice to cover processing fees.</span>
-              </fieldset>
-              <fieldset className="pt-field">
-                <legend className="pt-label">Sales tax exempt certificate</legend>
-                <input
-                  className="pt-input"
-                  type="file"
-                  accept="application/pdf,image/*"
-                  onChange={async (e) => {
-                    const file = e.target.files && e.target.files[0];
-                    setAcct((s) => ({ ...s, taxFile: null }));
-                    if (file) {
-                      const r = await readFile(file);
-                      setAcct((s) => ({ ...s, taxFile: r, notTaxExempt: false }));
-                    }
-                  }}
-                />
-                <label className="pt-check">
-                  <input type="checkbox" checked={acct.notTaxExempt} disabled={!!acct.taxFile} onChange={(e) => setAcct((s) => ({ ...s, notTaxExempt: e.target.checked }))} />
-                  <span>We're not tax exempt.</span>
-                </label>
-              </fieldset>
+              <AccountFields acct={acct} setAcct={setAcct} o={o} />
             </>
           ) : null}
         </div>
@@ -566,6 +574,37 @@ function ClubStep({ me, onMe, onSignOut }) {
         </button>
       </form>
     </Shell>
+  );
+}
+
+/* A new company's first order: shipping, billing and tax, right after they approve. */
+function OrderAccount({ me, onMe, onBack }) {
+  const [acct, setAcct] = useState({ ...EMPTY_ACCOUNT, shipEmail: me.member.email || "", billEmail1: me.member.email || "" });
+  const { busy, error, run } = useSubmit();
+  async function save(e) {
+    e.preventDefault();
+    const r = await run(() => api("club/account", { method: "POST", body: { account: acct } }));
+    if (r) onMe(r.me);
+  }
+  return (
+    <form onSubmit={save} className="pt-form">
+      <div className="pt-block">
+        <h2 className="pt-block-title">One last step to place your order</h2>
+        <p className="pt-block-note">
+          Where to ship, who to bill, and your sales tax exempt form. You only do this once. Then we confirm your order with you.
+        </p>
+        <AccountFields acct={acct} setAcct={setAcct} o={me.options} />
+      </div>
+      <ErrorLine error={error} />
+      <button className="pt-btn" disabled={busy}>
+        {busy ? "Sending" : "Send and place my order"}
+      </button>{" "}
+      {onBack ? (
+        <button type="button" className="pt-link" onClick={onBack}>
+          Finish later
+        </button>
+      ) : null}
+    </form>
   );
 }
 
@@ -656,7 +695,7 @@ function Dashboard({ me, onMe, onSignOut }) {
         </aside>
         <main className="pt-dash-main">
           <h1 className="pt-title">{label}</h1>
-          {section === "designs" ? <Designs me={me} /> : null}
+          {section === "designs" ? <Designs me={me} onMe={onMe} /> : null}
           {section === "open" || section === "past" ? <Orders me={me} which={section} /> : null}
           {section === "team" ? <Team me={me} /> : null}
           {section === "logos" ? <Logos me={me} onMe={onMe} /> : null}
@@ -920,8 +959,9 @@ function DesignReview({ d, onBack, onSaved }) {
   );
 }
 
-function Designs({ me }) {
+function Designs({ me, onMe }) {
   const [designs, setDesigns] = useState(null);
+  const [needInfo, setNeedInfo] = useState(false);
   const [open, setOpen] = useState(null);
   const [flash, setFlash] = useState("");
   const [asking, setAsking] = useState(null);
@@ -960,7 +1000,26 @@ function Designs({ me }) {
         onSaved={(list, action) => {
           setDesigns(list);
           setOpen(null);
+          if (action === "approve" && me.club.needsAccount) {
+            setNeedInfo(true);
+            return;
+          }
           setFlash(action === "approve" ? "Sent. We'll confirm your order with you shortly." : "Sent. We'll update the design and it'll show up here again.");
+        }}
+      />
+    );
+  }
+  const waiting = me.club.needsAccount && designs.some((d) => d.details && d.details.waitingOnAccount);
+  if (needInfo && me.club.needsAccount && !me.preview) {
+    return (
+      <OrderAccount
+        me={me}
+        onBack={() => setNeedInfo(false)}
+        onMe={(m) => {
+          setNeedInfo(false);
+          setFlash("Thank you. Your order is in. We'll confirm it with you shortly.");
+          api("designs").then((r) => setDesigns(r.designs)).catch(() => {});
+          onMe(m);
         }}
       />
     );
@@ -978,6 +1037,14 @@ function Designs({ me }) {
   return (
     <>
       {flash ? <p className="pt-flash">{flash}</p> : null}
+      {waiting ? (
+        <div className="pt-flash">
+          Your approved order needs your shipping, billing and tax details before we can start.{" "}
+          <button type="button" className="pt-btn pt-btn-small" onClick={() => setNeedInfo(true)}>
+            Finish my order
+          </button>
+        </div>
+      ) : null}
       <div className="pt-designs">
         {designs.map((d) => {
           const done = d.status === "approved" || d.status === "ordered";

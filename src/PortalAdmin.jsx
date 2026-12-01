@@ -371,22 +371,77 @@ const DESIGN_STATUS = {
   changes: ["They asked for changes", "#a13a2a"],
   updated: ["Updated, waiting on them", "#7a6a1f"],
   approved: ["Approved, enter the order", "#2f6b3a"],
+  account: ["Approved, waiting on their shipping and billing", "#7a6a1f"],
 };
+
+function AddPerson({ clubId, onAdded }) {
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({ firstName: "", lastName: "", email: "" });
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (!open)
+    return (
+      <button style={{ ...S.no, padding: "4px 10px" }} onClick={(e) => { e.preventDefault(); setOpen(true); }}>
+        Add person
+      </button>
+    );
+  const input = (k, label, type = "text") => (
+    <input
+      type={type}
+      placeholder={label}
+      aria-label={label}
+      value={f[k]}
+      onChange={(e) => setF((s) => ({ ...s, [k]: e.target.value }))}
+      style={{ padding: "6px 8px", border: "1px solid #ccd3c9", borderRadius: 6, fontSize: 14, minWidth: 0, flex: 1 }}
+    />
+  );
+  return (
+    <form
+      onClick={(e) => e.stopPropagation()}
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        setErr("");
+        try {
+          const r = await axios.post(`${API_ROOT}/portal/admin/club/person`, { clubId, ...f });
+          setOpen(false);
+          setF({ firstName: "", lastName: "", email: "" });
+          onAdded && onAdded(r.data.club);
+        } catch (x) {
+          setErr((x.response && x.response.data && x.response.data.error) || "Couldn't add them.");
+        }
+        setBusy(false);
+      }}
+      style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}
+    >
+      {input("firstName", "First name")}
+      {input("lastName", "Last name")}
+      {input("email", "Email", "email")}
+      <button style={{ ...S.no, padding: "4px 10px" }} disabled={busy}>
+        {busy ? "Adding" : "Add"}
+      </button>
+      <span style={{ ...S.meta, width: "100%" }}>No email goes out. They get in when you send them their link.</span>
+      {err ? <span style={{ ...S.meta, color: "#a13a2a", width: "100%" }}>{err}</span> : null}
+    </form>
+  );
+}
 
 function OpenDesigns() {
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
   const [show, setShow] = useState("all");
-  useEffect(() => {
+  const reload = () =>
     axios
       .get(`${API_ROOT}/portal/admin/open-designs`)
       .then((r) => setData(r.data.designs))
       .catch((e) => setErr((e.response && e.response.data && e.response.data.error) || "Couldn't load the designs."));
+  useEffect(() => {
+    reload();
   }, []);
   if (err) return <p style={{ ...S.meta, color: "#a13a2a" }}>{err}</p>;
   if (!data) return <p style={S.empty}>Loading designs</p>;
   const noPortal = data.filter((d) => !d.club).length;
-  const shown = data.filter((d) => show === "all" || (show === "none" ? !d.club : show === "unopened" ? d.club && !d.opens : d.status === show));
+  const shown = data.filter((d) => show === "all" || (show === "none" ? !d.club : show === "unopened" ? d.club && !d.opens : show === "approved" ? d.status === "approved" || d.status === "account" : d.status === show));
   const pick = (key, label) => (
     <button style={{ ...S.tab(show === key), padding: "4px 10px", fontSize: 13 }} onClick={() => setShow(key)}>
       {label}
@@ -409,15 +464,14 @@ function OpenDesigns() {
         {shown.map((d) => {
           const [label, color] = DESIGN_STATUS[d.status] || DESIGN_STATUS.waiting;
           return (
-            <a
-              key={d.number}
-              href={`/headcover-studio?design=${encodeURIComponent(d.number)}`}
-              style={{ border: "1px solid #e6e6e3", borderRadius: 8, padding: 8, fontSize: 13, color: "inherit", textDecoration: "none", background: "#fff" }}
-              title="Open in the Headcover Studio"
-            >
-              <div style={{ aspectRatio: "1", background: "#f4f4f2", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", marginBottom: 6 }}>
+            <div key={d.number} style={{ border: "1px solid #e6e6e3", borderRadius: 8, padding: 8, fontSize: 13, background: "#fff" }}>
+              <a
+                href={`/headcover-studio?design=${encodeURIComponent(d.number)}`}
+                title="Open in the Headcover Studio"
+                style={{ aspectRatio: "1", background: "#f4f4f2", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", marginBottom: 6 }}
+              >
                 {d.thumbUrl ? <img src={d.thumbUrl} alt={d.number} style={{ width: "100%", height: "100%", objectFit: "contain" }} loading="lazy" /> : null}
-              </div>
+              </a>
               <b>{d.club ? d.club.name : d.company || "No company"}</b>
               <div style={S.meta}>
                 {d.number}, {d.count} {d.count === 1 ? "design" : "designs"}, sent {whenTime(d.sent)}
@@ -429,11 +483,33 @@ function OpenDesigns() {
                   <div style={S.meta}>
                     {d.opens ? `Opened ${d.opens} ${d.opens === 1 ? "time" : "times"}, last ${whenTime(d.lastOpened)}${d.lastBy ? ` by ${d.lastBy}` : ""}` : "Not opened yet"}
                   </div>
+                  {!d.club.people ? (
+                    <>
+                      <div style={{ ...S.meta, color: "#7a6a1f" }}>No one has a login yet.</div>
+                      <AddPerson clubId={d.club.id} onAdded={reload} />
+                    </>
+                  ) : null}
+                  {d.club.needsAccount && d.status !== "account" ? <div style={S.meta}>New customer. They fill in shipping, billing and tax when they approve.</div> : null}
                 </>
               ) : (
-                <div style={{ ...S.meta, color: "#7a6a1f", fontWeight: 600 }}>Not in the portal yet</div>
+                <>
+                  <div style={{ ...S.meta, color: "#7a6a1f", fontWeight: 600 }}>Not in the portal yet</div>
+                  <button
+                    style={{ ...S.no, padding: "4px 10px", marginTop: 6 }}
+                    onClick={async () => {
+                      try {
+                        await axios.post(`${API_ROOT}/portal/admin/club/from-studio`, { name: d.company });
+                        reload();
+                      } catch (x) {
+                        setErr((x.response && x.response.data && x.response.data.error) || "Couldn't add them.");
+                      }
+                    }}
+                  >
+                    Add to portal
+                  </button>
+                </>
               )}
-            </a>
+            </div>
           );
         })}
       </div>
@@ -476,6 +552,7 @@ function Clubs({ clubs, onRemove, onSaved }) {
           .join(", ")}
       </p>
       {c.status === "approved" ? <StudioName club={c} onSaved={onSaved} /> : null}
+      {c.status === "approved" ? <AddPerson clubId={c.id} onAdded={() => onSaved()} /> : null}
       {(c.interests || []).length ? <p style={S.meta}>Interested in: {c.interests.join(", ")}</p> : null}
       {(c.buy_seasons || []).length ? <p style={S.meta}>Buys: {c.buy_seasons.join(", ")}</p> : null}
       {c.heard_from ? <p style={S.meta}>Heard about us: {c.heard_from}</p> : null}
