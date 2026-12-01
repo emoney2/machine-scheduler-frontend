@@ -366,6 +366,81 @@ function ClubDesigns({ club }) {
   );
 }
 
+const DESIGN_STATUS = {
+  waiting: ["Waiting on them", "#7a6a1f"],
+  changes: ["They asked for changes", "#a13a2a"],
+  updated: ["Updated, waiting on them", "#7a6a1f"],
+  approved: ["Approved, enter the order", "#2f6b3a"],
+};
+
+function OpenDesigns() {
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState("");
+  const [show, setShow] = useState("all");
+  useEffect(() => {
+    axios
+      .get(`${API_ROOT}/portal/admin/open-designs`)
+      .then((r) => setData(r.data.designs))
+      .catch((e) => setErr((e.response && e.response.data && e.response.data.error) || "Couldn't load the designs."));
+  }, []);
+  if (err) return <p style={{ ...S.meta, color: "#a13a2a" }}>{err}</p>;
+  if (!data) return <p style={S.empty}>Loading designs</p>;
+  const noPortal = data.filter((d) => !d.club).length;
+  const shown = data.filter((d) => show === "all" || (show === "none" ? !d.club : show === "unopened" ? d.club && !d.opens : d.status === show));
+  const pick = (key, label) => (
+    <button style={{ ...S.tab(show === key), padding: "4px 10px", fontSize: 13 }} onClick={() => setShow(key)}>
+      {label}
+    </button>
+  );
+  return (
+    <>
+      <p style={S.meta}>
+        {data.length} designs sent and not ordered yet, newest first. {noPortal ? `${noPortal} are for companies not in the portal yet.` : ""}
+      </p>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, margin: "8px 0 12px" }}>
+        {pick("all", "All")}
+        {pick("approved", "Approved")}
+        {pick("changes", "Changes asked")}
+        {pick("unopened", "Not opened")}
+        {pick("none", "Not in the portal")}
+      </div>
+      {!shown.length ? <p style={S.empty}>Nothing here.</p> : null}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", gap: 10 }}>
+        {shown.map((d) => {
+          const [label, color] = DESIGN_STATUS[d.status] || DESIGN_STATUS.waiting;
+          return (
+            <a
+              key={d.number}
+              href={`/headcover-studio?design=${encodeURIComponent(d.number)}`}
+              style={{ border: "1px solid #e6e6e3", borderRadius: 8, padding: 8, fontSize: 13, color: "inherit", textDecoration: "none", background: "#fff" }}
+              title="Open in the Headcover Studio"
+            >
+              <div style={{ aspectRatio: "1", background: "#f4f4f2", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", marginBottom: 6 }}>
+                {d.thumbUrl ? <img src={d.thumbUrl} alt={d.number} style={{ width: "100%", height: "100%", objectFit: "contain" }} loading="lazy" /> : null}
+              </div>
+              <b>{d.club ? d.club.name : d.company || "No company"}</b>
+              <div style={S.meta}>
+                {d.number}, {d.count} {d.count === 1 ? "design" : "designs"}, sent {whenTime(d.sent)}
+              </div>
+              {d.club ? (
+                <>
+                  <div style={{ ...S.meta, color, fontWeight: 600 }}>{label}</div>
+                  {d.note ? <div style={S.meta}>"{d.note}"</div> : null}
+                  <div style={S.meta}>
+                    {d.opens ? `Opened ${d.opens} ${d.opens === 1 ? "time" : "times"}, last ${whenTime(d.lastOpened)}${d.lastBy ? ` by ${d.lastBy}` : ""}` : "Not opened yet"}
+                  </div>
+                </>
+              ) : (
+                <div style={{ ...S.meta, color: "#7a6a1f", fontWeight: 600 }}>Not in the portal yet</div>
+              )}
+            </a>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
 function whenTime(s) {
   const t = new Date(s);
   if (isNaN(t)) return "";
@@ -522,6 +597,9 @@ export default function PortalAdmin() {
         <button style={S.tab(tab === "inbox")} onClick={() => setTab("inbox")}>
           Inbox{alerts && alerts.length ? ` (${alerts.length})` : ""}
         </button>
+        <button style={S.tab(tab === "designs")} onClick={() => setTab("designs")}>
+          Open designs
+        </button>
         <button style={S.tab(tab === "clubs")} onClick={() => setTab("clubs")}>
           Clubs ({clubs.length})
         </button>
@@ -530,7 +608,7 @@ export default function PortalAdmin() {
         </button>
       </div>
       {error ? <p style={{ color: "#a13a2a", fontWeight: 600 }}>{error}</p> : null}
-      {tab === "import" ? <ImportCustomers onDone={load} /> : tab === "inbox" ? (
+      {tab === "import" ? <ImportCustomers onDone={load} /> : tab === "designs" ? <OpenDesigns /> : tab === "inbox" ? (
         alerts === null ? (
           <p style={S.empty}>Loading…</p>
         ) : alerts.length ? (
