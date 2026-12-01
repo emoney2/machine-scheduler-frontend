@@ -756,12 +756,8 @@ function DesignReview({ d, onBack, onSaved }) {
       <button type="button" className="pt-link pt-back" onClick={onBack}>
         All designs
       </button>
-      <div className="pt-design-head">
-        <h2 className="pt-review-title">Your designs</h2>
-        <span className={`pt-badge pt-badge-${d.status}`}>{STATUS[d.status] || d.status}</span>
-      </div>
-      <p className="pt-meta">
-        Sent {when(d.updated)}.{" "}
+      <p className="pt-meta pt-review-meta">
+        <span className={`pt-badge pt-badge-${d.status}`}>{STATUS[d.status] || d.status}</span> Sent {when(d.updated)}.{" "}
         <a href={d.proofUrl} target="_blank" rel="noopener noreferrer">
           Open the full proof
         </a>
