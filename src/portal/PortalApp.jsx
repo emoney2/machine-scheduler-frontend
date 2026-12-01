@@ -976,7 +976,8 @@ function ReviewFlow({ d, preview, onBack, onSaved }) {
         const k = pages.indexOf(pg);
         const have = (rows[pg.letter] || []).map((x) => x.product);
         const { main, other } = productsOf(pg);
-        const addable = [...main, ...other].filter((x) => !have.includes(x));
+        const addMain = main.filter((x) => !have.includes(x)), addOther = other.filter((x) => !have.includes(x));
+        const addable = [...addMain, ...addOther];
         return (
           <section className="pt-page-card pt-flow-line" key={pg.letter}>
             <div className="pt-flow-line-head">
@@ -1012,15 +1013,15 @@ function ReviewFlow({ d, preview, onBack, onSaved }) {
             {addable.length ? (
               <div className="pt-addon">
                 <span className="pt-addon-label">Add</span>
-                {addable.slice(0, 3).map((x) => (
+                {addMain.map((x) => (
                   <button type="button" className="pt-chip" key={x} onClick={() => addRow(pg.letter, x)}>
                     {x}
                   </button>
                 ))}
-                {addable.length > 3 ? (
+                {addOther.length ? (
                   <select className="pt-input pt-flow-more" value="" onChange={(e) => e.target.value && addRow(pg.letter, e.target.value)} aria-label="Add another product">
                     <option value="">More</option>
-                    {addable.slice(3).map((x) => (
+                    {addOther.map((x) => (
                       <option key={x}>{x}</option>
                     ))}
                   </select>
