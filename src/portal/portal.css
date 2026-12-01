@@ -476,3 +476,11 @@ button.pt-design-pic { border: 0; padding: 0; cursor: pointer; font: inherit; co
   .pt-flow-choices { grid-template-columns: 1fr 1fr; }
   .pt-flow-pics-3 { grid-template-columns: 1fr 1fr; }
 }
+.pt-flow-prod.grey { border-color: #d2d2cd; color: #a8a8a2; background: #f2f2ef; }
+.pt-flow-prod.grey.on { border-color: #000; color: #000; background: #e6e6e1; border-style: dashed; }
+.pt-flow-ask { aspect-ratio: 4 / 3; display: flex; align-items: center; justify-content: center; text-align: center; padding: 18px; color: var(--pt-muted); font-size: 15px; background: repeating-linear-gradient(45deg, #fafaf8, #fafaf8 10px, #f1f1ee 10px, #f1f1ee 20px); }
+.pt-flow-next { margin-top: 12px; display: flex; justify-content: flex-end; }
+.pt-flow-next .pt-btn, .pt-flow-changes .pt-btn { width: auto; min-width: 160px; margin: 0; }
+.pt-flow-next .pt-btn:disabled { opacity: 0.35; }
+.pt-flow-req { color: var(--pt-error); font-style: normal; font-size: 13px; }
+.pt-flow-bar .pt-btn.pt-btn-off { background: #4a4a48; color: #cfcfca; border-color: #4a4a48; }

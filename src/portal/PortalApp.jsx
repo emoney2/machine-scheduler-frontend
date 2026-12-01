@@ -766,7 +766,9 @@ const tryNewReview = () => {
     return false;
   }
 };
-const ALL_PRODUCTS = ["Driver", "Fairway", "Hybrid", "Blade", "Mallet", "Mid Mallet", "Center Shaft Mallet", "DF3 Mallet"];
+const ALL_PRODUCTS = ["Driver", "Fairway", "Hybrid", "Blade", "Mallet", "Mid Mallet", "Center Shaft Mallet", "DF3 Mallet",
+  "Barrel", "Alignment Stick Cover", "Zipper Pouch", "Valuables Pouch", "Range Finder Case", "Yardage Book Holder",
+  "Scorecard Holder", "Wine Tote"];
 const PRODUCT_WORD = /(driver|fairway|hybrid|blade|mallet|putter)$/i;
 const ANSWERS = [
   { v: "no", label: "Not for us" },
@@ -821,7 +823,9 @@ function ReviewFlow({ d, preview, onBack, onSaved }) {
     setI(Math.max(0, Math.min(pages.length - 1, n)));
     window.scrollTo(0, 0);
   };
+  const [seenAll, setSeenAll] = useState(false);
   const finish = () => {
+    setSeenAll(true);
     // at the end: anything skipped comes back first, then the order
     const skipped = pages.findIndex((pg) => !react[pg.letter]);
     if (skipped >= 0) {
@@ -833,32 +837,25 @@ function ReviewFlow({ d, preview, onBack, onSaved }) {
     setStep("order");
     window.scrollTo(0, 0);
   };
-  const next = () => (i < pages.length - 1 ? go(i + 1) : finish());
+  // first time through, Next goes page by page; once they've reached the end it goes to the next one still open
+  const next = () => {
+    if (!seenAll) return i < pages.length - 1 ? go(i + 1) : finish();
+    let k = pages.findIndex((pg, n) => n > i && !react[pg.letter]);
+    if (k < 0) k = pages.findIndex((pg, n) => n !== i && !react[pg.letter]);
+    if (k < 0) finish();
+    else go(k);
+  };
   const toggle = (pg, product) =>
     setShown((s) => {
       const on = s[pg.letter] || [baseOf(pg)];
       if (on.includes(product)) return on.length > 1 ? { ...s, [pg.letter]: on.filter((x) => x !== product) } : s;   // keep one showing
       return { ...s, [pg.letter]: productsOf(pg).filter((x) => x === product || on.includes(x)) };                  // keep the product order
     });
-  // after an answer: the next design that still needs one (wrapping round), or the order when they're all done
-  const moveOn = (answered) => {
-    const open = (k) => !answered[pages[k].letter];
-    let k = pages.findIndex((x, n) => n > i && open(n));
-    if (k < 0) k = pages.findIndex((x, n) => open(n));
-    if (k < 0) {
-      setStep("order");
-      window.scrollTo(0, 0);
-    } else go(k);
-  };
   const answer = (v) => {
     const pg = pages[i];
     const answered = { ...react, [pg.letter]: v };
     setReact(answered);
-    if (v === "change") {
-      setTimeout(() => noteBox.current && noteBox.current.focus(), 50);
-      return;
-    }
-    setTimeout(() => moveOn(answered), 220);
+    if (v === "change") setTimeout(() => noteBox.current && noteBox.current.focus(), 50);
   };
 
   const ordering = (v) => pages.filter((pg) => react[pg.letter] === v);
@@ -867,17 +864,32 @@ function ReviewFlow({ d, preview, onBack, onSaved }) {
   const pieces = [...loveLines, ...changeLines].reduce((n, x) => n + x.n, 0);
   const setN = (pg, product, v) => setQty((q) => ({ ...q, [pg.letter]: { ...(q[pg.letter] || {}), [product]: v.replace(/[^0-9]/g, "") } }));
 
+  const asked = [...loveLines, ...changeLines].filter((x) => !pic(x.pg, x.product));
+  const missingQty = loveLines.filter((x) => x.n < MIN_QTY && pic(x.pg, x.product));
+  const hasChanges = ordering("change").length > 0 || asked.length > 0;
+  const state = unanswered.length
+    ? { label: `Answer every design (${unanswered.length} left)`, off: true }
+    : hasChanges
+    ? { label: "Send my changes", action: "changes" }
+    : !loveLines.length
+    ? { label: "Send my answers", action: "changes" }
+    : missingQty.length
+    ? { label: "Add how many to order", off: true }
+    : { label: "Approve and order", action: "approve" };
+
   async function send() {
     setError("");
     if (unanswered.length) return setError(`Answer every design first. ${unanswered.length} still ${unanswered.length === 1 ? "needs" : "need"} one.`);
     const noNote = ordering("change").find((pg) => !(notes[pg.letter] || "").trim());
     if (noNote) return setError(`Tell us what to change on ${names[pages.indexOf(noNote)]}.`);
-    const short = loveLines.find((x) => x.n < MIN_QTY) || changeLines.find((x) => x.n > 0 && x.n < MIN_QTY);
-    if (short) return setError(`Add at least ${MIN_QTY} for ${names[pages.indexOf(short.pg)]} ${short.product}.`);
-    const action = loveLines.length ? "approve" : "changes";
-    if (action === "changes" && !ordering("change").length && !note.trim()) return setError("Love at least one design to order it, or ask for changes.");
+    const short = [...loveLines, ...changeLines].find((x) => x.n > 0 && x.n < MIN_QTY);
+    if (short) return setError(`Add at least ${MIN_QTY} for ${names[pages.indexOf(short.pg)]} ${short.product}, or leave it empty.`);
+    if (state.off) return setError(state.label + ".");
+    const action = state.action;
     const items = [
-      ...loveLines.map((x) => ({ letter: x.pg.letter, product: x.product, reaction: "love", qty: x.n, note: "", asked: !pic(x.pg, x.product) })),
+      ...loveLines.map((x) => (pic(x.pg, x.product)
+        ? { letter: x.pg.letter, product: x.product, reaction: "love", qty: x.n, note: "" }
+        : { letter: x.pg.letter, product: x.product, reaction: "change", qty: x.n, note: `Please draw it on a ${x.product}`, asked: true })),
       ...changeLines.map((x) => ({ letter: x.pg.letter, product: x.product, reaction: "change", qty: x.n, note: (notes[x.pg.letter] || "").trim() })),
       ...ordering("no").map((pg) => ({ letter: pg.letter, product: baseOf(pg), reaction: "drop", qty: 0, note: "" })),
     ];
@@ -894,7 +906,7 @@ function ReviewFlow({ d, preview, onBack, onSaved }) {
       <div className="pt-flow">
         <p className="pt-flow-note">Trial in a preview. Nothing was sent. This is what JR &amp; Co. would get:</p>
         <section className="pt-page-card">
-          <h3 className="pt-page-name">{sent.action === "approve" ? `Approved ${d.number}${pieces ? `, ${pieces} pieces` : ""}` : `Changes asked on ${d.number}`}</h3>
+          <h3 className="pt-page-name">{sent.action === "approve" ? `Approved ${d.number}${pieces ? `, ${pieces} pieces` : ""}` : `Changes asked on ${d.number} (not an order yet)`}</h3>
           <ul className="pt-sent-list">
             {b.items.map((x, k) => (
               <li key={k}>
@@ -958,7 +970,11 @@ function ReviewFlow({ d, preview, onBack, onSaved }) {
         >
           {on.map((p) => (
             <figure key={p} className="pt-flow-pic">
-              {pic(pg, p) ? <img src={pic(pg, p).url} alt={`${names[i]} on a ${p}`} /> : null}
+              {pic(pg, p) ? (
+                <img src={pic(pg, p).url} alt={`${names[i]} on a ${p}`} />
+              ) : (
+                <div className="pt-flow-ask">Not drawn yet. We'll draw {names[i]} on a {p} and send you a proof.</div>
+              )}
               <figcaption>{p}</figcaption>
             </figure>
           ))}
@@ -970,10 +986,9 @@ function ReviewFlow({ d, preview, onBack, onSaved }) {
               <button
                 type="button"
                 key={p}
-                disabled={!can}
                 aria-pressed={on.includes(p)}
-                title={can ? "" : "Not drawn for this design"}
-                className={`pt-flow-prod${on.includes(p) ? " on" : ""}`}
+                title={can ? "" : "Not drawn yet for this design. Tap to ask for it."}
+                className={`pt-flow-prod${can ? "" : " grey"}${on.includes(p) ? " on" : ""}`}
                 onClick={() => toggle(pg, p)}
               >
                 {p}
@@ -988,6 +1003,13 @@ function ReviewFlow({ d, preview, onBack, onSaved }) {
             </button>
           ))}
         </div>
+        {r !== "change" ? (
+          <div className="pt-flow-next">
+            <button type="button" className="pt-btn" disabled={!r} onClick={next}>
+              {i < pages.length - 1 || unanswered.length ? "Next" : "See my picks"}
+            </button>
+          </div>
+        ) : null}
         {r === "change" ? (
           <div className="pt-flow-changes">
             <textarea
@@ -998,8 +1020,8 @@ function ReviewFlow({ d, preview, onBack, onSaved }) {
               value={notes[pg.letter] || ""}
               onChange={(e) => setNotes((n) => ({ ...n, [pg.letter]: e.target.value }))}
             />
-            <button type="button" className="pt-btn" onClick={() => moveOn(react)}>
-              {unanswered.length ? "Next design" : "See my picks"}
+            <button type="button" className="pt-btn" onClick={next}>
+              {i < pages.length - 1 || unanswered.length ? "Next" : "See my picks"}
             </button>
           </div>
         ) : null}
@@ -1010,7 +1032,7 @@ function ReviewFlow({ d, preview, onBack, onSaved }) {
   const line = (pg, optional) => {
     const k = pages.indexOf(pg);
     const on = onOf(pg);
-    const addable = productsOf(pg).filter((p) => pic(pg, p) && !on.includes(p));
+    const addable = productsOf(pg).filter((p) => !on.includes(p));
     return (
       <section className="pt-page-card pt-flow-line" key={pg.letter}>
         <div className="pt-flow-line-head">
@@ -1031,7 +1053,10 @@ function ReviewFlow({ d, preview, onBack, onSaved }) {
         ) : null}
         {on.map((p) => (
           <div className="pt-flow-row" key={p}>
-            <span>{p}</span>
+            <span>
+              {p}
+              {pic(pg, p) ? "" : <em className="pt-flow-req"> new proof needed</em>}
+            </span>
             <input className="pt-input" inputMode="numeric" placeholder={optional ? "" : `${MIN_QTY}+`} aria-label={`How many ${p}`}
               value={(qty[pg.letter] || {})[p] || ""} onChange={(e) => setN(pg, p, e.target.value)} />
             {on.length > 1 ? (
@@ -1044,11 +1069,15 @@ function ReviewFlow({ d, preview, onBack, onSaved }) {
         {addable.length ? (
           <div className="pt-addon">
             <span className="pt-addon-label">Add</span>
-            {addable.map((p) => (
-              <button type="button" className="pt-chip" key={p} onClick={() => toggle(pg, p)}>
-                {p}
-              </button>
-            ))}
+            <select className="pt-input pt-flow-more" value="" aria-label="Add a headcover or product" onChange={(e) => e.target.value && toggle(pg, e.target.value)}>
+              <option value="">Add a product</option>
+              {addable.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                  {pic(pg, p) ? "" : " (we'll draw it)"}
+                </option>
+              ))}
+            </select>
           </div>
         ) : null}
       </section>
@@ -1082,6 +1111,12 @@ function ReviewFlow({ d, preview, onBack, onSaved }) {
           {ordering("maybe").length} maybe{ordering("maybe").length === 1 ? "" : "s"}. We'll keep {ordering("maybe").length === 1 ? "it" : "them"} here for you. Tap one above to love it now.
         </p>
       ) : null}
+      {hasChanges && !unanswered.length ? (
+        <p className="pt-flow-note">
+          You asked for changes{asked.length ? " or a product we haven't drawn yet" : ""}, so this goes to JR &amp; Co. as changes first. Your
+          quantities go with it. When the new version is ready you'll approve and order from here.
+        </p>
+      ) : null}
       <section className="pt-page-card pt-finish">
         <div className="pt-finish-row">
           <label className="pt-qty">
@@ -1111,8 +1146,8 @@ function ReviewFlow({ d, preview, onBack, onSaved }) {
             ? `${unanswered.length} still to answer`
             : `${ordering("love").length} to order${pieces ? `, ${pieces} pieces` : ""}${ordering("change").length ? `, ${ordering("change").length} to change` : ""}`}
         </span>
-        <button type="button" className="pt-btn" disabled={busy} onClick={send}>
-          {ordering("love").length ? "Approve and order" : "Send my changes"}
+        <button type="button" className={`pt-btn${state.off ? " pt-btn-off" : ""}`} disabled={busy} onClick={send}>
+          {state.label}
         </button>
       </div>
     </div>
