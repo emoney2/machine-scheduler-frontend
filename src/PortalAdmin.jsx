@@ -286,7 +286,7 @@ function ClubOrders({ club }) {
           <div style={S.meta}>
             #{o.number}, {o.quantity} {o.product}
           </div>
-          <div style={S.meta}>{o.status === "shipped" ? `Shipped ${o.shipDate ? when(o.shipDate) : ""}` : "In production"}</div>
+          <div style={S.meta}>{o.status === "shipped" ? `Shipped ${o.shipDate ? when(o.shipDate) : ""}` : o.status === "ordered" ? "Ordered" : "In production"}</div>
         </div>
       ))}
     </div>

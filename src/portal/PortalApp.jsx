@@ -828,7 +828,7 @@ function Orders({ me, which }) {
       <>
         <div className="pt-empty-state">
           {which === "open"
-            ? `Nothing in production for ${me.club.name} right now. When you place an order, you can follow it here.`
+            ? `No open orders for ${me.club.name} right now. When you place an order, you can follow it here.`
             : `No past orders yet. Once an order ships, it shows up here and you can reorder it in one tap.`}
         </div>
         <ErrorLine error={error} />
@@ -848,7 +848,7 @@ function Orders({ me, which }) {
               <div className="pt-design-head">
                 <h2 className="pt-order-name">{o.design || o.product}</h2>
                 <span className={`pt-badge pt-badge-${o.status === "shipped" ? "approved" : "waiting"}`}>
-                  {o.status === "shipped" ? "Shipped" : "In production"}
+                  {o.status === "shipped" ? "Shipped" : o.status === "ordered" ? "Ordered" : "In production"}
                 </span>
               </div>
               <p className="pt-meta">
@@ -857,7 +857,6 @@ function Orders({ me, which }) {
               <p className="pt-meta">
                 {o.date ? `Ordered ${when(o.date)}` : ""}
                 {o.status === "shipped" && o.shipDate ? `${o.date ? ". " : ""}Shipped ${when(o.shipDate)}` : ""}
-                {o.status !== "shipped" && o.dueDate ? `${o.date ? ". " : ""}Expected to ship by ${when(o.dueDate)}` : ""}
               </p>
               {o.status === "shipped" ? (
                 <div className="pt-design-actions">
