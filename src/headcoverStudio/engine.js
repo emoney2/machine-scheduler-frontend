@@ -882,40 +882,47 @@ export function createStudio({ materials, furs, templates, proofs }) {
     if (tint) { x.globalCompositeOperation = "source-in"; x.fillStyle = tint; x.fillRect(0, 0, w, h); }
     return c;   // plain colours: the old diagonal thread texture read as stripes
   }
-  /** The logo with an outline of the given colour and width (px) around it; returns {img, pad}. */
+  /** The logo with an outline of the given colour and width (px) around it; returns {img, pad}.
+      The outline hugs every edge of the logo at the same distance (a true offset, like a cut leather backing):
+      gaps between letters and parts stay open unless they're narrower than twice the outline. */
   function stroked(img, color, wpx) {
-    const pad = Math.ceil(wpx) + 1 + Math.round(Math.max(img.width, img.height) * 0.1), c = makeCanvas(img.width + pad * 2, img.height + pad * 2), x = c.getContext("2d");   // room around it for closing the gaps
-    const sil = silhouetteOf(img, color), n = Math.max(16, Math.round(wpx * 6));
-    for (let a = 0; a < n; a++) { const t = (a / n) * Math.PI * 2; x.drawImage(sil, pad + Math.cos(t) * wpx, pad + Math.sin(t) * wpx); }
-    x.drawImage(sil, pad, pad);
-    // patch look: everything inside the outline is filled with the outline colour too (the gaps between letters and
-    // the open spaces inside the logo), so the logo sits on a solid patch instead of showing the leather through
-    { const W = c.width, H = c.height, d = x.getImageData(0, 0, W, H), p = d.data, out = new Uint8Array(W * H), st = [];
-      for (let i = 0; i < W; i++) st.push(i, (H - 1) * W + i); for (let j = 0; j < H; j++) st.push(j * W, j * W + W - 1);
-      // the outside is found with the gaps in the logo's edge closed first (a wreath open at the top, keys crossing):
-      // grow the shape by R, flood the outside, then pull the outside back in by R
-      const R = Math.max(2, Math.round(Math.max(W, H) * 0.09)), D = new Float32Array(W * H), s2 = Math.SQRT2;
-      for (let k = 0; k < W * H; k++) D[k] = p[k * 4 + 3] > 40 ? 0 : 1e9;   // distance to the shape
-      for (let yy = 0; yy < H; yy++) for (let xx = 0; xx < W; xx++) { const k = yy * W + xx; if (!D[k]) continue; let v = D[k];
-        if (xx > 0) v = Math.min(v, D[k - 1] + 1); if (yy > 0) { v = Math.min(v, D[k - W] + 1); if (xx > 0) v = Math.min(v, D[k - W - 1] + s2); if (xx < W - 1) v = Math.min(v, D[k - W + 1] + s2); } D[k] = v; }
-      for (let yy = H - 1; yy >= 0; yy--) for (let xx = W - 1; xx >= 0; xx--) { const k = yy * W + xx; if (!D[k]) continue; let v = D[k];
-        if (xx < W - 1) v = Math.min(v, D[k + 1] + 1); if (yy < H - 1) { v = Math.min(v, D[k + W] + 1); if (xx < W - 1) v = Math.min(v, D[k + W + 1] + s2); if (xx > 0) v = Math.min(v, D[k + W - 1] + s2); } D[k] = v; }
-      const far = new Uint8Array(W * H);
-      for (let i = 0; i < W; i++) st.push(i, (H - 1) * W + i); for (let j = 0; j < H; j++) st.push(j * W, j * W + W - 1);
-      while (st.length) { const k = st.pop(); if (far[k] || D[k] <= R) continue; far[k] = 1; const xx = k % W, yy = (k / W) | 0;
-        if (xx > 0) st.push(k - 1); if (xx < W - 1) st.push(k + 1); if (yy > 0) st.push(k - W); if (yy < H - 1) st.push(k + W); }
-      // outside = within R of the far-outside region (and not part of the shape itself)
-      const E = new Float32Array(W * H); for (let k = 0; k < W * H; k++) E[k] = far[k] ? 0 : 1e9;
-      for (let yy = 0; yy < H; yy++) for (let xx = 0; xx < W; xx++) { const k = yy * W + xx; if (!E[k]) continue; let v = E[k];
-        if (xx > 0) v = Math.min(v, E[k - 1] + 1); if (yy > 0) { v = Math.min(v, E[k - W] + 1); if (xx > 0) v = Math.min(v, E[k - W - 1] + s2); if (xx < W - 1) v = Math.min(v, E[k - W + 1] + s2); } E[k] = v; }
-      for (let yy = H - 1; yy >= 0; yy--) for (let xx = W - 1; xx >= 0; xx--) { const k = yy * W + xx; if (!E[k]) continue; let v = E[k];
-        if (xx < W - 1) v = Math.min(v, E[k + 1] + 1); if (yy < H - 1) { v = Math.min(v, E[k + W] + 1); if (xx < W - 1) v = Math.min(v, E[k + W + 1] + s2); if (xx > 0) v = Math.min(v, E[k + W - 1] + s2); } E[k] = v; }
-      for (let k = 0; k < W * H; k++) if (p[k * 4 + 3] <= 40 && E[k] <= R + 0.5) out[k] = 1;
-      const rgb = hexToRgb(color);
-      for (let k = 0; k < W * H; k++) if (!out[k] && p[k * 4 + 3] < 255) { const a0 = p[k * 4 + 3] / 255; for (let ch = 0; ch < 3; ch++) p[k * 4 + ch] = p[k * 4 + ch] * a0 + rgb[ch] * (1 - a0); p[k * 4 + 3] = 255; }
-      x.putImageData(d, 0, 0); }
+    const pad = Math.ceil(wpx) + 2, W = img.width + pad * 2, H = img.height + pad * 2;
+    const c = makeCanvas(W, H), x = c.getContext("2d");
+    x.drawImage(img, pad, pad);
+    const d = x.getImageData(0, 0, W, H), p = d.data;
+    const dist = edt(p, W, H), rgb = hexToRgb(color);
+    for (let k = 0; k < W * H; k++) {
+      const a = Math.max(0, Math.min(1, wpx + 0.5 - dist[k]));   // soft 1px edge on the outline
+      p[k * 4] = rgb[0]; p[k * 4 + 1] = rgb[1]; p[k * 4 + 2] = rgb[2]; p[k * 4 + 3] = Math.round(a * 255);
+    }
+    x.putImageData(d, 0, 0);
     x.drawImage(img, pad, pad);
     return { img: c, pad };
+  }
+  /** Exact distance (px) from each pixel to the nearest solid pixel of the logo (alpha > 127). */
+  function edt(p, W, H) {
+    const INF = 1e12, f = new Float64Array(Math.max(W, H)), g = new Float64Array(W * H);
+    const v = new Int32Array(Math.max(W, H)), z = new Float64Array(Math.max(W, H) + 1), out = new Float64Array(Math.max(W, H));
+    const pass = (n) => {   // 1D squared distance transform of f[0..n) into out (Felzenszwalb and Huttenlocher)
+      let k = 0; v[0] = 0; z[0] = -INF; z[1] = INF;
+      for (let q = 1; q < n; q++) {
+        let s0 = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+        while (s0 <= z[k]) { k--; s0 = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]); }
+        k++; v[k] = q; z[k] = s0; z[k + 1] = INF;
+      }
+      k = 0;
+      for (let q = 0; q < n; q++) { while (z[k + 1] < q) k++; const dq = q - v[k]; out[q] = dq * dq + f[v[k]]; }
+    };
+    for (let xx = 0; xx < W; xx++) {
+      for (let yy = 0; yy < H; yy++) f[yy] = p[(yy * W + xx) * 4 + 3] > 127 ? 0 : INF;
+      pass(H); for (let yy = 0; yy < H; yy++) g[yy * W + xx] = out[yy];
+    }
+    const dist = new Float32Array(W * H);
+    for (let yy = 0; yy < H; yy++) {
+      for (let xx = 0; xx < W; xx++) f[xx] = g[yy * W + xx];
+      pass(W); for (let xx = 0; xx < W; xx++) dist[yy * W + xx] = Math.sqrt(out[xx]);
+    }
+    return dist;
   }
   function silhouetteOf(img, color) {
     const c = makeCanvas(img.width, img.height), x = c.getContext("2d");
