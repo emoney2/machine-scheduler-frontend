@@ -766,8 +766,15 @@ const tryNewReview = () => {
     return false;
   }
 };
-const MAIN_PRODUCTS = ["Driver", "Fairway", "Hybrid"];
+const ALL_PRODUCTS = ["Driver", "Fairway", "Hybrid", "Blade", "Mallet", "Mid Mallet", "Center Shaft Mallet", "DF3 Mallet"];
 const PRODUCT_WORD = /(driver|fairway|hybrid|blade|mallet|putter)$/i;
+const ANSWERS = [
+  { v: "no", label: "Not for us" },
+  { v: "maybe", label: "Maybe" },
+  { v: "love", label: "Love it as is" },
+  { v: "change", label: "I want changes" },
+];
+const ANSWER_WORD = { love: "Love it", change: "Changes", maybe: "Maybe", no: "Not for us" };
 
 function cleanNames(pages) {
   // "bushesdriver" -> "Bushes"; two designs both called "Camo" -> "Camo 1", "Camo 2"
@@ -790,79 +797,89 @@ function ReviewFlow({ d, preview, onBack, onSaved }) {
   const names = cleanNames(pages);
   const [step, setStep] = useState("look");
   const [i, setI] = useState(0);
-  const [react, setReact] = useState({});           // letter -> love | maybe | no
-  const [view, setView] = useState({});             // letter -> product shown big
-  const [more, setMore] = useState(false);
-  const [rows, setRows] = useState({});             // letter -> [{product, qty}]
-  const [notes, setNotes] = useState({});           // letter -> what to change
+  const [react, setReact] = useState({});           // letter -> love | change | maybe | no
+  const [shown, setShown] = useState({});           // letter -> products turned on (their proofs show side by side)
+  const [notes, setNotes] = useState({});           // letter -> the changes they want
+  const [qty, setQty] = useState({});               // letter -> {product: how many}
   const [neededBy, setNeededBy] = useState("");
   const [reason, setReason] = useState("");
   const [note, setNote] = useState("");
   const [sent, setSent] = useState(null);
+  const [flash, setFlash] = useState("");
   const touch = useRef(null);
+  const noteBox = useRef(null);
   const { busy, error, setError, run } = useSubmit();
 
   const pic = (pg, product) => pg.products.find((x) => x.product === product);
   const baseOf = (pg) => (pg.products.find((x) => x.base) || pg.products[0] || {}).product || pg.baseProduct || "Driver";
-  const productsOf = (pg) => {
-    const have = pg.products.map((x) => x.product);
-    const list = have.length > 1 ? have : [...new Set([baseOf(pg), ...ASK_PRODUCTS])];
-    return { main: list.filter((p) => MAIN_PRODUCTS.includes(p) || p === baseOf(pg)), other: list.filter((p) => !MAIN_PRODUCTS.includes(p) && p !== baseOf(pg)) };
-  };
+  const productsOf = (pg) => [...ALL_PRODUCTS, ...pg.products.map((x) => x.product).filter((p) => !ALL_PRODUCTS.includes(p))];
+  const onOf = (pg) => shown[pg.letter] || [baseOf(pg)];
+  const unanswered = pages.filter((pg) => !react[pg.letter]);
 
   const go = (n) => {
-    setMore(false);
-    if (n >= pages.length) return toOrder();
-    setI(Math.max(0, n));
+    setFlash("");
+    setI(Math.max(0, Math.min(pages.length - 1, n)));
     window.scrollTo(0, 0);
   };
-  const choose = (v) => {
-    const pg = pages[i];
-    setReact((r) => ({ ...r, [pg.letter]: v }));
-    if (v === "love" && !rows[pg.letter]) setRows((r) => ({ ...r, [pg.letter]: [{ product: view[pg.letter] || baseOf(pg), qty: "" }] }));
-    setTimeout(() => go(i + 1), 180);
-  };
-  const toOrder = () => {
+  const finish = () => {
+    // at the end: anything skipped comes back first, then the order
+    const skipped = pages.findIndex((pg) => !react[pg.letter]);
+    if (skipped >= 0) {
+      setFlash(`${unanswered.length} ${unanswered.length === 1 ? "design still needs" : "designs still need"} an answer. Here's the first one.`);
+      setI(skipped);
+      window.scrollTo(0, 0);
+      return;
+    }
     setStep("order");
     window.scrollTo(0, 0);
   };
-  const addRow = (letter, product) => setRows((r) => ({ ...r, [letter]: [...(r[letter] || []), { product, qty: "" }] }));
-  const setQty = (letter, product, qty) => setRows((r) => ({ ...r, [letter]: r[letter].map((x) => (x.product === product ? { ...x, qty } : x)) }));
-  const dropRow = (letter, product) => setRows((r) => ({ ...r, [letter]: r[letter].filter((x) => x.product !== product) }));
-  const love = (letter) => {
-    const pg = pages.find((p) => p.letter === letter);
-    setReact((r) => ({ ...r, [letter]: "love" }));
-    if (!rows[letter]) setRows((r) => ({ ...r, [letter]: [{ product: baseOf(pg), qty: "" }] }));
+  const next = () => (i < pages.length - 1 ? go(i + 1) : finish());
+  const toggle = (pg, product) =>
+    setShown((s) => {
+      const on = s[pg.letter] || [baseOf(pg)];
+      if (on.includes(product)) return on.length > 1 ? { ...s, [pg.letter]: on.filter((x) => x !== product) } : s;   // keep one showing
+      return { ...s, [pg.letter]: productsOf(pg).filter((x) => x === product || on.includes(x)) };                  // keep the product order
+    });
+  const answer = (v) => {
+    const pg = pages[i];
+    setReact((r) => ({ ...r, [pg.letter]: v }));
+    if (v === "change") {
+      setTimeout(() => noteBox.current && noteBox.current.focus(), 50);
+      return;
+    }
+    if (i < pages.length - 1) setTimeout(() => go(i + 1), 220);
+    else setTimeout(() => {
+      const left = pages.filter((x) => x.letter !== pg.letter && !react[x.letter]);
+      if (left.length) {
+        setFlash(`${left.length} ${left.length === 1 ? "design still needs" : "designs still need"} an answer. Here's the first one.`);
+        setI(pages.indexOf(left[0]));
+      } else setStep("order");
+      window.scrollTo(0, 0);
+    }, 220);
   };
 
-  const loved = pages.filter((pg) => react[pg.letter] === "love");
-  const maybe = pages.filter((pg) => react[pg.letter] === "maybe");
-  const nope = pages.filter((pg) => react[pg.letter] === "no");
-  const lines = loved.flatMap((pg) => (rows[pg.letter] || []).map((x) => ({ pg, ...x, n: Number(x.qty) || 0 })));
-  const pieces = lines.reduce((n, x) => n + x.n, 0);
+  const ordering = (v) => pages.filter((pg) => react[pg.letter] === v);
+  const loveLines = ordering("love").flatMap((pg) => onOf(pg).map((p) => ({ pg, product: p, n: Number((qty[pg.letter] || {})[p]) || 0 })));
+  const changeLines = ordering("change").flatMap((pg) => onOf(pg).map((p) => ({ pg, product: p, n: Number((qty[pg.letter] || {})[p]) || 0 })));
+  const pieces = [...loveLines, ...changeLines].reduce((n, x) => n + x.n, 0);
+  const setN = (pg, product, v) => setQty((q) => ({ ...q, [pg.letter]: { ...(q[pg.letter] || {}), [product]: v.replace(/[^0-9]/g, "") } }));
 
-  function items() {
-    const out = [];
-    loved.forEach((pg) =>
-      (rows[pg.letter] || []).forEach((x) =>
-        out.push({ letter: pg.letter, product: x.product, reaction: (notes[pg.letter] || "").trim() ? "change" : "love", qty: Number(x.qty) || 0,
-          note: (notes[pg.letter] || "").trim(), asked: !pic(pg, x.product) })
-      )
-    );
-    nope.forEach((pg) => out.push({ letter: pg.letter, product: baseOf(pg), reaction: "drop", qty: 0, note: "" }));
-    return out;
-  }
-
-  async function send(action) {
+  async function send() {
     setError("");
-    if (action === "approve") {
-      if (!lines.length) return setError("Love at least one design to order it.");
-      const short = lines.find((x) => x.n < MIN_QTY);
-      if (short) return setError(`Add at least ${MIN_QTY} for ${names[pages.indexOf(short.pg)]} ${short.product}.`);
-    } else if (!note.trim() && !Object.values(notes).some((v) => (v || "").trim())) {
-      return setError("Tell us what to change: use the box under a design, or Anything else.");
-    }
-    const body = { action, note, neededBy, reason, items: items() };
+    if (unanswered.length) return setError(`Answer every design first. ${unanswered.length} still ${unanswered.length === 1 ? "needs" : "need"} one.`);
+    const noNote = ordering("change").find((pg) => !(notes[pg.letter] || "").trim());
+    if (noNote) return setError(`Tell us what to change on ${names[pages.indexOf(noNote)]}.`);
+    const short = loveLines.find((x) => x.n < MIN_QTY) || changeLines.find((x) => x.n > 0 && x.n < MIN_QTY);
+    if (short) return setError(`Add at least ${MIN_QTY} for ${names[pages.indexOf(short.pg)]} ${short.product}.`);
+    const action = loveLines.length ? "approve" : "changes";
+    if (action === "changes" && !ordering("change").length && !note.trim()) return setError("Love at least one design to order it, or ask for changes.");
+    const items = [
+      ...loveLines.map((x) => ({ letter: x.pg.letter, product: x.product, reaction: "love", qty: x.n, note: "", asked: !pic(x.pg, x.product) })),
+      ...changeLines.map((x) => ({ letter: x.pg.letter, product: x.product, reaction: "change", qty: x.n, note: (notes[x.pg.letter] || "").trim() })),
+      ...ordering("no").map((pg) => ({ letter: pg.letter, product: baseOf(pg), reaction: "drop", qty: 0, note: "" })),
+    ];
+    const maybes = ordering("maybe").map((pg) => names[pages.indexOf(pg)]);
+    const body = { action, neededBy, reason, items, note: [note.trim(), maybes.length ? `Maybe: ${maybes.join(", ")}` : ""].filter(Boolean).join("\n") };
     if (preview) return setSent({ action, body });
     const r = await run(() => api(`designs/${encodeURIComponent(d.number)}/review`, { method: "POST", body }));
     if (r) onSaved(r.designs, action);
@@ -874,17 +891,17 @@ function ReviewFlow({ d, preview, onBack, onSaved }) {
       <div className="pt-flow">
         <p className="pt-flow-note">Trial in a preview. Nothing was sent. This is what JR &amp; Co. would get:</p>
         <section className="pt-page-card">
-          <h3 className="pt-page-name">{sent.action === "approve" ? `Approved ${d.number}, ${pieces} pieces` : `Changes asked on ${d.number}`}</h3>
+          <h3 className="pt-page-name">{sent.action === "approve" ? `Approved ${d.number}${pieces ? `, ${pieces} pieces` : ""}` : `Changes asked on ${d.number}`}</h3>
           <ul className="pt-sent-list">
             {b.items.map((x, k) => (
               <li key={k}>
-                {names[pages.findIndex((p) => p.letter === x.letter)]}, {x.product}: {x.reaction === "drop" ? "not for us" : `${x.qty} pcs`}
-                {x.note ? `. Change: "${x.note}"` : ""}
+                {names[pages.findIndex((p) => p.letter === x.letter)]}, {x.product}:{" "}
+                {x.reaction === "drop" ? "not for us" : x.reaction === "change" ? `change "${x.note}"${x.qty ? `, ${x.qty} pcs` : ""}` : `${x.qty} pcs as is`}
               </li>
             ))}
           </ul>
           {b.neededBy ? <p className="pt-meta">Needed by {when(b.neededBy)}{b.reason ? ` for ${b.reason}` : ""}</p> : null}
-          {b.note ? <p className="pt-meta">"{b.note}"</p> : null}
+          {b.note ? <p className="pt-meta" style={{ whiteSpace: "pre-line" }}>{b.note}</p> : null}
         </section>
         <button type="button" className="pt-btn" onClick={() => setSent(null)}>
           Back to the order
@@ -893,11 +910,23 @@ function ReviewFlow({ d, preview, onBack, onSaved }) {
     );
   }
 
+  const Dots = () => (
+    <div className="pt-flow-dots">
+      {pages.map((x, k) => (
+        <button
+          type="button"
+          key={x.letter}
+          aria-label={`${names[k]}${react[x.letter] ? `, ${ANSWER_WORD[react[x.letter]]}` : ", not answered"}`}
+          className={`${step === "look" && k === i ? "on " : ""}${react[x.letter] || ""}`}
+          onClick={() => { setStep("look"); go(k); }}
+        />
+      ))}
+    </div>
+  );
+
   if (step === "look") {
     const pg = pages[i];
-    const shown = view[pg.letter] || baseOf(pg);
-    const p = pic(pg, shown);
-    const { main, other } = productsOf(pg);
+    const on = onOf(pg);
     const r = react[pg.letter];
     return (
       <div className="pt-flow">
@@ -908,60 +937,120 @@ function ReviewFlow({ d, preview, onBack, onSaved }) {
           <span className="pt-flow-count">
             {i + 1} of {pages.length}
           </span>
-          <button type="button" className="pt-link" onClick={toOrder}>
-            Your order{loved.length ? ` (${loved.length})` : ""}
+          <button type="button" className="pt-link" onClick={next}>
+            {i < pages.length - 1 ? "Next" : "Finish"}
           </button>
         </div>
-        <div className="pt-flow-dots" aria-hidden="true">
-          {pages.map((x, k) => (
-            <span key={x.letter} className={`${k === i ? "on " : ""}${react[x.letter] || ""}`} />
-          ))}
-        </div>
+        <Dots />
+        <p className="pt-flow-left">{unanswered.length ? `${pages.length - unanswered.length} of ${pages.length} answered` : "All answered"}</p>
+        {flash ? <p className="pt-flow-note">{flash}</p> : null}
         <h2 className="pt-flow-name">{names[i]}</h2>
         <div
-          className="pt-flow-pic"
+          className={`pt-flow-pics pt-flow-pics-${Math.min(on.length, 3)}`}
           onTouchStart={(e) => (touch.current = e.touches[0].clientX)}
           onTouchEnd={(e) => {
             const dx = e.changedTouches[0].clientX - (touch.current || 0);
-            if (Math.abs(dx) > 60) go(dx < 0 ? i + 1 : i - 1);
+            if (Math.abs(dx) > 70) dx < 0 ? next() : go(i - 1);
           }}
         >
-          {p ? <img src={p.url} alt={`${names[i]} on a ${shown}`} /> : <span>We'll draw this on a {shown} for you</span>}
-        </div>
-        <div className="pt-addon pt-flow-products">
-          {main.map((x) => (
-            <button type="button" key={x} className={`pt-chip${shown === x ? " on" : ""}`} onClick={() => setView((v) => ({ ...v, [pg.letter]: x }))}>
-              {x}
-            </button>
+          {on.map((p) => (
+            <figure key={p} className="pt-flow-pic">
+              {pic(pg, p) ? <img src={pic(pg, p).url} alt={`${names[i]} on a ${p}`} /> : null}
+              <figcaption>{p}</figcaption>
+            </figure>
           ))}
-          {other.length ? (
-            more ? (
-              other.map((x) => (
-                <button type="button" key={x} className={`pt-chip${shown === x ? " on" : ""}`} onClick={() => setView((v) => ({ ...v, [pg.letter]: x }))}>
-                  {x}
-                </button>
-              ))
-            ) : (
-              <button type="button" className="pt-chip pt-chip-ask" onClick={() => setMore(true)}>
-                More
+        </div>
+        <div className="pt-flow-products" role="group" aria-label="Headcovers to see">
+          {productsOf(pg).map((p) => {
+            const can = !!pic(pg, p);
+            return (
+              <button
+                type="button"
+                key={p}
+                disabled={!can}
+                aria-pressed={on.includes(p)}
+                title={can ? "" : "Not drawn for this design"}
+                className={`pt-flow-prod${on.includes(p) ? " on" : ""}`}
+                onClick={() => toggle(pg, p)}
+              >
+                {p}
               </button>
-            )
-          ) : null}
+            );
+          })}
         </div>
         <div className="pt-flow-choices">
-          <button type="button" className={r === "no" ? "on" : ""} onClick={() => choose("no")}>
-            Not for us
-          </button>
-          <button type="button" className={r === "maybe" ? "on" : ""} onClick={() => choose("maybe")}>
-            Maybe
-          </button>
-          <button type="button" className={`pt-flow-love${r === "love" ? " on" : ""}`} onClick={() => choose("love")}>
-            Love it
-          </button>
+          {ANSWERS.map((o) => (
+            <button type="button" key={o.v} className={`${r === o.v ? "on " : ""}pt-flow-${o.v}`} aria-pressed={r === o.v} onClick={() => answer(o.v)}>
+              {o.label}
+            </button>
+          ))}
         </div>
+        {r === "change" ? (
+          <div className="pt-flow-changes">
+            <textarea
+              ref={noteBox}
+              className="pt-input pt-textarea"
+              rows={3}
+              placeholder="What would you like changed? Colors, logo size, a different leather..."
+              value={notes[pg.letter] || ""}
+              onChange={(e) => setNotes((n) => ({ ...n, [pg.letter]: e.target.value }))}
+            />
+            <button type="button" className="pt-btn" onClick={next}>
+              {i < pages.length - 1 ? "Next design" : "Finish"}
+            </button>
+          </div>
+        ) : null}
       </div>
     );
   }
+
+  const line = (pg, optional) => {
+    const k = pages.indexOf(pg);
+    const on = onOf(pg);
+    const addable = productsOf(pg).filter((p) => pic(pg, p) && !on.includes(p));
+    return (
+      <section className="pt-page-card pt-flow-line" key={pg.letter}>
+        <div className="pt-flow-line-head">
+          <img src={(pic(pg, on[0]) || {}).url} alt="" />
+          <div>
+            <h3 className="pt-page-name">{names[k]}</h3>
+            <button type="button" className="pt-link" onClick={() => { setStep("look"); go(k); }}>
+              Look again
+            </button>
+          </div>
+        </div>
+        {optional ? (
+          <>
+            <textarea className="pt-input pt-textarea" rows={2} placeholder="What would you like changed?" value={notes[pg.letter] || ""}
+              onChange={(e) => setNotes((n) => ({ ...n, [pg.letter]: e.target.value }))} />
+            <p className="pt-meta">Already know how many? Add them now, or after you see the new version.</p>
+          </>
+        ) : null}
+        {on.map((p) => (
+          <div className="pt-flow-row" key={p}>
+            <span>{p}</span>
+            <input className="pt-input" inputMode="numeric" placeholder={optional ? "" : `${MIN_QTY}+`} aria-label={`How many ${p}`}
+              value={(qty[pg.letter] || {})[p] || ""} onChange={(e) => setN(pg, p, e.target.value)} />
+            {on.length > 1 ? (
+              <button type="button" className="pt-link" onClick={() => toggle(pg, p)}>
+                Remove
+              </button>
+            ) : <span />}
+          </div>
+        ))}
+        {addable.length ? (
+          <div className="pt-addon">
+            <span className="pt-addon-label">Add</span>
+            {addable.map((p) => (
+              <button type="button" className="pt-chip" key={p} onClick={() => toggle(pg, p)}>
+                {p}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </section>
+    );
+  };
 
   return (
     <div className="pt-flow pt-flow-order">
@@ -970,89 +1059,26 @@ function ReviewFlow({ d, preview, onBack, onSaved }) {
           Back to the designs
         </button>
       </div>
-      <h2 className="pt-flow-name">Your order</h2>
-      {!loved.length ? <p className="pt-meta">Nothing loved yet. Tap Love it on the designs you want, or add a maybe below.</p> : null}
-      {loved.map((pg) => {
-        const k = pages.indexOf(pg);
-        const have = (rows[pg.letter] || []).map((x) => x.product);
-        const { main, other } = productsOf(pg);
-        const addMain = main.filter((x) => !have.includes(x)), addOther = other.filter((x) => !have.includes(x));
-        const addable = [...addMain, ...addOther];
-        return (
-          <section className="pt-page-card pt-flow-line" key={pg.letter}>
-            <div className="pt-flow-line-head">
-              <img src={(pic(pg, baseOf(pg)) || {}).url} alt="" />
-              <div>
-                <h3 className="pt-page-name">{names[k]}</h3>
-                <button type="button" className="pt-link" onClick={() => { setStep("look"); setI(k); }}>
-                  Look again
-                </button>{" "}
-                <button type="button" className="pt-link" onClick={() => setReact((r) => ({ ...r, [pg.letter]: "maybe" }))}>
-                  Move to maybe
-                </button>
-              </div>
-            </div>
-            {(rows[pg.letter] || []).map((x) => (
-              <div className="pt-flow-row" key={x.product}>
-                <span>{x.product}</span>
-                <input
-                  className="pt-input"
-                  inputMode="numeric"
-                  placeholder={`${MIN_QTY}+`}
-                  value={x.qty}
-                  aria-label={`How many ${x.product}`}
-                  onChange={(e) => setQty(pg.letter, x.product, e.target.value.replace(/[^0-9]/g, ""))}
-                />
-                {have.length > 1 ? (
-                  <button type="button" className="pt-link" onClick={() => dropRow(pg.letter, x.product)}>
-                    Remove
-                  </button>
-                ) : <span />}
-              </div>
-            ))}
-            {addable.length ? (
-              <div className="pt-addon">
-                <span className="pt-addon-label">Add</span>
-                {addMain.map((x) => (
-                  <button type="button" className="pt-chip" key={x} onClick={() => addRow(pg.letter, x)}>
-                    {x}
-                  </button>
-                ))}
-                {addOther.length ? (
-                  <select className="pt-input pt-flow-more" value="" onChange={(e) => e.target.value && addRow(pg.letter, e.target.value)} aria-label="Add another product">
-                    <option value="">More</option>
-                    {addOther.map((x) => (
-                      <option key={x}>{x}</option>
-                    ))}
-                  </select>
-                ) : null}
-              </div>
-            ) : null}
-            <textarea
-              className="pt-input pt-textarea"
-              rows={2}
-              placeholder="Anything to change on this one? (optional)"
-              value={notes[pg.letter] || ""}
-              onChange={(e) => setNotes((n) => ({ ...n, [pg.letter]: e.target.value }))}
-            />
-          </section>
-        );
-      })}
-      {maybe.length ? (
-        <section className="pt-page-card">
-          <h3 className="pt-page-name">Maybe</h3>
-          <div className="pt-flow-maybes">
-            {maybe.map((pg) => (
-              <button type="button" key={pg.letter} onClick={() => love(pg.letter)}>
-                <img src={(pic(pg, baseOf(pg)) || {}).url} alt="" />
-                <span>{names[pages.indexOf(pg)]}</span>
-                <b>Add to order</b>
-              </button>
-            ))}
-          </div>
-        </section>
+      <h2 className="pt-flow-name">Your picks</h2>
+      <div className="pt-flow-all">
+        {pages.map((pg, k) => (
+          <button type="button" key={pg.letter} className={`pt-flow-all-item ${react[pg.letter] || "none"}`} onClick={() => { setStep("look"); go(k); }}>
+            <img src={(pic(pg, baseOf(pg)) || {}).url} alt="" />
+            <span>{names[k]}</span>
+            <b>{ANSWER_WORD[react[pg.letter]] || "No answer yet"}</b>
+          </button>
+        ))}
+      </div>
+      <p className="pt-meta">Tap any design to look again or change your answer.</p>
+      {ordering("love").length ? <h2 className="pt-flow-sub">How many?</h2> : null}
+      {ordering("love").map((pg) => line(pg, false))}
+      {ordering("change").length ? <h2 className="pt-flow-sub">Your changes</h2> : null}
+      {ordering("change").map((pg) => line(pg, true))}
+      {ordering("maybe").length ? (
+        <p className="pt-meta">
+          {ordering("maybe").length} maybe{ordering("maybe").length === 1 ? "" : "s"}. We'll keep {ordering("maybe").length === 1 ? "it" : "them"} here for you. Tap one above to love it now.
+        </p>
       ) : null}
-      {nope.length ? <p className="pt-meta">{nope.length} not for you. We'll let JR &amp; Co. know.</p> : null}
       <section className="pt-page-card pt-finish">
         <div className="pt-finish-row">
           <label className="pt-qty">
@@ -1075,17 +1101,15 @@ function ReviewFlow({ d, preview, onBack, onSaved }) {
           <textarea className="pt-input pt-textarea" rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
         </label>
         <ErrorLine error={error} />
-        <button type="button" className="pt-link" disabled={busy} onClick={() => send("changes")}>
-          Not ready to order? Just send changes
-        </button>
       </section>
       <div className="pt-flow-bar">
         <span>
-          {loved.length ? `${loved.length} design${loved.length === 1 ? "" : "s"}` : "Nothing yet"}
-          {pieces ? `, ${pieces} pieces` : ""}
+          {unanswered.length
+            ? `${unanswered.length} still to answer`
+            : `${ordering("love").length} to order${pieces ? `, ${pieces} pieces` : ""}${ordering("change").length ? `, ${ordering("change").length} to change` : ""}`}
         </span>
-        <button type="button" className="pt-btn" disabled={busy} onClick={() => send("approve")}>
-          Approve and order
+        <button type="button" className="pt-btn" disabled={busy} onClick={send}>
+          {ordering("love").length ? "Approve and order" : "Send my changes"}
         </button>
       </div>
     </div>
