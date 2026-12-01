@@ -1262,20 +1262,30 @@ function HeadcoverStudioInner() {
     const cfg = { withCredentials: true };
     const show = (jobId, patch) => { if (saveRef.current && saveRef.current.jobId === jobId) setSave((v) => (v && v.jobId === jobId ? { ...v, ...patch } : v)); };
     try {
-      for (const job of await listJobs()) {
+      // the customer's copy and the proofs always go first; portal pictures fill in behind them
+      const jobs = await listJobs();
+      for (const job of [...jobs.filter((j) => j.type !== "pictures"), ...jobs.filter((j) => j.type === "pictures")]) {
         if (job.status === "choose") continue;   // waiting for the person to pick the customer folder
         if (job.type === "pictures") {   // the Client Portal's pictures of each design on every product
           try {
-            for (const pic of job.pics) {
-              if (pic.done) continue;
+            const send = async (pic) => {
               const fd = new FormData();
               fd.append("key", job.sessionKey); fd.append("batch", job.batch); fd.append("letter", pic.letter || "");
               fd.append("product", pic.product); fd.append("name", pic.name || ""); fd.append("base", pic.base ? "1" : "0");
               fd.append("file", pic.blob, "picture.jpg");
               await axios.post(`${API_ROOT}/headcover-studio/design-picture`, fd, cfg);
-              pic.done = true; pic.blob = null; await putJob(job);
+              pic.done = true; pic.blob = null;
+            };
+            const left = job.pics.filter((x) => !x.done);
+            for (let i = 0; i < left.length; i += 4) {   // four at a time
+              if (i > 0 && (await listJobs()).some((j) => j.type !== "pictures" && j.status !== "choose" && j.status !== "error")) {
+                setTimeout(() => runOutbox(), 100);   // a new save came in: let it go first, then carry on
+                break;
+              }
+              await Promise.all(left.slice(i, i + 4).map(send));
+              await putJob(job);
             }
-            await deleteJob(job.id);
+            if (job.pics.every((x) => x.done)) await deleteJob(job.id);
           } catch (e) {
             if (isOffline(e)) break;
             if ((job.tries = (job.tries || 0) + 1) >= 5) await deleteJob(job.id);   // the proof itself is safe: give up on the extras
