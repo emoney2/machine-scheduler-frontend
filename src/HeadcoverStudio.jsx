@@ -2035,7 +2035,7 @@ function HeadcoverStudioInner() {
               {(clubAsk.items || []).map((x, i) => {
                 const at = designs.findIndex((d) => d.letter && d.letter === x.letter);
                 return (
-                  <button key={i} className={`club-ask-item ${x.reaction}`} disabled={at < 0} onClick={() => at >= 0 && setIdx(at)} title={at >= 0 ? "Show this design" : ""}>
+                  <button key={i} className={`club-ask-item ask-${x.reaction || "keep"}`} disabled={at < 0} onClick={() => at >= 0 && setIdx(at)} title={at >= 0 ? "Show this design" : ""}>
                     <span className="l">{x.letter}</span>
                     <span>
                       <b>{x.product}</b>{x.design ? ` · ${x.design}` : ""}{x.asked ? " · draw it" : ""}
