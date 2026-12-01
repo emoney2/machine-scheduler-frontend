@@ -646,12 +646,15 @@ function HeadcoverStudioInner() {
   const renderAll = useCallback(async (list, onlyUids) => {
     const s = studioRef.current, seq = ++renderSeq.current, o = renderOpts();
     setBusy(true);
+    try {
     for (const d of list) {
       if (onlyUids && !onlyUids.has(d.uid)) continue;
       const df = furOf(d.spec); if (df && df !== o.fur) await ensureTiles([df]);
       crumb("render", { i: list.indexOf(d), n: list.length, design: d.spec.design });
       if (LOWMEM) await new Promise((r) => setTimeout(r, 120));   // tablets: a breath between designs so the browser can clear the last one's memory
-      const r = await s.renderSpec(d.spec, optsFor(d.spec, o));
+      let r = null;
+      try { r = await s.renderSpec(d.spec, optsFor(d.spec, o)); }
+      catch (e) { console.error("[HeadcoverStudio] render failed", d.spec && d.spec.design, e); crumb("render failed", { design: d.spec && d.spec.design, err: String(e && e.message || e) }); }
       if (seq !== renderSeq.current) return;
       if (!r) continue;
       const at = list.indexOf(d);
@@ -662,7 +665,10 @@ function HeadcoverStudioInner() {
       }
       setDesigns((cur) => cur.map((x) => (x.uid === d.uid ? { ...x, canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200), outside: r.outside } : x)));
     }
-    setBusy(false);
+    } finally {
+      // never leave the studio stuck "busy" (that greys out Design covers) when a render throws or the tab runs low on memory
+      if (seq === renderSeq.current) setBusy(false);
+    }
   }, [renderOpts, furOf, optsFor]);
 
   // Design covers / Redesign / Create new ones. The batch has one place per product design + colorway.
@@ -2210,6 +2216,11 @@ function HeadcoverStudioInner() {
           <button className="primary" disabled={!canGo || busy} onClick={() => buildBatch({ fresh: true })}>
             {designs.length ? "Redesign (keeps locked)" : "Design covers"} &nbsp;↵
           </button>
+          {(!canGo || busy) && (
+            <div style={{ marginTop: 4, fontSize: 13, color: "#8a8a8a" }}>
+              {!S ? "Loading the studio… (if this stays, log in again from the ☰ menu)" : !logoView ? "Add the club logo first" : !slots.some(Boolean) ? "Pick at least one leather colour" : "Drawing designs…"}
+            </div>
+          )}
           {designs.length > 0 && <button className="primary ghost" onClick={() => setView("review")}>Back to designs ({designs.length}) →</button>}
           <button className="ghost" style={{ marginLeft: 8 }} onClick={() => setCustomOpen(true)} title="Course drawing, hole map, mascot: finished art laid out on the pattern">+ Custom design</button>
 
