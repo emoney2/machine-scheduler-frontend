@@ -1014,7 +1014,7 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
   };
   const ruleText = (pg) => {
     const { each, total } = ruleOf(pg);
-    return total ? `At least ${each} of each product, ${total} in total` : `At least ${each} of each product`;
+    return total > each ? `At least ${each} of each product, ${total} in total` : `At least ${each} of each product`;
   };
   const missingQty = group("love").map((pg) => shortOf(pg, loveLines)).filter(Boolean);
   const state = unanswered.length
@@ -1267,7 +1267,7 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
       <p className="pt-meta">
         {R.flexible
           ? `At least ${R.product} of each product.`
-          : `At least ${R.product} of each product and ${R.design} of a design. Custom designs: at least ${R.customProduct} of each product and ${R.customDesign} in total.`}{" "}
+          : `At least ${R.product} of each product and ${R.design} of a design. Custom designs: ${R.customDesign > R.customProduct ? `at least ${R.customProduct} of each product and ${R.customDesign} in total` : `at least ${R.customProduct}`}.`}{" "}
         Tap Look again on any design to change your answer.
       </p>
       {[...group("love"), ...group("change"), ...group("maybe")].map(row)}
