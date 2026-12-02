@@ -199,7 +199,7 @@ const KEEP = { tpl: LOW_MEM ? 3 : 60, proof: LOW_MEM ? 2 : 14 };
 const ASSET_USE = new Map(), ASSET_BUSY = new Map();   // template / proof -> last use; -> drawings using it now
 let ASSET_CLOCK = 0;
 const touchAsset = (o) => { if (o) ASSET_USE.set(o, ++ASSET_CLOCK); };
-const TPL_FIELDS = ["frameImg", "slotImgs", "furImg", "handlesImg", "quiltShadeImg", "stripeMaskImg", "quiltStitchImg", "camoMaskImg", "camoTile", "patternImgs", "paintImgs", "paintBox", "tartanImgs"];
+const TPL_FIELDS = ["frameImg", "slotImgs", "furImg", "handlesImg", "quiltShadeImg", "stripeMaskImg", "osMaskImg", "quiltStitchImg", "camoMaskImg", "camoTile", "patternImgs", "paintImgs", "paintBox", "tartanImgs"];
 function unloadAsset(o) {
   o.ready = null;
   if (o.views) {   // a proof
@@ -230,6 +230,7 @@ function loadTemplateAssets(T) {
     T.handlesImg = T.handles ? await loadImg(dir + T.handles.mask) : null;   // wine tote: the handle strip, cut from the handle leather
     T.quiltShadeImg = T.quilt ? await loadImg(dir + T.quilt.shade) : null;
     T.stripeMaskImg = T.stripes ? await loadImg(dir + T.stripes.mask) : null;
+    T.osMaskImg = T.oldSchool && T.oldSchool.mask ? await loadImg(dir + T.oldSchool.mask) : null;   // Old School kept to one piece (range finder flap)
     T.quiltStitchImg = T.quilt ? await loadImg(dir + T.quilt.stitch) : null;
     if (T.camotext) {   // Camo Text (Oakmont): panel mask, the camo tile and the block letter font
       T.camoMaskImg = await loadImg(dir + T.camotext.mask);
@@ -965,7 +966,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
   }
   const patternOrig = (P) => P.orig !== false;
   function drawLogoPattern(ctx, T, P, ppi) {
-    const lc = LOGO.canvas, lw = P.size * ppi, lh = (lw * lc.height) / lc.width;
+    const lc = LOGO.canvas, lw = P.size * ((T.pattern && T.pattern.scale) || 1) * ppi, lh = (lw * lc.height) / lc.width;   // scale: a small product's marks
     if (P.emboss) return drawMonogram(ctx, T, P, ppi, ...monoSize(P, ppi));
     let img = logoLayer(lw, lh, patternOrig(P) ? null : P.ink);
     if (STROKE && STROKE.width > 0) img = stroked(img, STROKE.color, STROKE.width * ppi).img;
@@ -988,7 +989,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       for (let i = -nc; i <= nc; i++) {
         x.save(); x.translate(i * cw + off, j * ch);
         if (inside && !inside(x.getTransform())) { x.restore(); continue; }
-        if (P.flip && !(i & 1)) x.rotate(Math.PI);   // 180, 0, 180, 0 along each row
+        if (P.flip && !(T.pattern && T.pattern.upright) && !(i & 1)) x.rotate(Math.PI);   // 180, 0, 180, 0 along each row (upright: every mark right way up)
         x.drawImage(img, -lw / 2, -lh / 2); x.restore();
       }
     }
@@ -1275,7 +1276,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const W = Math.round((x1 - x0) * k), H = Math.round((y1 - y0) * k);
     const all = makeCanvas(W, H); all.getContext("2d").fillRect(0, 0, W, H);
     const sx = (v) => (v - x0) * k, sy = (v) => (v - y0) * k;
-    const TT = { ...T, w: W, h: H, pxPerInch: dpi, patternImgs: { front: all, all },
+    const TT = { ...T, w: W, h: H, pxPerInch: dpi, patternImgs: { front: all, all }, osMaskImg: null,
       _front: { x0: sx(B.x0), x1: sx(B.x1), y0: sy(B.y0), y1: sy(B.y1), cx: sx(B.cx), w: B.w * k, h: B.h * k },
       logo: T.logo ? { ...T.logo, x: sx(T.logo.x), y: sy(T.logo.y), w: T.logo.w * k, h: T.logo.h * k } : null };
     const r = spec.roles.map((q) => q.mat), N = { ...NUMBER_DEFAULT, ...(spec.number || {}), mats: [r[1], r[2], r[3]] };
@@ -1375,7 +1376,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
   // outline, like a vintage tackle-twill jersey number) with the club logo underneath
   const NUMBER_DEFAULT = NUMBER_DEFAULTS;
   const NUMBER_FOR = { Driver: ["1"], Fairway: ["3", "5"], Hybrid: ["X"], Blade: ["1"], Mallet: ["1"], "Mid Mallet": ["1"], "Center Shaft Mallet": ["1"], "DF3 Mallet": ["1"],
-    "Zipper Pouch": ["1"], Barrel: ["1"], "Alignment Stick Cover": ["1"] };   // the numbers each product gets by default
+    "Zipper Pouch": ["1"], Barrel: ["1"], "Alignment Stick Cover": ["1"], "Valuables Pouch": ["1"], "Wine Tote": ["1"], "Range Finder Case": ["1"] };   // the numbers each product gets by default
   function frontBox(T) {   // where the front panel is on the flat
     if (T._front) return T._front;
     const im = T.patternImgs.front, c = makeCanvas(T.w, T.h), x = c.getContext("2d"); x.drawImage(im, 0, 0, T.w, T.h);
@@ -1473,7 +1474,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     freeCanvas(c);
   }
   function drawNumber(ctx, T, N, ppi) {
-    const L = numberLayout(T, N, ppi), [numMat, outMat, bandMat] = N.mats, front = T.patternImgs.front;
+    const L = numberLayout(T, N, ppi), [numMat, outMat, bandMat] = N.mats, front = T.osMaskImg || T.patternImgs.front;
     if (N.band !== false) {   // the stripe: a leather strip across the front only, zigzag-stitched on
       const R = T.w + T.h;
       leatherPiece(ctx, T, (x) => { x.save(); x.translate(L.bandX, L.bandY); x.rotate(L.ang); x.fillRect(-R, -L.bw / 2, 2 * R, L.bw); x.restore(); }, bandMat, ppi, front);
@@ -2556,7 +2557,11 @@ export function createStudio({ materials, furs, templates, proofs }) {
       const P = proofs.find((p) => p.name === sp.product);
       if (!P || !P.handles) return;
       const body = sp.roles[0].mat;
-      const sec = picks.map(smoothFor).find((m) => m.id !== body.id && dE(m.rgb, body.rgb) > 30) || (isLight(body) ? NAVY : WHITE);
+      const own = sp.roles.slice(1).map((r) => r.mat).filter(Boolean);
+      // handles match the design: a camo's darkest colour, the circle patch's bottom patch; otherwise the second leather
+      const sec = (sp.kind === "stockcamo" || sp.kind === "camo") && own.length ? own.reduce((a, b) => (lum(b.rgb) < lum(a.rgb) ? b : a))
+        : sp.kind === "patch" && sp.roles[1] ? sp.roles[1].mat
+        : picks.map(smoothFor).find((m) => m.id !== body.id && dE(m.rgb, body.rgb) > 30) || (isLight(body) ? NAVY : WHITE);
       sp.roles = [...sp.roles, { label: "Handles", mat: sec }];
     });
     return specs;
@@ -2608,6 +2613,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     H2.quiltShadeImg = up(T.quiltShadeImg, "soft");
     H2.quiltStitchImg = up(T.quiltStitchImg, "line");
     H2.stripeMaskImg = up(T.stripeMaskImg, "mask");
+    H2.osMaskImg = up(T.osMaskImg, "mask");
     H2.camoMaskImg = up(T.camoMaskImg, "mask");
     H2.camoTile = T.camoTile;
     H2.patternImgs = T.patternImgs ? { all: up(T.patternImgs.all, "mask"), front: up(T.patternImgs.front, "mask"), back: T.patternImgs.back ? up(T.patternImgs.back, "mask") : null } : null;
