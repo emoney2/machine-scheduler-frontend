@@ -586,6 +586,22 @@ function Clubs({ clubs, onRemove, onSaved }) {
             }}
           >
             Preview their portal
+          </button>{" "}
+          <button
+            style={{ ...S.no, padding: "4px 10px" }}
+            title="Opens their portal signed in as a JR & Co. test person. Unlike a preview, what you submit goes through for real (your Inbox and email)."
+            onClick={async () => {
+              const tab = window.open("", "_blank");
+              try {
+                const r = await axios.post(`${API_ROOT}/portal/admin/club/${c.id}/test`);
+                if (tab) tab.location.href = r.data.url;
+                else window.location.href = r.data.url;
+              } catch (e) {
+                if (tab) tab.close();
+              }
+            }}
+          >
+            Test as this customer
           </button>
           {open === c.id ? <ClubOrders club={c} /> : null}
           {open === `d${c.id}` ? <ClubDesigns club={c} /> : null}
