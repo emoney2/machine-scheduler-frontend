@@ -1745,6 +1745,7 @@ function LoadingCards({ label }) {
 function Orders({ me, which }) {
   const [orders, setOrders] = useState(null);
   const [again, setAgain] = useState(null);
+  const [big, setBig] = useState(null);   // the order whose picture is enlarged
   const [qty, setQty] = useState("");
   const [note, setNote] = useState("");
   const [sent, setSent] = useState("");
@@ -1794,9 +1795,9 @@ function Orders({ me, which }) {
         {list.map((o) => (
           <article className={`pt-order${o.imageUrl ? "" : " pt-order-nopic"}`} key={o.number}>
             {o.imageUrl ? (
-              <div className="pt-order-pic">
+              <button type="button" className="pt-order-pic" onClick={() => setBig(o)} aria-label={`Enlarge ${o.design || o.product}`}>
                 <img src={o.imageUrl} alt={o.design || o.product} loading="lazy" />
-              </div>
+              </button>
             ) : null}
             <div className="pt-order-body">
               <div className="pt-design-head">
@@ -1824,6 +1825,23 @@ function Orders({ me, which }) {
         ))}
       </div>
       <ErrorLine error={error} />
+      {big ? (
+        <div className="pt-modal-back" onClick={() => setBig(null)}>
+          <div className="pt-modal pt-modal-pic" role="dialog" aria-modal="true" aria-label={big.design || big.product} onClick={(e) => e.stopPropagation()}>
+            <button type="button" className="pt-modal-x" onClick={() => setBig(null)} aria-label="Close">×</button>
+            <img src={big.imageUrl} alt={big.design || big.product} />
+            <div className="pt-modal-pic-foot">
+              <div>
+                <h2>{big.design || big.product}</h2>
+                <p className="pt-meta">{[big.design ? big.product : "", big.quantity ? `${big.quantity} pcs` : "", big.date ? `ordered ${when(big.date)}` : ""].filter(Boolean).join(", ")}</p>
+              </div>
+              {big.status === "shipped" ? (
+                <button type="button" className="pt-btn pt-btn-small" onClick={() => { const o = big; setBig(null); startReorder(o); }}>Reorder</button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
       {again ? (
         <Modal title={`Reorder ${again.design || again.product}`} onClose={() => setAgain(null)}>
           <p>
@@ -2104,6 +2122,12 @@ function QrLanding({ token, me, onSignedIn, onMe }) {
     return () => { live = false; clearTimeout(timer); };
   }, [token]);
 
+  const auto = useRef(false);
+  useEffect(() => {   // already signed in: skip the preview and open the designs where they can review and order
+    if (!me || !view || !view.ready || view.pdfOnly || auto.current) return;
+    auto.current = true;
+    run(async () => { await enter(); return true; });
+  }, [me, view]);   // eslint-disable-line
   const enter = async () => {
     const j = await api(`qr/${token}/join`, { method: "POST", body: {} });
     try { sessionStorage.setItem(OPEN_KEY, j.number); } catch (_) {}
@@ -2148,15 +2172,8 @@ function QrLanding({ token, me, onSignedIn, onMe }) {
       <main className="pt-home-main">
         <h1 className="pt-home-title">{view.club}</h1>
         <p className="pt-home-sub">Your new {view.pages.length === 1 ? "design" : `${view.pages.length} designs`} from JR &amp; Co.</p>
-        <div className="pt-qr-pics">
-          {view.pages.map((pg) => (
-            <figure key={pg.letter}>
-              <img src={pg.url} alt={`${pg.name || "Design " + pg.letter} on the ${pg.product}`} loading="lazy" />
-              <figcaption>{pg.name || `Design ${pg.letter}`}</figcaption>
-            </figure>
-          ))}
-        </div>
-        <div className="pt-home-card">
+        <div className="pt-home-card pt-qr-card">
+          <p className="pt-qr-ask">{me ? "Open them to like a design, ask for changes, or choose quantities and order." : "To like a design, ask for changes, or order, enter your email. We'll send a code, no password."}</p>
           {me ? (
             <>
               <ErrorLine error={error} />
@@ -2183,6 +2200,14 @@ function QrLanding({ token, me, onSignedIn, onMe }) {
             </form>
           )}
           <p className="pt-fine"><a className="pt-link" href={view.pdf}>Download the PDF</a></p>
+        </div>
+        <div className="pt-qr-pics">
+          {view.pages.map((pg) => (
+            <figure key={pg.letter} onClick={() => { const f = document.querySelector(".pt-qr-card input, .pt-qr-card .pt-btn"); if (f) { f.scrollIntoView({ behavior: "smooth", block: "center" }); f.focus({ preventScroll: true }); } }}>
+              <img src={pg.url} alt={`${pg.name || "Design " + pg.letter} on the ${pg.product}`} loading="lazy" />
+              <figcaption>{pg.name || `Design ${pg.letter}`}</figcaption>
+            </figure>
+          ))}
         </div>
       </main>
     </div>
