@@ -739,6 +739,7 @@ function when(v) {
 const MIN_QTY = 6;
 const ASK_PRODUCTS = ["Driver", "Fairway", "Hybrid", "Blade", "Mallet", "Mid Mallet"];
 const REASONS = ["Member-guest", "Tournament", "Holiday", "Shop stock"];
+const ORDER_REASONS = [...REASONS, "Other"];
 const CHOICES = [
   { v: "love", label: "Keep" },
   { v: "change", label: "Change" },
@@ -802,6 +803,63 @@ function AutoText({ value, onChange, placeholder, inputRef, label }) {
   );
 }
 
+/* Pictures are fetched once and kept, so tapping a product or the next design shows it at once. */
+const loadedPics = new Map();   // url -> Promise that settles when the picture is ready to show
+function preloadPic(url) {
+  if (!url) return Promise.resolve();
+  if (!loadedPics.has(url)) {
+    loadedPics.set(url, new Promise((done) => {
+      const im = new Image();
+      im.decoding = "async";
+      im.onload = () => (im.decode ? im.decode().catch(() => {}).then(done) : done());
+      im.onerror = done;
+      im.src = url;
+    }));
+  }
+  return loadedPics.get(url);
+}
+/* Shows the new picture as soon as it's ready; until then the last one stays up with a small spinner. */
+function SwapImg({ src, alt }) {
+  const [shown, setShown] = useState(src);
+  const [waiting, setWaiting] = useState(false);
+  useEffect(() => {
+    if (src === shown) return undefined;
+    let live = true;
+    const slow = setTimeout(() => live && setWaiting(true), 120);
+    preloadPic(src).then(() => {
+      if (!live) return;
+      clearTimeout(slow);
+      setWaiting(false);
+      setShown(src);
+    });
+    return () => {
+      live = false;
+      clearTimeout(slow);
+    };
+  }, [src, shown]);
+  return (
+    <div className="pt-swap">
+      <img src={shown} alt={alt} />
+      {waiting ? <span className="pt-spinner pt-swap-spin" aria-label="Loading" /> : null}
+    </div>
+  );
+}
+/* How many, in steps (6s, or 12s for custom art): minus, the number, plus. */
+function Qty({ value, step, onChange, label }) {
+  const n = Number(value) || 0;
+  return (
+    <div className="pt-qtystep" role="group" aria-label={label}>
+      <button type="button" className="pt-sq" disabled={!n} aria-label={`${step} fewer`} onClick={() => onChange(String(Math.max(0, n - step) || ""))}>
+        −
+      </button>
+      <span aria-live="polite">{n}</span>
+      <button type="button" className="pt-sq" aria-label={`${step} more`} onClick={() => onChange(String(n + step))}>
+        +
+      </button>
+    </div>
+  );
+}
+
 const STANDARD_RULES = { product: 6, design: 12, customProduct: 12, customDesign: 24, flexible: false };
 
 function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
@@ -825,6 +883,7 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
   const [neededBy, setNeededBy] = useState(was.neededBy || "");
   const [reason, setReason] = useState(was.reason || "");
   const [note, setNote] = useState(was.note || "");
+  const [other, setOther] = useState(was.other || "");
   const [seenAll, setSeenAll] = useState(!!was.seenAll);
   const [sent, setSent] = useState(null);
   const [flash, setFlash] = useState(Object.keys(was.react || {}).length ? "Welcome back. Your answers were saved, so you can pick up where you left off." : "");
@@ -833,8 +892,8 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
   const { busy, error, setError, run } = useSubmit();
 
   useEffect(() => {
-    try { localStorage.setItem(KEY, JSON.stringify({ step, i, react, sel, notes, qty, turn, neededBy, reason, note, seenAll })); } catch (_) {}
-  }, [KEY, step, i, react, sel, notes, qty, turn, neededBy, reason, note, seenAll]);
+    try { localStorage.setItem(KEY, JSON.stringify({ step, i, react, sel, notes, qty, turn, neededBy, reason, note, other, seenAll })); } catch (_) {}
+  }, [KEY, step, i, react, sel, notes, qty, turn, neededBy, reason, note, other, seenAll]);
   useEffect(() => {   // the review gets the whole screen: no page title, and no menu on a phone
     document.body.classList.add("pt-flowing");
     return () => document.body.classList.remove("pt-flowing");
@@ -883,6 +942,23 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
     if (v === "change") setTimeout(() => noteBox.current && noteBox.current.focus(), 50);
   };
 
+  useEffect(() => {
+    const here = pages[i];
+    const near = [pages[i + 1], pages[i - 1], pages[i + 2]].filter(Boolean);
+    const urls = [
+      ...here.products.map((x) => x.url),
+      ...near.map((pg) => (pic(pg, picked(pg)[picked(pg).length - 1]) || pg.products[0] || {}).url),
+      ...near.flatMap((pg) => pg.products.map((x) => x.url)),
+      ...pages.flatMap((pg) => pg.products.map((x) => x.url)),
+    ];
+    let live = true;
+    (async () => {   // a few at a time, in that order
+      for (let k = 0; k < urls.length && live; k += 4) await Promise.all(urls.slice(k, k + 4).map(preloadPic));
+    })();
+    return () => {
+      live = false;
+    };
+  }, [i]);
   const group = (v) => pages.filter((pg) => react[pg.letter] === v);
   const linesOf = (v) => group(v).flatMap((pg) => inOrder(pg).map((p) => ({ pg, product: p, n: Number((qty[pg.letter] || {})[p]) || 0 })));
   const loveLines = linesOf("love"), changeLines = linesOf("change");
@@ -934,7 +1010,7 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
     ];
     const maybes = group("maybe").map((pg) => names[pages.indexOf(pg)]);
     const body = {
-      action: state.action, items, reason,
+      action: state.action, items, reason: reason === "Other" && other.trim() ? `Other: ${other.trim()}` : reason,
       neededBy: turn === "sooner" ? neededBy : "",
       note: [note.trim(), turn === "sooner" && neededBy ? `Needs it sooner than normal turnaround: by ${when(neededBy)}` : "",
         maybes.length ? `Maybe: ${maybes.join(", ")}` : ""].filter(Boolean).join("\n"),
@@ -947,13 +1023,27 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
     }
   }
 
+  const stripRef = useRef(null);
+  useEffect(() => {   // keep the design they're on in view in the strip
+    const el = stripRef.current && stripRef.current.querySelector(".here");
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [i, step]);
   const progress = () => (
-    <div className="pt-flow-progress" role="group" aria-label="Designs">
-      {pages.map((x, k) => (
-        <button type="button" key={x.letter} title={`${names[k]}: ${ANSWER_WORD[react[x.letter]] || "not answered"}`}
-          aria-label={`${names[k]}, ${ANSWER_WORD[react[x.letter]] || "not answered"}`}
-          className={`${react[x.letter] || ""}${step === "look" && k === i ? " here" : ""}`} onClick={() => { setStep("look"); go(k); }} />
-      ))}
+    <div className="pt-strip" role="group" aria-label="All designs" ref={stripRef}>
+      {pages.map((x, k) => {
+        const first = inOrder(x)[0] || baseOf(x);   // the first product they picked, in the usual order
+        const src = (pic(x, first) || pic(x, baseOf(x)) || x.products[0] || {}).url;
+        const a = react[x.letter];
+        return (
+          <button type="button" key={x.letter} className={`pt-strip-item ${a || "none"}${step === "look" && k === i ? " here" : ""}`}
+            aria-label={`${names[k]}, ${ANSWER_WORD[a] || "not answered"}`} aria-current={step === "look" && k === i ? "true" : undefined}
+            onClick={() => { setStep("look"); go(k); }}>
+            {src ? <img src={src} alt="" loading="lazy" /> : <span className="pt-bone" />}
+            <span className="pt-strip-name">{names[k]}</span>
+            <span className="pt-strip-answer">{ANSWER_WORD[a] || "To do"}</span>
+          </button>
+        );
+      })}
     </div>
   );
   const Bone = ({ pg, p }) => <div className="pt-bone">{p}: proof needed. We'll draw {names[pages.indexOf(pg)]} on it for you.</div>;
@@ -1013,11 +1103,11 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
             }}>
             <figure className="pt-look-main">
               <figcaption>{big}</figcaption>
-              {pic(pg, big) ? <img src={pic(pg, big).url} alt={`${names[i]} on a ${big}`} /> : <Bone pg={pg} p={big} />}
+              {pic(pg, big) ? <SwapImg src={pic(pg, big).url} alt={`${names[i]} on a ${big}`} /> : <Bone pg={pg} p={big} />}
             </figure>
             {side.length ? (
               <div className="pt-look-side">
-                {side.map((p) => (
+                {productsOf(pg).filter((p) => side.includes(p)).map((p) => (
                   <button type="button" key={p} className="pt-look-thumb" onClick={() => bringUp(pg, p)} title={`Show the ${p} big`}>
                     <span><i aria-hidden="true">✓</i>{p}</span>
                     {pic(pg, p) ? <img src={pic(pg, p).url} alt="" /> : <div className="pt-bone pt-bone-small">Proof needed</div>}
@@ -1028,7 +1118,7 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
           </div>
           <div className="pt-look-panel">
             <h2 className="pt-flow-name">{names[i]}</h2>
-            <p className="pt-look-hint">Tap products to see this design on them.</p>
+            <h3 className="pt-look-step"><b>1</b> See it on<small>Tap to add or remove</small></h3>
             <div className="pt-look-products">
               {productsOf(pg).map((p) => (
                 <button type="button" key={p} disabled={!can(pg, p)} aria-pressed={on.includes(p)}
@@ -1039,6 +1129,7 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
                 </button>
               ))}
             </div>
+            <h3 className="pt-look-step"><b>2</b> What do you think?</h3>
             <div className="pt-look-answers">
               {ANSWERS.map((o) => (
                 <button type="button" key={o.v} className={`pt-sq pt-sq-big${r === o.v ? " on" : ""}`} aria-pressed={r === o.v} onClick={() => answer(o.v)}>
@@ -1051,8 +1142,9 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
                 placeholder="What would you like changed? Colors, logo size, a different leather..."
                 onChange={(v) => setNotes((n) => ({ ...n, [pg.letter]: v }))} />
             ) : null}
+            <h3 className="pt-look-step"><b>3</b> {r ? "On to the next one" : "Pick an answer, then go on"}</h3>
             <button type="button" className="pt-sq pt-sq-big pt-sq-go" disabled={!r} onClick={next}>
-              {i < pages.length - 1 || unanswered.length ? "Next" : "See my order"}
+              {i < pages.length - 1 || unanswered.length ? "Next design" : "See my order"}
             </button>
           </div>
         </div>
@@ -1080,8 +1172,7 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
                 <span className="pt-ord-prod">{p}</span>
                 {pic(pg, p) ? <img src={pic(pg, p).url} alt={`${names[k]} on a ${p}`} /> : <div className="pt-bone">{p} proof needed</div>}
                 {counts ? (
-                  <input className="pt-input" inputMode="numeric" aria-label={`How many ${p}`} placeholder={v === "love" ? `${ruleOf(pg).each}+` : "How many?"}
-                    value={(qty[pg.letter] || {})[p] || ""} onChange={(e) => setN(pg, p, e.target.value)} />
+                  <Qty value={(qty[pg.letter] || {})[p] || ""} step={ruleOf(pg).each} label={`How many ${p}`} onChange={(t) => setN(pg, p, t)} />
                 ) : null}
                 {counts && on.length > 1 ? (
                   <button type="button" className="pt-link" onClick={() => tapProduct(pg, p)}>
@@ -1173,14 +1264,15 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
         ) : null}
         <span className="pt-addon-label">What's it for? (optional)</span>
         <div className="pt-turn-for">
-          {REASONS.map((x) => (
+          {ORDER_REASONS.map((x) => (
             <button type="button" key={x} className={`pt-sq${reason === x ? " on" : ""}`} onClick={() => setReason(reason === x ? "" : x)}>
               {x}
             </button>
           ))}
         </div>
-        <span className="pt-addon-label">Anything else</span>
-        <AutoText value={note} onChange={setNote} label="Anything else" placeholder="Optional" />
+        {reason === "Other" ? <AutoText value={other} onChange={setOther} label="What it's for" placeholder="What's it for? (optional)" /> : null}
+        <span className="pt-addon-label">Anything else we should know about your order?</span>
+        <AutoText value={note} onChange={setNote} label="Anything else we should know about your order?" placeholder="Optional" />
         <ErrorLine error={error} />
       </section>
       <div className="pt-flow-bar">

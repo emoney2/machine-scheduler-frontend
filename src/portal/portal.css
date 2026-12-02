@@ -462,7 +462,7 @@ button.pt-design-pic { border: 0; padding: 0; cursor: pointer; font: inherit; co
 .pt-look-stage { display: flex; gap: 10px; min-width: 0; }
 .pt-look-main { flex: 1; min-width: 0; margin: 0; background: #fff; border: 1px solid var(--pt-soft-line); }
 .pt-look-main figcaption { font: 600 15px var(--pt-font-head); padding: 6px 10px; border-bottom: 1px solid var(--pt-soft-line); }
-.pt-look-main img, .pt-look-main .pt-bone { display: block; width: 100%; height: calc(100vh - 250px); min-height: 260px; max-height: 640px; object-fit: contain; }
+.pt-look-main img, .pt-look-main .pt-bone { display: block; width: 100%; height: calc(100vh - 330px); min-height: 240px; max-height: 620px; object-fit: contain; }
 .pt-look-side { width: 128px; flex: none; display: flex; flex-direction: column; gap: 8px; max-height: calc(100vh - 210px); overflow-y: auto; }
 .pt-look-thumb { display: flex; flex-direction: column; gap: 2px; padding: 4px; background: #fff; border: 1.5px solid #000; cursor: pointer; text-align: left; font: 600 13px var(--pt-font-head); }
 .pt-look-thumb span { display: flex; gap: 4px; align-items: center; }
@@ -517,9 +517,9 @@ button.pt-design-pic { border: 0; padding: 0; cursor: pointer; font: inherit; co
   .pt-flow-name { order: 1; }
   .pt-look-stage { order: 2; position: relative; display: block; }
   .pt-look-main figcaption { padding: 3px 8px; font-size: 14px; }
-  .pt-look-main img, .pt-look-main .pt-bone { height: 31vh; min-height: 180px; }
+  .pt-look-main img, .pt-look-main .pt-bone { height: 27vh; min-height: 160px; }
   /* the other picked products sit small in the corner of the big picture */
-  .pt-look-side { position: absolute; top: 30px; right: 4px; width: 66px; gap: 4px; max-height: calc(31vh - 6px); overflow-y: auto; }
+  .pt-look-side { position: absolute; top: 30px; right: 4px; width: 66px; gap: 4px; max-height: calc(27vh - 6px); overflow-y: auto; }
   .pt-look-thumb { padding: 2px; font-size: 10px; gap: 0; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18); }
   .pt-look-thumb i { font-size: 11px; }
   .pt-look-products { order: 3; display: flex; overflow-x: auto; gap: 5px; padding-bottom: 2px; }
@@ -534,3 +534,40 @@ button.pt-design-pic { border: 0; padding: 0; cursor: pointer; font: inherit; co
 .pt-ord-rule { margin: 8px 0 0; font-size: 14px; color: var(--pt-muted); }
 .pt-ord-rule.short { color: var(--pt-error); font-weight: 600; }
 .pt-ord-rule.ok { color: #2f8a4c; }
+
+/* every design in a row along the top, colored by the answer */
+.pt-strip { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 8px; margin: 0 0 8px; scrollbar-width: thin; }
+.pt-strip-item { flex: none; width: 96px; display: flex; flex-direction: column; align-items: stretch; gap: 1px; padding: 3px; background: #fff;
+  border: 2px solid #d9d9d4; border-bottom-width: 6px; cursor: pointer; text-align: left; font: inherit; border-radius: 0; }
+.pt-strip-item img, .pt-strip-item .pt-bone { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #f4f4f2; padding: 0; }
+.pt-strip-name { font: 600 12px var(--pt-font-head); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pt-strip-answer { font-size: 11px; color: var(--pt-muted); }
+.pt-strip-item.love { border-bottom-color: #2f8a4c; }
+.pt-strip-item.change, .pt-strip-item.maybe { border-bottom-color: #e2b62f; }
+.pt-strip-item.no { border-bottom-color: #8f8f8a; opacity: 0.55; }
+.pt-strip-item.here { border-color: #000; outline: 2px solid #000; outline-offset: -1px; }
+.pt-strip-item:focus-visible { outline: 3px solid #000; outline-offset: 2px; }
+
+/* the three steps on the right */
+.pt-look-step { display: flex; align-items: baseline; gap: 8px; margin: 4px 0 0; font: 600 15px var(--pt-font-head); }
+.pt-look-step b { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; background: #000; color: #fff; font-size: 13px; flex: none; }
+.pt-look-step small { font: 400 13px var(--pt-font-body); color: var(--pt-muted); }
+
+/* a picture that swaps without going blank */
+.pt-swap { position: relative; }
+.pt-swap img { display: block; width: 100%; height: calc(100vh - 330px); min-height: 240px; max-height: 620px; object-fit: contain; }
+.pt-swap-spin { position: absolute; top: 10px; right: 10px; }
+
+/* how many: minus, number, plus */
+.pt-qtystep { display: grid; grid-template-columns: 40px 1fr 40px; border: 1.5px solid #000; background: #fff; }
+.pt-qtystep .pt-sq { border: 0; min-height: 38px; font-size: 20px; padding: 0; }
+.pt-qtystep .pt-sq:first-child { border-right: 1.5px solid #000; }
+.pt-qtystep .pt-sq:last-child { border-left: 1.5px solid #000; }
+.pt-qtystep span { display: flex; align-items: center; justify-content: center; font: 600 17px var(--pt-font-head); }
+
+@media (max-width: 860px) {
+  .pt-strip-item { width: 70px; }
+  .pt-strip-answer { display: none; }
+  .pt-swap img { height: 27vh; min-height: 160px; }
+  .pt-look-step { display: none; }   /* no room on a phone: the buttons say it */
+}
