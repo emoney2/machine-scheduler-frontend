@@ -998,7 +998,7 @@ function HeadcoverStudioInner() {
     let live = true;
     S.altLogoColors(cur.spec.altLogo).then((r) => { if (live) setAltPal({ id: altId, ...r }); }).catch(() => {});
     return () => { live = false; };
-  }, [altId]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [altId]);   // only when the logo changes
   const setDesignAltLogo = async (file) => {
     if (!cur) return;
     if (!file) return liveSpec({ ...cur.spec, altLogo: undefined, logoColors: undefined });
