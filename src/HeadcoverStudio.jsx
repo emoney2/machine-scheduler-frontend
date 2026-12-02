@@ -1426,9 +1426,10 @@ function HeadcoverStudioInner() {
      then the presentation PDF for the order form. No internet: everything stays on this device and goes as soon
      as it's back. */
   const outboxBusy = useRef(false);
+  const outboxAgain = useRef(false);
   const runOutbox = useCallback(async () => {
-    if (outboxBusy.current) return;
-    outboxBusy.current = true;
+    if (outboxBusy.current) { outboxAgain.current = true; return; }   // picked up as soon as this run ends
+    outboxBusy.current = true; outboxAgain.current = false;
     const cfg = { withCredentials: true };
     const show = (jobId, patch) => { if (saveRef.current && saveRef.current.jobId === jobId) setSave((v) => (v && v.jobId === jobId ? { ...v, ...patch } : v)); };
     try {
@@ -1442,6 +1443,7 @@ function HeadcoverStudioInner() {
               const fd = new FormData();
               fd.append("key", job.sessionKey); fd.append("batch", job.batch); fd.append("letter", pic.letter || "");
               fd.append("product", pic.product); fd.append("name", pic.name || ""); fd.append("base", pic.base ? "1" : "0");
+              fd.append("designs", String(job.designs || ""));   // how many designs this save has: the portal knows when it's all up
               fd.append("file", pic.blob, "picture.jpg");
               await axios.post(`${API_ROOT}/headcover-studio/design-picture`, fd, cfg);
               pic.done = true; pic.blob = null;
@@ -1537,7 +1539,10 @@ function HeadcoverStudioInner() {
           show(job.id, { state: "error", error: job.error });
         }
       }
-    } finally { outboxBusy.current = false; refreshOutbox(); }
+    } finally {
+      outboxBusy.current = false; refreshOutbox();
+      if (outboxAgain.current) { outboxAgain.current = false; setTimeout(() => runOutbox(), 50); }   // more came in while sending
+    }
   }, [refreshOutbox, showToast]);
   useEffect(() => {   // send whatever is waiting: now, when the connection comes back, and every 30 s
     if (!ready) return undefined;
@@ -1572,6 +1577,7 @@ function HeadcoverStudioInner() {
     const covers = [...S.products].sort((a, b) => (PORTAL_ORDER.indexOf(a) + 99) % 99 - (PORTAL_ORDER.indexOf(b) + 99) % 99);
     for (const d of list) {
       const src = d.spec, letter = letters[d.uid], title = designTitle(src);
+      pics.length = 0;
       for (const p of [src.product, ...covers.filter((x) => x !== src.product)]) {
         await pause();
         try {
@@ -1588,10 +1594,9 @@ function HeadcoverStudioInner() {
           if (page) { pics.push({ letter, product: p, base: p === src.product, name: title, blob: await toJpeg(page) }); page.width = page.height = 0; }
         } catch (e) { console.warn("[HeadcoverStudio] picture skipped", p, e); }
       }
+      // this design's pictures start going up now, while the next ones are drawn
+      if (pics.length) { await putJob({ id: uuid(), type: "pictures", createdAt: Date.now(), club: name, sessionKey: token, batch, designs: list.length, pics: [...pics], status: "waiting" }); runOutbox(); }
     }
-    if (!pics.length) return;
-    await putJob({ id: uuid(), type: "pictures", createdAt: Date.now(), club: name, sessionKey: token, batch, pics, status: "waiting" });
-    runOutbox();
   };
 
   const latestSave = useRef(null);
