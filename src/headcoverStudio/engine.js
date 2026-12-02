@@ -974,10 +974,21 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const pc = makeCanvas(T.w, T.h), x = pc.getContext("2d"), R = Math.hypot(T.w, T.h);
     x.translate(ax, ay); if (T.logo && T.logo.rot) x.rotate((T.logo.rot * Math.PI) / 180);
     const nr = Math.ceil(R / ch) + 1, nc = Math.ceil(R / cw) + 1;
+    // whole marks only (valuables pouch): a mark the pattern's top or bottom edge would cut is left off; the
+    // side seams can still cut one, like printed fabric
+    let inside = null;
+    if (T.pattern && T.pattern.whole) {
+      const mc = makeCanvas(T.w, T.h), mx = mc.getContext("2d"); mx.drawImage(P.front ? T.patternImgs.front : T.patternImgs.all, 0, 0, T.w, T.h);
+      const md = mx.getImageData(0, 0, T.w, T.h).data; freeCanvas(mc);
+      const at = (px, py) => { const xi = Math.max(0, Math.min(T.w - 1, Math.round(px))), yi = Math.round(py); return yi >= 0 && yi < T.h && md[(yi * T.w + xi) * 4 + 3] > 128; };
+      inside = (m) => at(m.e, m.f - lh / 2) && at(m.e, m.f + lh / 2);
+    }
     for (let j = -nr; j <= nr; j++) {
       const off = (j & 1) * cw / 2;
       for (let i = -nc; i <= nc; i++) {
-        x.save(); x.translate(i * cw + off, j * ch); if (P.flip && !(i & 1)) x.rotate(Math.PI);   // 180, 0, 180, 0 along each row
+        x.save(); x.translate(i * cw + off, j * ch);
+        if (inside && !inside(x.getTransform())) { x.restore(); continue; }
+        if (P.flip && !(i & 1)) x.rotate(Math.PI);   // 180, 0, 180, 0 along each row
         x.drawImage(img, -lw / 2, -lh / 2); x.restore();
       }
     }
