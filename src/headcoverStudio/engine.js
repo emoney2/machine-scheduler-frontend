@@ -695,7 +695,7 @@ const PERF_MODE = { "Driver": "up", "Fairway": "up", "Hybrid": "up", "Alignment 
 export const PERF_PRODUCTS = Object.keys(PERF_MODE);
 // the riveted plate also goes on these: the barrel's top, the alignment stick (running down it, the logo turned
 // when it's wide) and the wine tote's main body
-const PLATE_EXTRA = ["Barrel", "Wine Tote", "Alignment Stick Cover"];
+const PLATE_EXTRA = ["Barrel", "Wine Tote", "Alignment Stick Cover", "Range Finder Case"];
 // Riveted Plate: a leather plate with the logo, held on at its four corners with 8 mm flat-head screws. Two plate
 // sizes, the same on every product: a tall logo gets the vertical plate, a wide one the horizontal (Edit can override).
 // Not on the alignment stick
