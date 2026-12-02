@@ -693,6 +693,9 @@ export const PERF_HOLE_MM = 0.8, PERF_PITCH_IN = 0.125, PERF_INSET_IN = 0.6, PER
 const PERF_MODE = { "Driver": "up", "Fairway": "up", "Hybrid": "up", "Alignment Stick Cover": "up", "Valuables Pouch": "up",
   "Mallet": "down", "Center Shaft Mallet": "down", "DF3 Mallet": "down", "Blade": "sides", "Mid Mallet": "sides", "Zipper Pouch": "sides" };
 export const PERF_PRODUCTS = Object.keys(PERF_MODE);
+// the riveted plate also goes on these: the barrel's top, the alignment stick (running down it, the logo turned
+// when it's wide) and the wine tote's main body
+const PLATE_EXTRA = ["Barrel", "Wine Tote", "Alignment Stick Cover"];
 // Riveted Plate: a leather plate with the logo, held on at its four corners with 8 mm flat-head screws. Two plate
 // sizes, the same on every product: a tall logo gets the vertical plate, a wide one the horizontal (Edit can override).
 // Not on the alignment stick
@@ -1960,7 +1963,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const pw = b > a ? ((b - a) * k) / ppi : F.box.w / ppi, prod = T.product;
     const asp = LOGO.canvas ? LOGO.canvas.width / LOGO.canvas.height : 1;   // logo width / height
     // blade / mid mallet: always the vertical plate on top; a wide logo is turned 90° to run along it
-    const along = /^(Blade|Mid Mallet)$/.test(prod);
+    const along = /^(Blade|Mid Mallet|Alignment Stick Cover)$/.test(prod);
     const orient = along ? "v" : P.orient || (asp >= 1 ? "h" : "v"), rot = along && asp >= 1 ? 90 : 0;
     const [w, h] = PLATE_SIZES[orient];
     const m = 0.3, r = RIVET_DIA_IN / 2;                             // screw centres 0.3" in from the edges
@@ -2093,7 +2096,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       const L = numberLayout(T, opts.number, T.pxPerInch || 60), s = opts.logoScale / 2.2;
       drawLogo(ctx, L.cx, L.logoY, Math.min(L.B.w * 0.68, L.logoW * 1.6) * s, L.logoW * s, mats[0], { tint: opts.oneColor ? pickThread({ body: mats[0], accent: mats[1], trim: mats[2], extra: mats[3] }) : null });
     }
-    if (T.logo && LOGO.canvas && (!T.patternImgs || (opts.pattern && opts.pattern.emboss)) && !opts.noLogo && (!T.patch || opts.perf || opts.plate)) {
+    if (T.logo && LOGO.canvas && (!T.patternImgs || (opts.pattern && opts.pattern.emboss)) && !opts.noLogo && (!T.patch || opts.perf || opts.plate || opts.colorblock)) {
       const s = opts.logoScale, g = T.logoGround >= 0 ? mats[(T.logoGround + 1) % mats.length] : mats[0];
       const c = { body: mats[0], accent: mats[1], trim: mats[2], extra: mats[3] };
       // T.logos: more than one logo spot (painted blade: one on each side; painted mallet: on the tab, upside down)
@@ -2367,13 +2370,15 @@ export function createStudio({ materials, furs, templates, proofs }) {
     };
     // Color Block Split (plain layouts): A the club's main leather over its second colour, B white over the main
     const pushColorBlock = (T, cw) => {
-      // one colourway (the club's main leather over its second colour); not on the wine tote, zipper pouch, blade or mid mallet
-      if (!COLORBLOCK_ON || cw !== tways[0][0] || (!T.frameImg && !T.frame) || /^(wine tote|zipper pouch|blade|mid mallet)$/i.test(T.product)) return;
+      // one colourway (the club's main leather over its second colour); not on the blade or mid mallet
+      if (!COLORBLOCK_ON || cw !== tways[0][0] || (!T.frameImg && !T.frame) || /^(blade|mid mallet)$/i.test(T.product)) return;
       const main = special.A.main, pool = picks.map(smoothFor);
       const second = pool.find((m) => dE(m.rgb, main.rgb) > 40 && !(isLight(m) && lum(m.rgb) > 0.8)) || pool.find((m) => dE(m.rgb, main.rgb) > 40) || (isLight(main) ? NAVY : WHITE);
       const top = main, bottom = second;
       specs.push({ tpl: T.id, product: T.product, name: "Color Block Split", design: `${T.product} · Color Block Split`, cw, kind: "colorblock",
-        roles: KIND_ROLES.colorblock().map((label, i) => ({ label, mat: [top, bottom, top][i] })), colorblock: { ...COLORBLOCK_DEFAULT } });
+        roles: KIND_ROLES.colorblock().map((label, i) => ({ label, mat: [top, bottom, top][i] })),
+        // the valuables pouch is one piece folded at the bottom: its front is the top half, so the seam goes there
+        colorblock: { ...COLORBLOCK_DEFAULT, ...(T.product === "Valuables Pouch" ? { height: 0.4 } : {}) } });
     };
     // Perforated: always on a light leather, the club's darkest colour behind the holes; one colourway. The valuables
     // pouch has no plain layout, so it uses the patch layout's cut lines (the patch itself isn't drawn)
@@ -2388,7 +2393,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     };
     // Riveted Plate: like Perforated, the club's lightest leather with its darkest colour as the plate; one colourway
     const pushPlate = (T, cw) => {
-      if (cw !== tways[0][0] || !PERF_MODE[T.product] || T.product === "Alignment Stick Cover") return;   // not on the alignment stick
+      if (cw !== tways[0][0] || !(PERF_MODE[T.product] || PLATE_EXTRA.includes(T.product))) return;   // every product (Justin, Dec 2)
       if (T.product === "Valuables Pouch" ? T.id !== "patch-valuables-pouch" : !/^exotic-/.test(T.id)) return;
       const pool = [...picks.map(smoothFor), WHITE];
       const light = pool.filter((m) => lum(m.rgb) > 0.72).sort((a, b) => lum(b.rgb) - lum(a.rgb))[0] || WHITE;
@@ -2434,7 +2439,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
         });
         return;
       }
-      else if (kind === "exotic") { r = [special[cw].body]; pushPerf(T, cw); pushPlate(T, cw); if (T.product === "Alignment Stick Cover") pushPin(T, cw); else pushColorBlock(T, cw); }   // alignment stick has no quilted layout
+      else if (kind === "exotic") { r = [special[cw].body]; pushPerf(T, cw); pushPlate(T, cw); if (T.product === "Alignment Stick Cover") pushPin(T, cw); pushColorBlock(T, cw); }   // alignment stick has no quilted layout
       else if (kind === "stripes") r = [special.stripes[cw].body, ...special.stripes[cw].stripes];
       else if (kind === "tartan") r = [special.tartan[cw].body, ...special.tartan[cw].threads];
       else if (kind === "flag") r = [special.flag[cw].blue, special.flag[cw].red, special.flag[cw].white];
@@ -2467,7 +2472,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
         if (lum(c2.rgb) < lum(c1.rgb)) { const t = c1; c1 = c2; c2 = t; }   // the darker colour leads and outlines
         r = [body, c1, c2, c1];
       }
-      else if (kind === "patch" && (pushPerf(T, cw), pushPlate(T, cw)) === "skip") return;
+      else if (kind === "patch" && (pushPerf(T, cw), pushPlate(T, cw), T.product === "Valuables Pouch" && pushColorBlock(T, cw)) === "skip") return;
       else if (kind === "patch") {   // A: dark body (Peachtree navy), B: light body; ring in a club colour; tan top patch, engraved
         const w = special.scatter.A, body = cw === "A" ? w.ink : w.body;
         const lp = (LOGO.palette || []).filter((c) => { const l = toLab(c.rgb)[0]; return l < 90 && l > 8; }).sort((a, b) => b.share - a.share).map((c) => nearestSmooth(c.hex));
