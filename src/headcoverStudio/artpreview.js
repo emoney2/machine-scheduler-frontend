@@ -80,3 +80,21 @@ export function productFromName(name, products) {
   for (const [re, p] of rules) if (re.test(n) && (!products || products.includes(p))) return p;
   return null;
 }
+
+/* Before a PSD goes up: keep only what the server reads (the saved composite image), drop the layers.
+   Lossless (the composite bytes are copied as they are) and usually 5-9x smaller, so the upload is that much faster.
+   Anything else, or a PSD this can't follow, goes up untouched. */
+export async function slimForUpload(file) {
+  try {
+    if (!file || !/\.psd$/i.test(file.name || "") || file.size < 4 * 1024 * 1024) return file;
+    const head = new DataView(await file.slice(0, 26).arrayBuffer());
+    if (head.getUint32(0) !== 0x38425053 || head.getUint16(4) !== 1) return file;   // "8BPS", PSD (not PSB)
+    const u32 = async (at) => new DataView(await file.slice(at, at + 4).arrayBuffer()).getUint32(0);
+    const o2 = 26 + 4 + (await u32(26));     // after colour mode data
+    const o3 = o2 + 4 + (await u32(o2));     // after image resources: the layer section starts here
+    const o4 = o3 + 4 + (await u32(o3));     // the composite image
+    if (o4 >= file.size || o4 <= o3) return file;
+    const blob = new Blob([file.slice(0, o3), new Uint8Array(4), file.slice(o4)], { type: "image/vnd.adobe.photoshop" });
+    return new File([blob], file.name, { type: "image/vnd.adobe.photoshop" });
+  } catch (e) { return file; }
+}

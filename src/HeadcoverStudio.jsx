@@ -6,7 +6,7 @@ import {
 } from "./headcoverStudio/engine";
 import { studioDataBase } from "./headcoverStudio/dataBase";
 import { howItsMade, drawHowMade } from "./headcoverStudio/howmade";
-import { artPreview, productFromName } from "./headcoverStudio/artpreview";
+import { artPreview, productFromName, slimForUpload } from "./headcoverStudio/artpreview";
 import { crumb, startCrashLog } from "./headcoverStudio/crashlog";
 import { useInRouterContext, useNavigate } from "react-router-dom";
 import { NAV_LINKS } from "./navLinks";
@@ -788,7 +788,8 @@ function HeadcoverStudioInner() {
   // ---- custom art designs (course drawings, hole maps, mascots): the finished layout is uploaded and kept in
   // Drive (Design/CustomArt); the studio draws the 3D proof from a small copy, the order uses the full file ----
   const uploadCustomArt = async (file) => {
-    const fd = new FormData(); fd.append("file", file, file.name || "art"); fd.append("club", club.trim());
+    const up = await slimForUpload(file);   // a PSD goes up without its layers (the server only reads the composite)
+    const fd = new FormData(); fd.append("file", up, file.name || "art"); fd.append("club", club.trim());
     const r = await axios.post(`${API_ROOT}/headcover-studio/custom-art`, fd, { withCredentials: true, timeout: 600000 });
     if (!r.data?.fileId) throw new Error(r.data?.error || "The art didn't upload.");
     const img = await loadImage(r.data.preview);
@@ -851,11 +852,18 @@ function HeadcoverStudioInner() {
      named in the file name ("Hole7_Fairway.psd") is used, otherwise the one picked. */
   const artUploads = useRef(new Map());   // design uid -> upload promise
   const tmpReal = useRef(new Map());     // preview id -> the Drive file it became (an edit made mid-upload keeps the real one)
-  const uploadChain = useRef(Promise.resolve());
   const [artPending, setArtPending] = useState(0);
+  const artSlots = useRef({ busy: 0, wait: [] });
+  const artSlot = () => new Promise((res) => {
+    const q = artSlots.current, max = LOWMEM ? 2 : 3;
+    const release = () => { q.busy--; const next = q.wait.shift(); if (next) next(); };
+    const go = () => { q.busy++; res(release); };
+    if (q.busy < max) go(); else q.wait.push(go);
+  });
   const queueArtUpload = (duid, file, needFit) => {
     setArtPending((n) => n + 1);
-    const job = uploadChain.current.then(async () => {
+    // up to 3 at a time (2 on a tablet): each waits only for a free slot, not for every file before it
+    const job = artSlot().then(async (release) => {
       try {
         const a = await uploadCustomArt(file);
         let fit = null, tpl = null, was = null;
@@ -873,9 +881,8 @@ function HeadcoverStudioInner() {
       } catch (e) {
         setDesigns((p) => p.map((d) => (d.uid === duid ? { ...d, spec: { ...d.spec, custom: { ...d.spec.custom, uploading: "failed" } } } : d)));
         showToast(`${file.name}: ${e?.response?.data?.error || e.message || "the art didn't upload"}. Replace it in Edit.`);
-      } finally { artUploads.current.delete(duid); setArtPending((n) => n - 1); }
+      } finally { release(); artUploads.current.delete(duid); setArtPending((n) => n - 1); }
     });
-    uploadChain.current = job;
     artUploads.current.set(duid, job);
     return job;
   };
