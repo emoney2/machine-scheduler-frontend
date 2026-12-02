@@ -411,3 +411,17 @@
 .hcs .club-ask button.primary{margin-top:4px}
 .hcs .club-ask div.club-ask-head{background:#000;color:#fff;padding:10px 12px}
 .hcs .club-ask-skips{max-height:30vh;overflow:auto;display:flex;flex-direction:column;gap:4px}
+.hcs .club-ask-here{background:#fff3c4;border:2px solid #000;border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;gap:3px}
+.hcs .club-ask-here span{font-size:12px;text-transform:none;color:#555}
+.hcs .club-ask-here b{font-size:16px;line-height:1.3}
+.hcs .club-ask-here small{color:#555}
+.hcs .club-ask-count{margin:0;font-weight:600}
+.hcs .club-ask-work{display:flex;gap:8px;align-items:flex-start;background:#f6f6f4;border:1px solid #e3e3df;border-left:4px solid #e2b62f;border-radius:6px;padding:8px}
+.hcs .club-ask-work.on{background:#fffbe8;border-color:#000;border-left-color:#000}
+.hcs .club-ask-work.done{opacity:.55;border-left-color:#2f8a4c}
+.hcs .club-ask-work.done b{text-decoration:line-through}
+.hcs .club-ask-work input{margin-top:3px;width:18px;height:18px;flex:none}
+.hcs .club-ask-work button{all:unset;cursor:pointer;display:flex;flex-direction:column;gap:2px;flex:1;font-size:14px;line-height:1.35}
+.hcs .club-ask-work button:disabled{cursor:default}
+.hcs .club-ask-work small{color:#666}
+.hcs .club-ask button.club-ask-quiet{background:none;border:0;color:#333;text-decoration:underline;min-height:0;padding:2px;font-size:13px;align-self:center}

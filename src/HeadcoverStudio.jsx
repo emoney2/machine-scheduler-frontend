@@ -1167,6 +1167,8 @@ function HeadcoverStudioInner() {
      club's request beside it while it's adjusted. */
   const [clubAsk, setClubAsk] = useState(null);
   const askLoaded = useRef(false);
+  const askSaved = useRef(false);
+  const [askDone, setAskDone] = useState({});   // letters ticked off in the changes list
   /* Redraw a sent design's portal pictures (?design=D1042&redraw=1): once every page is drawn, the pictures for all
      products go up again from the outbox. Nothing else about the design changes. */
   const redrawFor = useRef(null);
@@ -1194,8 +1196,12 @@ function HeadcoverStudioInner() {
     if (!alertId) return;
     axios.get(`${API_ROOT}/portal/admin/inbox`, { withCredentials: true }).then((r) => {
       const a = (r.data.alerts || []).find((x) => x.id === alertId);
-      if (a) setClubAsk({ id: a.id, kind: a.kind, club: (a.club && a.club.name) || "", who: a.member ? `${a.member.first_name || ""} ${a.member.last_name || ""}`.trim() : "",
-        ...a.payload, open: true });
+      if (a) {
+        askSaved.current = false;
+        setAskDone({});
+        setClubAsk({ id: a.id, kind: a.kind, club: (a.club && a.club.name) || "", who: a.member ? `${a.member.first_name || ""} ${a.member.last_name || ""}`.trim() : "",
+          ...a.payload, open: true, jumpTo: ((a.payload && a.payload.items) || []).find((x) => x.reaction === "change" || x.asked)?.letter });
+      }
     }).catch(() => {});
   }, [ready]);
   /* Past orders in 3D for the Client Portal: each order's flat (the Image in Production Orders) goes through the same
@@ -1258,10 +1264,20 @@ function HeadcoverStudioInner() {
     setConv((c) => ({ ...c, running: false, step: "" }));
   };
 
-  const finishAsk = async () => {
-    try { await axios.post(`${API_ROOT}/portal/admin/decide`, { alertId: clubAsk.id, action: "dismiss" }, { withCredentials: true }); } catch { /* still close it */ }
-    setClubAsk(null);
-    showToast("Marked done in your Client Portal inbox.");
+  useEffect(() => {   // once the design has opened, go to the first one they want changed
+    if (!clubAsk || !clubAsk.jumpTo || !designs.length) return;
+    const at = designs.findIndex((d) => d.letter === clubAsk.jumpTo);
+    if (at >= 0) { setIdx(at); setClubAsk((c) => ({ ...c, jumpTo: null })); }
+  }, [clubAsk, designs]);
+  const finishAsk = async (email) => {
+    if (email && !askSaved.current) return showToast("Save to customer folder first, so they see the new version. Then press this again.");
+    try {
+      await axios.post(`${API_ROOT}/portal/admin/decide`, { alertId: clubAsk.id, action: email ? "updated" : "dismiss" }, { withCredentials: true });
+      showToast(email ? `Emailed ${clubAsk.club || "the club"}: their updated designs are ready.` : "Marked done in your Client Portal inbox.");
+      setClubAsk(null);
+    } catch (e) {
+      showToast(e?.response?.data?.error || "Couldn't reach the Client Portal. Try again.");
+    }
   };
   const removeSession = async (id) => {
     await deleteSession(id);
@@ -1482,6 +1498,7 @@ function HeadcoverStudioInner() {
           }
           await deleteJob(job.id);
           show(job.id, { state: "done", ...r.data });
+          askSaved.current = true;   // a club's change request is open: the new version is up
           if (!(saveRef.current && saveRef.current.jobId === job.id)) showToast(`Saved ${job.club} to Drive.`);
         } catch (e) {
           if (isOffline(e)) { show(job.id, { state: "queued" }); break; }   // no connection: try again when it's back
@@ -2150,27 +2167,65 @@ function HeadcoverStudioInner() {
             <b>{clubAsk.club}</b> {clubAsk.kind === "design_approved" ? "approved" : "wants changes"}{clubAsk.who ? ` (${clubAsk.who})` : ""}
             <span>{clubAsk.open ? "Hide" : "Show"}</span>
           </button>
-          {clubAsk.open ? (
-            <div className="club-ask-body">
-              {clubAsk.note ? <p className="club-ask-note">"{clubAsk.note}"</p> : null}
-              {(clubAsk.items || []).map((x, i) => {
-                const at = designs.findIndex((d) => d.letter && d.letter === x.letter);
-                return (
-                  <button key={i} className={`club-ask-item ask-${x.reaction || "keep"}`} disabled={at < 0} onClick={() => at >= 0 && setIdx(at)} title={at >= 0 ? "Show this design" : ""}>
-                    <span className="l">{x.letter}</span>
-                    <span>
-                      <b>{x.product}</b>{x.design ? ` · ${x.design}` : ""}{x.asked ? " · draw it" : ""}
-                      <br />
-                      {x.reaction === "drop" ? "Not for us" : x.reaction === "change" ? "Change" : "Keep"}{x.qty && x.reaction !== "drop" ? `, ${x.qty} pcs` : ""}
-                      {x.note ? <><br /><i>{x.note}</i></> : null}
-                    </span>
-                  </button>
-                );
-              })}
-              {clubAsk.neededBy ? <p className="club-ask-note">Needed by {clubAsk.neededBy}{clubAsk.reason ? ` for ${clubAsk.reason}` : ""}</p> : null}
-              <p className="club-ask-tip">Make the changes, then Save to customer folder. The new version shows up in their portal.</p>
-              <button className="primary" onClick={finishAsk}>{clubAsk.kind === "design_approved" ? "Done, order entered" : "Done, I updated it"}</button>
-            </div>
+          {clubAsk.open ? (() => {
+            const items = clubAsk.items || [];
+            const isChange = (x) => x.reaction === "change" || x.asked;
+            const work = [];   // one entry per design they want changed
+            items.filter(isChange).forEach((x) => {
+              let w = work.find((v) => v.letter === x.letter);
+              if (!w) work.push((w = { letter: x.letter, products: [], notes: [] }));
+              w.products.push(x.asked ? `${x.product} (draw it)` : x.product);
+              if (x.note && !w.notes.includes(x.note)) w.notes.push(x.note);
+            });
+            const kept = items.filter((x) => x.reaction === "love").length, dropped = items.filter((x) => x.reaction === "drop").length;
+            const here = work.find((w) => cur && cur.letter === w.letter);
+            const nameOf = (L) => { const d = designs.find((q) => q.letter === L); return d ? designTitle(d.spec) : `Design ${L}`; };
+            const left = work.filter((w) => !askDone[w.letter]).length;
+            return (
+              <div className="club-ask-body">
+                {here ? (
+                  <div className="club-ask-here">
+                    <span>Change on this design</span>
+                    <b>{here.notes.length ? here.notes.map((n) => `"${n}"`).join(" ") : "No note, see the products below"}</b>
+                    <small>{here.products.join(", ")}</small>
+                  </div>
+                ) : work.length ? <p className="club-ask-tip">Tap a design below to open it and see what to change.</p> : null}
+                {clubAsk.kind !== "design_approved" && work.length ? <p className="club-ask-count">{left ? `${left} of ${work.length} to update` : "All updated. Save, then press Done."}</p> : null}
+                {work.map((w) => {
+                  const at = designs.findIndex((d) => d.letter === w.letter);
+                  return (
+                    <div key={w.letter} className={`club-ask-work${cur && cur.letter === w.letter ? " on" : ""}${askDone[w.letter] ? " done" : ""}`}>
+                      <input type="checkbox" checked={!!askDone[w.letter]} aria-label={`Updated ${nameOf(w.letter)}`}
+                        onChange={(e) => setAskDone((v) => ({ ...v, [w.letter]: e.target.checked }))} />
+                      <button disabled={at < 0} onClick={() => at >= 0 && setIdx(at)} title={at >= 0 ? "Open this design" : ""}>
+                        <b>{w.letter} · {nameOf(w.letter)}</b>
+                        <span>{w.notes.length ? w.notes.map((n) => `"${n}"`).join(" ") : "No note"}</span>
+                        <small>{w.products.join(", ")}</small>
+                      </button>
+                    </div>
+                  );
+                })}
+                {clubAsk.kind === "design_approved" ? (
+                  items.filter((x) => x.reaction === "love").map((x, i) => (
+                    <p key={i} className="club-ask-note">{x.letter} · {nameOf(x.letter)}: {x.product}, {x.qty} pcs</p>
+                  ))
+                ) : (kept || dropped) ? (
+                  <p className="club-ask-tip">Also: {kept ? `${kept} kept as is` : ""}{kept && dropped ? ", " : ""}{dropped ? `${dropped} not for them` : ""}. Nothing to do on those.</p>
+                ) : null}
+                {clubAsk.note ? <p className="club-ask-note">Their note: "{clubAsk.note}"</p> : null}
+                {clubAsk.neededBy ? <p className="club-ask-note">Needed by {clubAsk.neededBy}{clubAsk.reason ? ` for ${clubAsk.reason}` : ""}</p> : null}
+                {clubAsk.kind === "design_approved" ? (
+                  <button className="primary" onClick={() => finishAsk(false)}>Done, order entered</button>
+                ) : (
+                  <>
+                    <p className="club-ask-tip">Make the changes and Save to customer folder. Then email them the new version.</p>
+                    <button className="primary" onClick={() => finishAsk(true)}>Done, email {clubAsk.club || "them"} the new version</button>
+                    <button className="club-ask-quiet" onClick={() => finishAsk(false)}>Done without emailing</button>
+                  </>
+                )}
+              </div>
+            );
+          })() : null}
           ) : null}
         </div>
       ) : null}
