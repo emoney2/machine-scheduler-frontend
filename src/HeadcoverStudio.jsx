@@ -1394,8 +1394,9 @@ function HeadcoverStudioInner() {
   const uuid = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : newId());
   // the customer's copy opens from a QR code: one link per session, made on this device so the code shows at once
   // customer link on the JRCO domain (headcoverstudio.jrcogolf.com only serves /designs/*); local test builds keep their own host
-  const SHARE_HOST = /netlify\.app$|jrcogolf\.com$/.test(window.location.hostname) ? "https://headcoverstudio.jrcogolf.com" : window.location.origin;
-  const shareUrl = (t) => `${SHARE_HOST}/designs/${t}`;
+  // the QR code opens the customer's designs in the Client Portal (sign in there joins their company); a test
+  // company or a code past 14 days falls back to the PDF
+  const shareUrl = (t) => `https://jrclientportal.com/d/${t}`;
   const [outbox, setOutbox] = useState([]);   // saves waiting to go up (no internet, or a folder to pick)
   const refreshOutbox = useCallback(async () => { try { setOutbox((await listJobs()).filter((j) => j.type !== "pictures").map((j) => ({ id: j.id, club: j.club, status: j.status, n: j.designs.length, error: j.error, flatsPending: j.flatsPending }))); } catch { /* storage unavailable */ } }, []);
   const pendingCanvas = useRef(new Map());   // outbox design key -> its canvas, so a later save reuses the uploaded flat
@@ -2538,7 +2539,7 @@ function HeadcoverStudioInner() {
               <div className="qrwrap">
                 <div className="qr" dangerouslySetInnerHTML={{ __html: qrSvg(save.url, 220) }} />
                 <div className="qrtxt"><b>Customer: scan for your designs</b><br />
-                  <span className="small">{save.shared ? "✓ Sent: it opens the PDF now." : "Sending… it opens the PDF the moment it's up."}</span>
+                  <span className="small">{save.shared ? "✓ Sent: it opens their designs in the Client Portal." : "Sending… it opens their designs the moment they're up."}</span>
                   {(save.designNo || designNo) && <div className="dno">{save.designNo || designNo}</div>}</div>
               </div>
             )}

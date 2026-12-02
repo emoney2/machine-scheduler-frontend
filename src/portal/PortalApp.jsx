@@ -6,6 +6,8 @@ import "./portal.css";
 // On jrclientportal.com the portal is the whole site; on the shop app's domain it lives under /portal.
 const BASE = /(^|\.)jrclientportal\.com$/i.test(window.location.hostname || "") ? "" : "/portal";
 const isVerifyPath = (p) => /\/verify\/?$/.test(p || "");
+const qrTokenOf = (p) => ((p || "").match(/\/d\/([A-Za-z0-9_-]{8,80})\/?$/) || [])[1] || "";
+const OPEN_KEY = "jrco.portal.openDesign";   // the design to open once they're in (from the QR code)
 
 // Brand: black and bone, the same as jrcogolf.com.
 const THEME = "bone";
@@ -1548,7 +1550,12 @@ function Designs({ me, onMe }) {
   const { busy, error, setError, run } = useSubmit();
 
   useEffect(() => {
-    api("designs").then((r) => setDesigns(r.designs)).catch((e) => {
+    api("designs").then((r) => {
+      setDesigns(r.designs);
+      let want = "";
+      try { want = sessionStorage.getItem(OPEN_KEY) || ""; sessionStorage.removeItem(OPEN_KEY); } catch (_) {}
+      if (want && r.designs.some((x) => x.number === want)) setOpen(want);   // came from the Studio's QR code
+    }).catch((e) => {
       setDesigns([]);
       setError(e.message);
     });
@@ -2075,6 +2082,113 @@ function ClubDetails({ me, onMe }) {
   );
 }
 
+/* The Studio's QR code: the customer sees their new designs at once; signing in (email + code) puts them on
+   that company's account and opens the design to approve or order. */
+function QrLanding({ token, me, onSignedIn, onMe }) {
+  const navigate = useNavigate();
+  const [view, setView] = useState(null);
+  const [email, setEmail] = useState("");
+  const [sent, setSent] = useState(false);
+  const [code, setCode] = useState("");
+  const { busy, error, run } = useSubmit();
+
+  useEffect(() => {
+    let live = true, timer = 0;
+    const load = () => api(`qr/${token}`).then((r) => {
+      if (!live) return;
+      if (r.pdfOnly) { window.location.replace(r.pdf); return; }
+      setView(r);
+      if (!r.ready) timer = setTimeout(load, 4000);   // the Studio is still sending them
+    }).catch((e) => live && setView({ error: e.message }));
+    load();
+    return () => { live = false; clearTimeout(timer); };
+  }, [token]);
+
+  const enter = async () => {
+    const j = await api(`qr/${token}/join`, { method: "POST", body: {} });
+    try { sessionStorage.setItem(OPEN_KEY, j.number); } catch (_) {}
+    onMe(j.me);
+    navigate(BASE || "/", { replace: true });
+  };
+  async function send(e) {
+    if (e) e.preventDefault();
+    if (await run(() => api("auth/start", { method: "POST", body: { email } }))) setSent(true);
+  }
+  async function verify(e) {
+    e.preventDefault();
+    await run(async () => {
+      const r = await api("auth/verify", { method: "POST", body: { email, code } });
+      onSignedIn(r);
+      await enter();
+      return true;
+    });
+  }
+
+  const head = (
+    <header className="pt-bar">
+      <Logo big />
+    </header>
+  );
+  if (!view) return <div className="pt-page pt-home" data-theme={THEME}>{head}</div>;
+  if (view.error || !view.ready) {
+    return (
+      <div className="pt-page pt-home" data-theme={THEME}>
+        {head}
+        <main className="pt-home-main">
+          <h1 className="pt-home-title">{view.error ? "Hmm" : "Your designs are on the way"}</h1>
+          <p className="pt-home-sub">{view.error || "They'll show up here in a moment."}</p>
+          {view.pdf ? <a className="pt-link" href={view.pdf}>Open the PDF instead</a> : null}
+        </main>
+      </div>
+    );
+  }
+  return (
+    <div className="pt-page pt-home" data-theme={THEME}>
+      {head}
+      <main className="pt-home-main">
+        <h1 className="pt-home-title">{view.club}</h1>
+        <p className="pt-home-sub">Your new {view.pages.length === 1 ? "design" : `${view.pages.length} designs`} from JR &amp; Co.</p>
+        <div className="pt-qr-pics">
+          {view.pages.map((pg) => (
+            <figure key={pg.letter}>
+              <img src={pg.url} alt={`${pg.name || "Design " + pg.letter} on the ${pg.product}`} loading="lazy" />
+              <figcaption>{pg.name || `Design ${pg.letter}`}</figcaption>
+            </figure>
+          ))}
+        </div>
+        <div className="pt-home-card">
+          {me ? (
+            <>
+              <ErrorLine error={error} />
+              <button className="pt-btn" disabled={busy} onClick={() => run(async () => { await enter(); return true; })}>
+                {busy ? "Opening" : "Review and order"}
+              </button>
+            </>
+          ) : sent ? (
+            <form onSubmit={verify} className="pt-form">
+              <p className="pt-fine" style={{ marginTop: 0 }}>We sent a 6 digit code to {email}.</p>
+              <input className="pt-input pt-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} aria-label="6 digit code" autoFocus />
+              <ErrorLine error={error} />
+              <button className="pt-btn" disabled={busy || code.length !== 6}>{busy ? "Opening" : "Open my designs"}</button>
+              <button type="button" className="pt-link" onClick={send} disabled={busy}>Send it again</button>
+            </form>
+          ) : (
+            <form onSubmit={send} className="pt-form">
+              <input className="pt-input" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)}
+                placeholder="Your email" aria-label="Email" required />
+              <ErrorLine error={error} />
+              <button className="pt-btn" disabled={busy || !email.trim()}>{busy ? "Sending" : "Review and order"}</button>
+              <p className="pt-fine">No password. We'll email you a code, and your designs are saved to your account.</p>
+            </form>
+          )}
+          <p className="pt-fine"><a className="pt-link" href={view.pdf}>Download the PDF</a></p>
+        </div>
+      </main>
+    </div>
+  );
+}
+
 /* ─── app ──────────────────────────────────────────────────────────────────── */
 
 // Justin's "Preview their portal" link carries a read-only session in the #fragment.
@@ -2137,6 +2251,8 @@ export default function PortalApp() {
   }, [navigate]);
 
   if (isVerifyPath(loc.pathname)) return <VerifyLink onSignedIn={onSignedIn} />;
+  const qr = qrTokenOf(loc.pathname);
+  if (qr && !loading) return <QrLanding token={qr} me={me && !me.preview ? me : null} onSignedIn={onSignedIn} onMe={setMe} />;
   if (loading) {
     return (
       <div className="pt-page pt-home" data-theme={THEME}>
