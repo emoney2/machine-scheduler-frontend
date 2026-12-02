@@ -1797,14 +1797,14 @@ export function createStudio({ materials, furs, templates, proofs }) {
   }
   // the front panel = the cut piece the logo sits on: flood-filled inside the drawn cut lines (working size,
   // enlarged for print-size flats)
-  function frontPanel(T) {
-    const B = T._lo || T;
-    if (!B._front) {
+  function frontPanel(T, seed) {
+    const B = T._lo || T, key = seed ? `_front_${seed.x}_${seed.y}` : "_front";
+    if (!B[key]) {
       const W = B.w, H = B.h, N = W * H, c = makeCanvas(W, H), x = c.getContext("2d");
       x.drawImage(B.frameImg, 0, 0, W, H); const fd = x.getImageData(0, 0, W, H).data;
       const wall = new Uint8Array(N); for (let i = 0; i < N; i++) if (fd[i * 4 + 3] > 20) wall[i] = 1;
       const seen = new Uint8Array(N), st = [];
-      const L = B.logo || { x: W / 4, y: H / 3, w: 1, h: 1 }; let s0 = Math.round(L.y + L.h / 2) * W + Math.round(L.x + L.w / 2);
+      const L = seed ? { x: seed.x * W, y: seed.y * H, w: 0, h: 0 } : B.logo || { x: W / 4, y: H / 3, w: 1, h: 1 }; let s0 = Math.round(L.y + L.h / 2) * W + Math.round(L.x + L.w / 2);
       while (wall[s0] && s0 < N - 1) s0++;
       seen[s0] = 1; st.push(s0);
       while (st.length) { const i = st.pop(), y = (i / W) | 0, xx = i - y * W;
@@ -1814,17 +1814,20 @@ export function createStudio({ materials, furs, templates, proofs }) {
       const im = x.createImageData(W, H); let x0 = W, y0 = H, x1 = 0, y1 = 0;
       for (let i = 0; i < N; i++) if (seen[i]) { im.data[i * 4 + 3] = 255; const y = (i / W) | 0, xx = i - y * W; if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (y < y0) y0 = y; if (y > y1) y1 = y; }
       x.clearRect(0, 0, W, H); x.putImageData(im, 0, 0);
-      B._front = { img: c, box: { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 } };
+      B[key] = { img: c, box: { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 } };
     }
-    const k = T.w / B.w, b = B._front.box;
-    return { img: B._front.img, k, box: { x: b.x * k, y: b.y * k, w: b.w * k, h: b.h * k } };
+    const k = T.w / B.w, b = B[key].box;
+    return { img: B[key].img, k, box: { x: b.x * k, y: b.y * k, w: b.w * k, h: b.h * k } };
   }
   // the seam line: through the panel's centre at the chosen height, never across the logo
   function seamLine(T, C) {
-    const F = frontPanel(T), b = F.box, ppi = T.pxPerInch || 60, t = Math.tan(((C.angle || 0) * Math.PI) / 180);
-    const cx = b.x + b.w / 2; let cy = b.y + b.h * (C.height == null ? 0.56 : C.height);
+    // the barrel: the logo is on its top, so the split goes round the body (straight, halfway down); the top stays the top leather
+    const barrel = T.product === "Barrel";
+    const F = barrel ? frontPanel(T, { x: 0.5, y: 0.78 }) : frontPanel(T), b = F.box, ppi = T.pxPerInch || 60;
+    const t = barrel ? 0 : Math.tan(((C.angle || 0) * Math.PI) / 180);
+    const cx = b.x + b.w / 2; let cy = b.y + b.h * (barrel ? 0.5 : C.height == null ? 0.56 : C.height);
     const yAt = (xx) => cy - (xx - cx) * t;   // + angle: higher on the right
-    if (T.logo) {   // keep the seam 0.3" clear of the logo as drawn (its size slider included): below it, or above
+    if (T.logo && !barrel) {   // keep the seam 0.3" clear of the logo as drawn (its size slider included): below it, or above
       const k = C.logoScale || 1, L0 = T.logo, L = { x: L0.x + L0.w / 2 - (L0.w * k) / 2, y: L0.y + L0.h / 2 - (L0.h * k) / 2, w: L0.w * k, h: L0.h * k }, g = 0.3 * ppi;
       const below = L.y + L.h + g - Math.min(yAt(L.x), yAt(L.x + L.w));   // shift needed to pass under the logo
       const above = Math.max(yAt(L.x), yAt(L.x + L.w)) - (L.y - g);          // shift needed to pass over it
