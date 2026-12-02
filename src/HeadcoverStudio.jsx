@@ -2242,7 +2242,6 @@ function HeadcoverStudioInner() {
               </div>
             );
           })() : null}
-          ) : null}
         </div>
       ) : null}
       <div className="hcs-head">
