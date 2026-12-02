@@ -1776,6 +1776,17 @@ function HeadcoverStudioInner() {
                       </div>
                     )}
                   </React.Fragment>))}
+                  {cur.spec.kind !== "custom" && (   // swap the logo on this one design only (every other design keeps the session logo)
+                    <div className="patctl">
+                      <div className="logomove">
+                        <span>{cur.spec.altLogo ? <b>This design has its own logo</b> : "Logo · same as every design"}</span>
+                        <label className="filebtn">{altBusy ? "Cleaning it up…" : cur.spec.altLogo ? "Change…" : "Swap logo on this design…"}
+                          <input type="file" accept="image/*" disabled={altBusy} style={{ display: "none" }} onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; setDesignAltLogo(f); }} />
+                        </label>
+                        {cur.spec.altLogo && <button className="ghost" onClick={() => setDesignAltLogo(null)}>Back to the club logo</button>}
+                      </div>
+                    </div>
+                  )}
                   {cur.spec.kind !== "pattern" && cur.spec.kind !== "patch" && cur.spec.kind !== "custom" && (() => {
                     const v = cur.spec.logoScale || logoSize / 100;
                     return (
@@ -1801,13 +1812,6 @@ function HeadcoverStudioInner() {
                             </div>
                           );
                         })()}
-                        <div className="logomove">
-                          <span>{cur.spec.altLogo ? "This design has its own logo" : "Logo · the session logo"}</span>
-                          <label className="filebtn">{altBusy ? "Cleaning it up…" : cur.spec.altLogo ? "Change…" : "Use a different logo…"}
-                            <input type="file" accept="image/*" disabled={altBusy} style={{ display: "none" }} onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; setDesignAltLogo(f); }} />
-                          </label>
-                          {cur.spec.altLogo && <button className="ghost" onClick={() => setDesignAltLogo(null)}>Use the session logo</button>}
-                        </div>
                       </div>
                     );
                   })()}
