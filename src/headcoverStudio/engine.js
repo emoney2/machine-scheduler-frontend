@@ -1821,13 +1821,14 @@ export function createStudio({ materials, furs, templates, proofs }) {
   }
   // the seam line: through the panel's centre at the chosen height, never across the logo
   function seamLine(T, C) {
-    // the barrel: the logo is on its top, so the split goes round the body (straight, halfway down); the top stays the top leather
-    const barrel = T.product === "Barrel";
-    const F = barrel ? frontPanel(T, { x: 0.5, y: 0.78 }) : frontPanel(T), b = F.box, ppi = T.pxPerInch || 60;
-    const t = barrel ? 0 : Math.tan(((C.angle || 0) * Math.PI) / 180);
-    const cx = b.x + b.w / 2; let cy = b.y + b.h * (barrel ? 0.5 : C.height == null ? 0.56 : C.height);
+    // the barrel: the logo is on its top, so the split goes round the body, halfway down; the top stays the top leather.
+    // the valuables pouch: front and back in their own leathers, the seam along the bottom (the fold)
+    const barrel = T.product === "Barrel", fold = T.product === "Valuables Pouch";
+    const F = barrel ? frontPanel(T, { x: 0.5, y: 0.78 }) : fold ? frontPanel(T, { x: 0.5, y: 0.5 }) : frontPanel(T), b = F.box, ppi = T.pxPerInch || 60;
+    const t = fold ? 0 : Math.tan(((C.angle || 0) * Math.PI) / 180);
+    const cx = b.x + b.w / 2; let cy = b.y + b.h * (barrel || fold ? 0.5 : C.height == null ? 0.56 : C.height);
     const yAt = (xx) => cy - (xx - cx) * t;   // + angle: higher on the right
-    if (T.logo && !barrel) {   // keep the seam 0.3" clear of the logo as drawn (its size slider included): below it, or above
+    if (T.logo && !barrel && !fold) {   // keep the seam 0.3" clear of the logo as drawn (its size slider included): below it, or above
       const k = C.logoScale || 1, L0 = T.logo, L = { x: L0.x + L0.w / 2 - (L0.w * k) / 2, y: L0.y + L0.h / 2 - (L0.h * k) / 2, w: L0.w * k, h: L0.h * k }, g = 0.3 * ppi;
       const below = L.y + L.h + g - Math.min(yAt(L.x), yAt(L.x + L.w));   // shift needed to pass under the logo
       const above = Math.max(yAt(L.x), yAt(L.x + L.w)) - (L.y - g);          // shift needed to pass over it
@@ -1838,7 +1839,20 @@ export function createStudio({ materials, furs, templates, proofs }) {
     }
     return { F, cx, cy, t, yAt: (xx) => cy - (xx - cx) * t, x0: b.x - ppi, x1: b.x + b.w + ppi };
   }
+  // a whole piece in the second leather instead of a seam: the zipper pouch's back, the range finder case's gusset
+  const PANEL_SPLIT = { "Zipper Pouch": { x: 0.5, y: 0.73 }, "Range Finder Case": { x: 0.694, y: 0.5 } };
   function drawColorBlock(ctx, T, C, ppi) {
+    if (PANEL_SPLIT[T.product]) {
+      const R = frontPanel(T, PANEL_SPLIT[T.product]), c = makeCanvas(T.w, T.h), x = c.getContext("2d");
+      x.fillStyle = matStyle(x, C.bottom, ppi); x.fillRect(0, 0, T.w, T.h); x.fillStyle = grain(x); x.fillRect(0, 0, T.w, T.h);
+      x.globalCompositeOperation = "destination-in"; x.drawImage(R.img, 0, 0, T.w, T.h);
+      ctx.drawImage(c, 0, 0); freeCanvas(c);
+      const F = frontPanel(T), f = makeCanvas(T.w, T.h), y = f.getContext("2d");   // the logo's piece in the first leather
+      y.fillStyle = matStyle(y, C.top, ppi); y.fillRect(0, 0, T.w, T.h); y.fillStyle = grain(y); y.fillRect(0, 0, T.w, T.h);
+      y.globalCompositeOperation = "destination-in"; y.drawImage(F.img, 0, 0, T.w, T.h);
+      ctx.drawImage(f, 0, 0); freeCanvas(f);
+      return;
+    }
     const S = seamLine(T, C), F = S.F, W = T.w, H = T.h;
     const c = makeCanvas(W, H), x = c.getContext("2d");
     x.fillStyle = matStyle(x, C.top, ppi); x.fillRect(0, 0, W, H);
@@ -1856,6 +1870,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
   }
   // the two cut pieces for production: each runs 3/8" past the seam; cut line black, sew line red dashes
   function colorBlockPieces(T, C) {
+    if (PANEL_SPLIT[T.product]) return null;   // whole pieces: cut from the usual pattern
     const S = seamLine(T, C), F = S.F, ppi = T.pxPerInch || 60, A = SEAM_ALLOWANCE_IN * ppi, W = T.w, H = T.h;
     const cosA = Math.cos(Math.atan(S.t)), off = A / cosA;   // vertical offset for a perpendicular 3/8"
     const piece = (top) => {
@@ -2381,7 +2396,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       specs.push({ tpl: T.id, product: T.product, name: "Color Block Split", design: `${T.product} · Color Block Split`, cw, kind: "colorblock",
         roles: KIND_ROLES.colorblock().map((label, i) => ({ label, mat: [top, bottom, top][i] })),
         // the valuables pouch is one piece folded at the bottom: its front is the top half, so the seam goes there
-        colorblock: { ...COLORBLOCK_DEFAULT, ...(T.product === "Valuables Pouch" ? { height: 0.4 } : {}) } });
+        colorblock: { ...COLORBLOCK_DEFAULT } });
     };
     // Perforated: always on a light leather, the club's darkest colour behind the holes; one colourway. The valuables
     // pouch has no plain layout, so it uses the patch layout's cut lines (the patch itself isn't drawn)
@@ -2851,7 +2866,9 @@ export function createStudio({ materials, furs, templates, proofs }) {
       case "exotic": mats = [r[0], r[0], r[0], r[0]]; break;
       case "riveted": mats = [r[0], r[0], r[0], r[0]]; plate = { ...PLATE_DEFAULT, ...(spec.plate || {}), plate: r[1] || NAVY }; break;
       case "perforated": mats = [r[0], r[0], r[0], r[0]]; perf = { ...PERF_DEFAULT, ...(spec.perf || {}), under: r[1] || NAVY, logoScale: spec.logoScale || logoScale || 2.2 }; break;
-      case "colorblock": { const bk = r[2] || r[0]; mats = [bk, bk, bk, bk]; colorblock = { ...COLORBLOCK_DEFAULT, ...(spec.colorblock || {}), top: r[0], bottom: r[1] || r[0], logoScale: spec.logoScale || logoScale || 1 }; break; }
+      case "colorblock": { const bk = r[2] || r[0]; mats = [bk, bk, bk, bk]; colorblock = { ...COLORBLOCK_DEFAULT, ...(spec.colorblock || {}), top: r[0], bottom: r[1] || r[0], logoScale: spec.logoScale || logoScale || 1 };
+        if (T.product === "Barrel" && !spec.logoScale) logoScale = (logoScale || 1) * 0.75;   // the barrel top: a 25% smaller logo
+        break; }
       case "stripes": mats = [r[0], r[0], r[0], r[0]]; stripes = r.slice(1); break;
       case "tartan": mats = [r[0], r[0], r[0], r[0]]; tartan = r.slice(1).map((m) => m.hex); break;
       case "flag": mats = [r[0], r[2], r[1], r[0], r[2]]; break;   // [back, field, red stripes, canton, stars]
