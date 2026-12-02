@@ -1270,7 +1270,21 @@ function HeadcoverStudioInner() {
     if (at >= 0) { setIdx(at); setClubAsk((c) => ({ ...c, jumpTo: null })); }
   }, [clubAsk, designs]);
   const finishAsk = async (email) => {
-    if (email && !askSaved.current) return showToast("Save to customer folder first, so they see the new version. Then press this again.");
+    if (email) {
+      // save the new version to their folder (unless that's done), wait for it and its portal pictures, then email
+      setClubAsk((c) => ({ ...c, sending: true }));
+      const until = async (ok, ms) => { const end = Date.now() + ms; while (!(await ok()) && Date.now() < end) await new Promise((r) => setTimeout(r, 2000)); return ok(); };
+      if (!askSaved.current) {
+        showToast(`Saving the new version for ${clubAsk.club || "them"}. The email goes out once it's in their portal. Keep this tab open.`, null, null, 12000);
+        saveToFolder();
+        if (!(await until(() => askSaved.current, 10 * 60 * 1000))) {
+          setClubAsk((c) => ({ ...c, sending: false }));
+          return showToast("The save didn't finish, so no email went out. Check the save, then press Done again.");
+        }
+      }
+      await new Promise((r) => setTimeout(r, 4000));   // the portal pictures are queued right after the save
+      await until(async () => !(await listJobs()).length, 10 * 60 * 1000);
+    }
     try {
       await axios.post(`${API_ROOT}/portal/admin/decide`, { alertId: clubAsk.id, action: email ? "updated" : "dismiss" }, { withCredentials: true });
       showToast(email ? `Emailed ${clubAsk.club || "the club"}: their updated designs are ready.` : "Marked done in your Client Portal inbox.");
@@ -2218,8 +2232,10 @@ function HeadcoverStudioInner() {
                   <button className="primary" onClick={() => finishAsk(false)}>Done, order entered</button>
                 ) : (
                   <>
-                    <p className="club-ask-tip">Make the changes and Save to customer folder. Then email them the new version.</p>
-                    <button className="primary" onClick={() => finishAsk(true)}>Done, email {clubAsk.club || "them"} the new version</button>
+                    <p className="club-ask-tip">Make the changes, then press the button: it saves the new version to their folder and emails them once it's in their portal.</p>
+                    <button className="primary" disabled={!!clubAsk.sending} onClick={() => finishAsk(true)}>
+                      {clubAsk.sending ? "Saving, then emailing…" : `Save and email ${clubAsk.club || "them"} the new version`}
+                    </button>
                     <button className="club-ask-quiet" onClick={() => finishAsk(false)}>Done without emailing</button>
                   </>
                 )}
