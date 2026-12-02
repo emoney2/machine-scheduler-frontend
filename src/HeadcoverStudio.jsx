@@ -49,7 +49,7 @@ const studioProductFor = (raw, products) => {
 // Products a club can tap in the Client Portal to see a design on (headcovers; the sent product is always included).
 const PORTAL_PRODUCTS = ["Driver", "Fairway", "Hybrid", "Blade", "Mallet", "Mid Mallet", "Center Shaft Mallet", "DF3 Mallet"];
 // every product the portal can show, in the order clubs see them
-const PORTAL_ORDER = [...PORTAL_PRODUCTS, "Barrel", "Alignment Stick Cover", "Zipper Pouch", "Valuables Pouch", "Range Finder Case", "Wine Tote"];
+const PORTAL_ORDER = [...PORTAL_PRODUCTS, "Barrel", "Alignment Stick Cover", "Zipper Pouch", "Valuables Pouch", "Range Finder Case", "Wine Tote", "Scorecard Holder", "Yardage Book Holder"];
 const drawn = (d) => !!(d && (d.canvas || d.parked));   // rendered (on screen or parked)
 // the design with its full-size pictures, unpacking them if parked (the copy is only for this one use)
 async function unparked(d) {
