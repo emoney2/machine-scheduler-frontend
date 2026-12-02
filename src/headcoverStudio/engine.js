@@ -2329,7 +2329,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     monogram: () => ["Leather"],
     number: () => ["Leather", "Number", "Number outline", "Stripe"],
     exotic: () => ["Exotic"],
-    stripes: () => ["Body", "Stripe 1", "Stripe 2", "Stripe 3"],
+    stripes: (T) => ["Body", "Stripe 1", "Stripe 2", "Stripe 3"].slice(0, 1 + ((T && T.stripes && T.stripes.widths.length) || 3)),
     tartan: () => ["Leather", "Thread 1", "Thread 2", "Thread 3"],
     flag: () => ["Navy", "Red", "White"],
     scatter: () => ["Body", "Marks"],
