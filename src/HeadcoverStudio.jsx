@@ -4,7 +4,7 @@ import { API_ROOT } from "./apiRoot";
 import {
   loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, COLORBLOCK_DEFAULT, PERF_DEFAULT, PLATE_DEFAULT, PATCH_LINE, roleLine, roleAllowsPatchLeather, PAINT_DEFAULT, CAMOTEXT_DEFAULT, PATCH_DEFAULT, PATCH_ENGRAVE_DEFAULT, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
 } from "./headcoverStudio/engine";
-import { studioDataBase } from "./headcoverStudio/dataBase";
+import { studioDataBase, picturesVersion } from "./headcoverStudio/dataBase";
 import { howItsMade, drawHowMade } from "./headcoverStudio/howmade";
 import { artPreview, productFromName, slimForUpload } from "./headcoverStudio/artpreview";
 import { crumb, startCrashLog } from "./headcoverStudio/crashlog";
@@ -49,6 +49,9 @@ const studioProductFor = (raw, products) => {
 // Products a club can tap in the Client Portal to see a design on (headcovers; the sent product is always included).
 const PORTAL_PRODUCTS = ["Driver", "Fairway", "Hybrid", "Blade", "Mallet", "Mid Mallet", "Center Shaft Mallet", "DF3 Mallet"];
 // every product the portal can show, in the order clubs see them
+// a hidden copy of the Studio, opened by the Studio itself, redrawing one sent design's portal pictures
+const BG_REDRAW = typeof window !== "undefined" && window.parent !== window && new URLSearchParams(window.location.search).get("bg") === "1";
+const SMALL_DEVICE = typeof navigator !== "undefined" && (/Silk|; KF[A-Z]{2,}|Android|Mobile/i.test(navigator.userAgent || "") || (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4));
 const PORTAL_ORDER = [...PORTAL_PRODUCTS, "Barrel", "Alignment Stick Cover", "Zipper Pouch", "Valuables Pouch", "Range Finder Case", "Wine Tote", "Scorecard Holder", "Yardage Book Holder"];
 const drawn = (d) => !!(d && (d.canvas || d.parked));   // rendered (on screen or parked)
 // the design with its full-size pictures, unpacking them if parked (the copy is only for this one use)
@@ -1084,7 +1087,7 @@ function HeadcoverStudioInner() {
   const saveTimer = useRef(null);
   const logoBlob = useRef(null);
   useEffect(() => {
-    if (!sessionId || !designs.length) return;
+    if (!sessionId || !designs.length || BG_REDRAW) return;   // the hidden redraw copy never touches saved sessions
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(async () => {
       try {
@@ -1169,8 +1172,10 @@ function HeadcoverStudioInner() {
         count: (d.designs || []).length, locked: (d.designs || []).filter((q) => q.locked).length, thumb: d.thumb || null,
         logo: await toBlob(d.logo), course: await toBlob(d.course),
         settings: { ...(d.settings || {}), designNo: n, orders: d.orders || {} }, designs: d.designs || [] };
-      await saveSession(rec);
-      setSessions(await listSessions());
+      if (!BG_REDRAW) {   // the hidden redraw copy only draws it: it doesn't replace this computer's copy
+        await saveSession(rec);
+        setSessions(await listSessions());
+      }
       setOpenNo("");
       await openRecord(rec);
     } catch (e) {
@@ -1186,7 +1191,7 @@ function HeadcoverStudioInner() {
   const [askDone, setAskDone] = useState({});   // letters ticked off in the changes list
   /* Redraw a sent design's portal pictures (?design=D1042&redraw=1): once every page is drawn, the pictures for all
      products go up again from the outbox. Nothing else about the design changes. */
-  const redrawFor = useRef(null);
+  const redrawFor = useRef(null), redrawNo = useRef(null);
   useEffect(() => {
     if (!redrawFor.current || !designs.length || !shareToken || !club.trim()) return;
     if (!designs.every((d) => drawn(d) && d.letter)) return;
@@ -1194,9 +1199,11 @@ function HeadcoverStudioInner() {
     const letters = {};
     designs.forEach((d) => { letters[d.uid] = d.letter; });
     showToast(`Drawing ${designs.length} designs on every product for the Client Portal. Keep this tab open.`, null, null, 15000);
+    const no = redrawNo.current;
+    const tell = (ok) => { if (BG_REDRAW) window.parent.postMessage({ type: "hcs-redrawn", no, ok }, window.location.origin); };
     drawProductPictures(designs, letters, shareToken, club.trim())
-      .then(() => showToast("Portal pictures are drawn and uploading. They show in the portal as they finish."))
-      .catch((e) => showToast(`Couldn't redraw the pictures: ${e.message || e}`));
+      .then(() => { tell(true); showToast("Portal pictures are drawn and uploading. They show in the portal as they finish."); })
+      .catch((e) => { tell(false); showToast(`Couldn't redraw the pictures: ${e.message || e}`); });
   }, [designs, shareToken, club]);
   useEffect(() => {
     if (!ready || askLoaded.current) return;
@@ -1206,7 +1213,7 @@ function HeadcoverStudioInner() {
     if (m3) { window.history.replaceState(null, "", window.location.pathname); make3d(m3); return; }
     if (!no) return;
     window.history.replaceState(null, "", window.location.pathname);
-    if (q.get("redraw")) redrawFor.current = no;
+    if (q.get("redraw")) { redrawFor.current = no; redrawNo.current = no; }
     openByNumber(no);
     if (!alertId) return;
     axios.get(`${API_ROOT}/portal/admin/inbox`, { withCredentials: true }).then((r) => {
@@ -1428,6 +1435,7 @@ function HeadcoverStudioInner() {
   const outboxBusy = useRef(false);
   const outboxAgain = useRef(false);
   const runOutbox = useCallback(async () => {
+    if (BG_REDRAW) { window.parent.postMessage({ type: "hcs-outbox" }, window.location.origin); return; }   // the main Studio sends them
     if (outboxBusy.current) { outboxAgain.current = true; return; }   // picked up as soon as this run ends
     outboxBusy.current = true; outboxAgain.current = false;
     const cfg = { withCredentials: true };
@@ -1443,7 +1451,7 @@ function HeadcoverStudioInner() {
               const fd = new FormData();
               fd.append("key", job.sessionKey); fd.append("batch", job.batch); fd.append("letter", pic.letter || "");
               fd.append("product", pic.product); fd.append("name", pic.name || ""); fd.append("base", pic.base ? "1" : "0");
-              fd.append("designs", String(job.designs || ""));   // how many designs this save has: the portal knows when it's all up
+              fd.append("designs", String(job.designs || "")); fd.append("ver", job.ver || "");   // how many designs this save has: the portal knows when it's all up
               fd.append("file", pic.blob, "picture.jpg");
               await axios.post(`${API_ROOT}/headcover-studio/design-picture`, fd, cfg);
               pic.done = true; pic.blob = null;
@@ -1544,6 +1552,48 @@ function HeadcoverStudioInner() {
       if (outboxAgain.current) { outboxAgain.current = false; setTimeout(() => runOutbox(), 50); }   // more came in while sending
     }
   }, [refreshOutbox, showToast]);
+  /* Every link stays current: when the patterns or the drawing change, the Studio redraws the portal pictures of every
+     design that's been sent and not ordered yet, one at a time in a hidden copy of itself, while it's open. */
+  const [refresh, setRefresh] = useState(null);   // { total, done, current }
+  useEffect(() => {
+    if (!ready || BG_REDRAW || SMALL_DEVICE) return undefined;
+    let live = true, frame = null, timer = 0;
+    const onMsg = (e) => {
+      if (e.origin !== window.location.origin || !e.data) return;
+      if (e.data.type === "hcs-outbox") runOutbox();
+    };
+    window.addEventListener("message", onMsg);
+    const doneKey = "hcs-redrawn-" + picturesVersion();
+    const doneList = () => { try { return JSON.parse(localStorage.getItem(doneKey) || "[]"); } catch { return []; } };
+    const one = (no) => new Promise((resolve) => {
+      const finish = (ok) => { window.removeEventListener("message", got); clearTimeout(timer); if (frame) { frame.remove(); frame = null; } resolve(ok); };
+      const got = (e) => { if (e.origin === window.location.origin && e.data && e.data.type === "hcs-redrawn" && e.data.no === no) finish(!!e.data.ok); };
+      window.addEventListener("message", got);
+      frame = document.createElement("iframe");
+      frame.setAttribute("aria-hidden", "true"); frame.tabIndex = -1;
+      frame.style.cssText = "position:fixed;left:-20000px;top:0;width:1280px;height:900px;border:0;opacity:0;pointer-events:none";
+      frame.src = `${window.location.pathname}?design=${encodeURIComponent(no)}&redraw=1&bg=1`;
+      document.body.appendChild(frame);
+      timer = setTimeout(() => finish(false), 20 * 60 * 1000);   // a design that won't open: move on
+    });
+    const start = setTimeout(async () => {
+      let todo = [];
+      try {
+        const r = await axios.get(`${API_ROOT}/portal/admin/stale-pictures`, { params: { ver: picturesVersion() }, withCredentials: true });
+        const done = doneList();
+        todo = (r.data.designs || []).map((d) => d.number).filter((n) => !done.includes(n));
+      } catch { return; }
+      if (!todo.length || !live) return;
+      setRefresh({ total: todo.length, done: 0, current: todo[0] });
+      for (let i = 0; i < todo.length && live; i++) {
+        setRefresh({ total: todo.length, done: i, current: todo[i] });
+        if (await one(todo[i])) { try { localStorage.setItem(doneKey, JSON.stringify([...doneList(), todo[i]].slice(-500))); } catch { /* full */ } }
+      }
+      if (live) setRefresh(null);
+      runOutbox();
+    }, 20000);   // after the Studio has settled
+    return () => { live = false; clearTimeout(start); clearTimeout(timer); window.removeEventListener("message", onMsg); if (frame) frame.remove(); };
+  }, [ready, runOutbox]);
   useEffect(() => {   // send whatever is waiting: now, when the connection comes back, and every 30 s
     if (!ready) return undefined;
     refreshOutbox(); runOutbox();
@@ -1595,7 +1645,7 @@ function HeadcoverStudioInner() {
         } catch (e) { console.warn("[HeadcoverStudio] picture skipped", p, e); }
       }
       // this design's pictures start going up now, while the next ones are drawn
-      if (pics.length) { await putJob({ id: uuid(), type: "pictures", createdAt: Date.now(), club: name, sessionKey: token, batch, designs: list.length, pics: [...pics], status: "waiting" }); runOutbox(); }
+      if (pics.length) { await putJob({ id: uuid(), type: "pictures", createdAt: Date.now(), club: name, sessionKey: token, batch, designs: list.length, ver: picturesVersion(), pics: [...pics], status: "waiting" }); runOutbox(); }
     }
   };
 
@@ -2287,6 +2337,7 @@ function HeadcoverStudioInner() {
             else retryJob(full.id);
           }}>⏳ {label}</button>;
         })()}
+        {refresh ? <div className="status" title="Sent designs get the newest patterns in the Client Portal">Updating portal pictures {refresh.done + 1} of {refresh.total} ({refresh.current})</div> : null}
         <div className="status">{busy ? "Rendering…" : status}</div>
         <button className="head-btn" onClick={newSession}>+ New session</button>
         {!installed && <button className="head-btn" onClick={toggleFull} title={full ? "Exit full screen" : "Full screen"}>{full ? "✕ Exit full screen" : "⛶ Full screen"}</button>}

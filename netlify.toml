@@ -1,5 +1,5 @@
 [build]
-  command = "npm ci && npm run build"
+  command = "npm ci && REACT_APP_ENGINE_VER=$(cat src/headcoverStudio/*.js | sha1sum | cut -c1-10) npm run build"
   publish = "build"
 
 [build.environment]

@@ -9,12 +9,19 @@ import { API_ROOT } from "../apiRoot";
  * its cached copies.
  */
 let baseP = null;
+let dataVer = "";
+
+/** The version the portal pictures are drawn with: the Studio's data and its drawing code. A change to either
+    makes every sent design's pictures out of date, and the Studio redraws them. */
+export function picturesVersion() {
+  return `${dataVer || "x"}.${process.env.REACT_APP_ENGINE_VER || "dev"}`;
+}
 
 export function studioDataBase() {
   if (!baseP) {
     baseP = axios
       .get(`${API_ROOT}/headcover-studio/data-key`, { withCredentials: true })
-      .then((r) => String((r.data && r.data.base) || "").replace(/\/$/, ""))
+      .then((r) => { dataVer = String((r.data && r.data.ver) || ""); return String((r.data && r.data.base) || "").replace(/\/$/, ""); })
       .then((b) => {
         if (!b) throw new Error("The Studio's design files couldn't be opened.");
         return b;
