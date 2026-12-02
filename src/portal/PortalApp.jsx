@@ -872,7 +872,38 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
   if (saved.current === undefined) {
     try { saved.current = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (_) { saved.current = null; }
   }
-  const was = saved.current || {};
+  // After JR & Co. makes their changes, their earlier answers carry over: love stays love, not for us stays,
+  // and only the designs they asked to change (and any new ones) need another look.
+  const prev = d.previous && d.previous.items ? d.previous : null;
+  const again = useRef(null);
+  if (again.current === null) {
+    const ask = {};
+    if (prev) {
+      const items = prev.items || [];
+      const of = (L) => items.filter((x) => x.letter === L);
+      const r0 = {}, s0 = {}, q0 = {}, maybe = new Set(prev.maybe || []);
+      pages.forEach((pg) => {
+        const xs = of(pg.letter);
+        const kind = xs.some((x) => x.reaction === "change") ? "change" : xs.some((x) => x.reaction === "love") ? "love"
+          : xs.some((x) => x.reaction === "drop") ? "no" : maybe.has(pg.letter) ? "maybe" : "";
+        if (kind === "change") ask[pg.letter] = xs.map((x) => x.note).filter(Boolean).filter((v, k, a) => a.indexOf(v) === k).join(" ") || "Changes";
+        else if (kind) r0[pg.letter] = kind;
+        const counted = xs.filter((x) => x.reaction !== "drop" && x.product);
+        if (counted.length) s0[pg.letter] = counted.map((x) => x.product);
+        const q = {};
+        counted.forEach((x) => { if (x.qty > 0) q[x.product] = String(x.qty); });
+        if (Object.keys(q).length) q0[pg.letter] = q;
+      });
+      again.current = { ask, react: r0, sel: s0, qty: q0 };
+    } else again.current = { ask };
+  }
+  const askedBefore = again.current.ask;   // letter -> what they asked to change last time
+  const second = !!prev && !Object.keys(saved.current || {}).length;
+  const was = saved.current || (second ? {
+    react: again.current.react, sel: again.current.sel, qty: again.current.qty, seenAll: true,
+    turn: prev.neededBy ? "sooner" : "", neededBy: prev.neededBy || "", reason: prev.reason || "",
+    i: Math.max(0, pages.findIndex((pg) => !again.current.react[pg.letter])),
+  } : {});
   const [step, setStep] = useState(was.step === "order" ? "order" : "look");
   const [i, setI] = useState(Math.min(was.i || 0, pages.length - 1));
   const [react, setReact] = useState(was.react || {});    // letter -> love | change | maybe | no
@@ -886,7 +917,11 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
   const [other, setOther] = useState(was.other || "");
   const [seenAll, setSeenAll] = useState(!!was.seenAll);
   const [sent, setSent] = useState(null);
-  const [flash, setFlash] = useState(Object.keys(was.react || {}).length ? "Welcome back. Your answers were saved, so you can pick up where you left off." : "");
+  const [flash, setFlash] = useState(
+    second
+      ? `We updated the ${Object.keys(askedBefore).length === 1 ? "design" : `${Object.keys(askedBefore).length} designs`} you asked to change. Your other answers are kept, so just look at the ones marked To do.`
+      : Object.keys(was.react || {}).length ? "Welcome back. Your answers were saved, so you can pick up where you left off." : ""
+  );
   const touch = useRef(null);
   const noteBox = useRef(null);
   const { busy, error, setError, run } = useSubmit();
@@ -1015,6 +1050,7 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
     ];
     const maybes = group("maybe").map((pg) => names[pages.indexOf(pg)]);
     const body = {
+      maybes: group("maybe").map((pg) => pg.letter),
       action: state.action, items, reason: reason === "Other" && other.trim() ? `Other: ${other.trim()}` : reason,
       neededBy: turn === "sooner" ? neededBy : "",
       note: [note.trim(), turn === "sooner" && neededBy ? `Needs it sooner than normal turnaround: by ${when(neededBy)}` : "",
@@ -1125,6 +1161,7 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
           </div>
           <div className="pt-look-panel">
             <h2 className="pt-flow-name">{names[i]}</h2>
+            {askedBefore[pg.letter] ? <p className="pt-look-asked">Updated. You asked: "{askedBefore[pg.letter]}"</p> : null}
             <h3 className="pt-look-step"><b>1</b> See it on<small>Tap to add or remove</small></h3>
             <div className="pt-look-products">
               {productsOf(pg).map((p) => (
