@@ -1376,7 +1376,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
   // outline, like a vintage tackle-twill jersey number) with the club logo underneath
   const NUMBER_DEFAULT = NUMBER_DEFAULTS;
   const NUMBER_FOR = { Driver: ["1"], Fairway: ["3", "5"], Hybrid: ["X"], Blade: ["1"], Mallet: ["1"], "Mid Mallet": ["1"], "Center Shaft Mallet": ["1"], "DF3 Mallet": ["1"],
-    "Zipper Pouch": ["1"], Barrel: ["1"], "Alignment Stick Cover": ["1"], "Valuables Pouch": ["1"], "Wine Tote": ["1"], "Range Finder Case": ["1"] };   // the numbers each product gets by default
+    "Zipper Pouch": ["1"], Barrel: ["1"], "Alignment Stick Cover": ["1"], "Valuables Pouch": ["1"], "Wine Tote": ["1"] };   // the numbers each product gets by default
   function frontBox(T) {   // where the front panel is on the flat
     if (T._front) return T._front;
     const im = T.patternImgs.front, c = makeCanvas(T.w, T.h), x = c.getContext("2d"); x.drawImage(im, 0, 0, T.w, T.h);
@@ -1405,7 +1405,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       }
       if (os.num) { const [a, b, c, d] = os.num; L.numBox = { x0: fx(a), y0: fy(b), x1: fx(c), y1: fy(d) }; L.cx = (L.numBox.x0 + L.numBox.x1) / 2; }
       if (os.logo) { L.logoX = fx(os.logo.fx); L.logoY = fy(os.logo.fy); L.logoW = ppi * os.logo.w; L.logoMaxW = ppi * (os.logo.maxW || os.logo.w * 1.6); }
-      L.noNumber = !!os.noNumber;
+      L.noNumber = !!os.noNumber; L.numRot = os.numRot || 0;
     }
     return L;
   }
@@ -1497,9 +1497,12 @@ export function createStudio({ materials, furs, templates, proofs }) {
     if (L.numBox) {   // its own spot (barrel top, left of the zipper pouch): as big as fits, centred
       const nb = L.numBox, kk = Math.min((nb.y1 - nb.y0 - 2 * o) / 1000, (nb.x1 - nb.x0 - 2 * o) / gw) * (N.size || 1);
       const sh2 = shapeAt(kk, (nb.x0 + nb.x1) / 2 - (gw * kk) / 2, (nb.y0 + nb.y1) / 2 - 500 * kk);
+      const turn = (x) => { if (L.numRot) { const cx = (nb.x0 + nb.x1) / 2, cy = (nb.y0 + nb.y1) / 2; x.translate(cx, cy); x.rotate((L.numRot * Math.PI) / 180); x.translate(-cx, -cy); } };   // the pouch's back is upside down on the flat
       const draw2 = (x, grow) => {
+        x.save(); turn(x);
         if (sh2.text) { x.font = sh2.font; x.textBaseline = "alphabetic"; x.fillText(L.text, sh2.x, sh2.y); if (grow) { x.lineJoin = "round"; x.lineWidth = 2 * grow; x.strokeStyle = x.fillStyle; x.strokeText(L.text, sh2.x, sh2.y); } }
         else { x.fill(sh2, "evenodd"); if (grow) { x.lineJoin = "round"; x.lineWidth = 2 * grow; x.strokeStyle = x.fillStyle; x.stroke(sh2); } }
+        x.restore();
       };
       if (o > 0) leatherPiece(ctx, T, (x) => draw2(x, o), outMat, ppi, front);
       leatherPiece(ctx, T, (x) => draw2(x, 0), numMat, ppi, front);
@@ -2201,11 +2204,13 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const furAt = P.fur && Number.isInteger(P.fur.order) ? P.fur.order : P.views.length;
     // a very light fur (Light Grey's swatch is ~#d7d7d6) comes out white on the lit 3D opening: cap its brightness so it
     // reads as the grey it is next to white leather (applies to the fur on the flat and to the 3Draw's fur layer)
-    const furK = fur && fur.rgb ? Math.min(1, 158 / Math.max(1, ...fur.rgb)) : 1;
+    const linF = fur || furs.find((f) => /light grey/i.test(f.name)) || furs[0];   // no fur chosen (pouches): the light grey lining
+    const furK = linF && linF.rgb ? Math.min(1, 158 / Math.max(1, ...linF.rgb)) : 1;
     const drawFur = () => {
-      if (!(P.fur && P.furPx && fur)) return;
-      const [x, y, w, h] = P.fur.bbox, src = P.furPx, out = new ImageData(w, h), o = out.data, c = fur.rgb.map((v) => v * furK);
-      const tex = furTexture(fur, w, h, 70);   // 3Draw proofs are ~70 px per inch
+      const lin = linF;   // the 3D lining shows even with no fur chosen, instead of the bare 3D shading
+      if (!(P.fur && P.furPx && lin)) return;
+      const [x, y, w, h] = P.fur.bbox, src = P.furPx, out = new ImageData(w, h), o = out.data, c = lin.rgb.map((v) => v * furK);
+      const tex = furTexture(lin, w, h, 70);   // 3Draw proofs are ~70 px per inch
       for (let i = 0; i < w * h; i++) {
         const a = src[i * 4 + 3];
         if (!a) continue;
