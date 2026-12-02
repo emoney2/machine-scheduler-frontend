@@ -2923,6 +2923,11 @@ export function createStudio({ materials, furs, templates, proofs }) {
       const st = { ...LOGO, ver: "alt-" + a.id }; ALT_LOGOS.set(a.id, st); return st;
     } finally { Object.assign(LOGO, saved); }
   }
+  /** A design's own logo: its colours and their standard thread picks, for the Edit panel's Logo colours. */
+  async function altLogoColors(a) {
+    const st = await altLogoState(a);
+    return { palette: st.palette || [], map: st.map || [] };
+  }
   /** Picture -> { id, png } for spec.altLogo: background cleaned like the main logo, at most 900 px. */
   async function makeAltLogo(blob, tol = 42, inside = false) {
     const img = await new Promise((res, rej) => { const u = URL.createObjectURL(blob), im = new Image();
@@ -3161,7 +3166,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     hasLogo: () => !!LOGO.canvas, logoCanvas: () => LOGO.canvas, logoPalette: () => LOGO.palette || [], logoMap: () => LOGO.map || [],
     brushStart, brushAt, brushEnd, setLogoColors, logoWith, mergeMaps, logoSnapshot, logoRestore, trimLogo,
     loadBlob, processLogo, eraseAt, undoErase, resetLogo, nearest, generate, sheet,
-    plan, renderSpec, renderFlat, restoreLogo, makeAltLogo, matById, toneMark,
+    plan, renderSpec, renderFlat, restoreLogo, makeAltLogo, altLogoColors, matById, toneMark,
     setCustomArt, customArt, customTemplate, customProducts, fitCustomArt, customShapeOf, customArtColors,
     // Riveted Plate: the plate's cut file (outline + rivet holes)
     async plateCutFile(spec) {

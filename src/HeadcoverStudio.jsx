@@ -991,6 +991,14 @@ function HeadcoverStudioInner() {
   const setDesignLogoAt = (at) => cur && liveSpec({ ...cur.spec, logoAt: at && (at.dx || at.dy) ? at : undefined });
   // a different logo on just this design (e.g. a script logo on the putter): cleaned up like the main logo
   const [altBusy, setAltBusy] = useState(false);
+  const [altPal, setAltPal] = useState(null);   // { id, palette, map } of the open design's own logo
+  const altId = cur && cur.spec.altLogo ? cur.spec.altLogo.id : null;
+  useEffect(() => {
+    if (!altId || !S || (altPal && altPal.id === altId)) return;
+    let live = true;
+    S.altLogoColors(cur.spec.altLogo).then((r) => { if (live) setAltPal({ id: altId, ...r }); }).catch(() => {});
+    return () => { live = false; };
+  }, [altId]);   // eslint-disable-line react-hooks/exhaustive-deps
   const setDesignAltLogo = async (file) => {
     if (!cur) return;
     if (!file) return liveSpec({ ...cur.spec, altLogo: undefined, logoColors: undefined });
@@ -1944,17 +1952,19 @@ function HeadcoverStudioInner() {
                       </div>
                     );
                   })()}
-                  {cur.spec.kind !== "patch" && cur.spec.kind !== "custom" && !cur.spec.altLogo && (() => {   // the circle patch logo is laser-engraved: one burnt tone; a design's own logo keeps its own colours
+                  {cur.spec.kind !== "patch" && cur.spec.kind !== "custom" && (() => {   // the circle patch logo is laser-engraved: one burnt tone
+                    const alt = cur.spec.altLogo ? (altPal && altPal.id === cur.spec.altLogo.id ? altPal : { palette: [], map: [] }) : null;
+                    const pal = alt ? alt.palette : logoPal, base = alt ? alt.map : logoMap;   // a design's own logo: its own colours
                     const own = cur.spec.logoColors || [];
-                    const map = own.length ? own : logoMap;
+                    const map = own.length ? own : base;
                     const body = S.logoGroundMat(cur.spec) || cur.spec.roles[0].mat;
                     const picks = [...cur.spec.roles.map((r) => r.mat), ...slots.filter(Boolean), S.WHITE, S.BLACK].filter((m, i, l) => m && l.findIndex((q) => q.hex.toLowerCase() === m.hex.toLowerCase() || q.name === m.name) === i);
                     return (
                       <div className="patctl">
-                        <div className="small">Logo colours{own.length ? " · this design only" : " · same as session"}</div>
-                        <LogoColors palette={logoPal} map={map} picks={picks} onChange={(m) => setDesignLogoColors(m)}
-                          extra={<button className="ghost" title={`Whole logo in ${body.name}`} onClick={() => setDesignLogoColors(logoPal.map((c) => ({ from: c.hex, to: body.hex })))}>Match leather</button>} />
-                        {own.length > 0 && <button className="ghost" onClick={() => setDesignLogoColors(null)}>Use session colours</button>}
+                        <div className="small">Logo colours{own.length ? " · this design only" : alt ? " · its own logo" : " · same as session"}</div>
+                        <LogoColors palette={pal} map={map} picks={picks} onChange={(m) => setDesignLogoColors(m)}
+                          extra={<button className="ghost" title={`Whole logo in ${body.name}`} onClick={() => setDesignLogoColors(pal.map((c) => ({ from: c.hex, to: body.hex })))}>Match leather</button>} />
+                        {own.length > 0 && <button className="ghost" onClick={() => setDesignLogoColors(null)}>{alt ? "Logo's own colours" : "Use session colours"}</button>}
                         <div className="small" style={{ marginTop: 10 }}>Logo outline{cur.spec.logoStroke && cur.spec.logoStroke.width > 0 ? "" : " · none"}</div>
                         <div className="logocols"><div className="lcpick" style={{ marginTop: 4 }}>
                           {picks.map((m, i) => <span key={(m.id || m.hex) + i} className={"dot" + (cur.spec.logoStroke && cur.spec.logoStroke.color === m.hex ? " sel" : "")} title={m.name} style={{ background: m.hex }}
