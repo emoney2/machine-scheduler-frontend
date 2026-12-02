@@ -1051,7 +1051,9 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
   if (sent) {
     return (
       <div className="pt-flow">
-        <p className="pt-flow-note">This is a preview, so nothing was sent. This is what JR &amp; Co. would get:</p>
+        <p className="pt-flow-note">
+          <b>Preview only: nothing was sent.</b> Previews never send. To test for real, sign in as the customer. This is what JR &amp; Co. would get:
+        </p>
         <section className="pt-page-card">
           <h3 className="pt-page-name">{sent.action === "approve" ? `Approved ${d.number}, ${pieces} pieces` : `Changes asked on ${d.number} (not an order yet)`}</h3>
           <ul className="pt-sent-list">
