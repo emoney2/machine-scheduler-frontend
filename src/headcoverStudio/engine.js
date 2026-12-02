@@ -1260,7 +1260,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     await loadTemplateAssets(T);
     const ppi = T.pxPerInch || 60, k = dpi / ppi, B = frontBox(T);
     const L0 = numberLayout(T, { ...NUMBER_DEFAULT, ...(spec.number || {}) }, ppi);
-    const x0 = L0.cx - B.w * 0.4, x1 = L0.cx + B.w * 0.4, y0 = B.y0 + B.h * 0.06, y1 = B.y1 - B.h * 0.05;
+    const x0 = T.oldSchool ? B.x0 : L0.cx - B.w * 0.4, x1 = T.oldSchool ? B.x1 : L0.cx + B.w * 0.4, y0 = T.oldSchool ? B.y0 : B.y0 + B.h * 0.06, y1 = T.oldSchool ? B.y1 : B.y1 - B.h * 0.05;
     const W = Math.round((x1 - x0) * k), H = Math.round((y1 - y0) * k);
     const all = makeCanvas(W, H); all.getContext("2d").fillRect(0, 0, W, H);
     const sx = (v) => (v - x0) * k, sy = (v) => (v - y0) * k;
@@ -1275,7 +1275,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const L = numberLayout(TT, N, dpi), s = logoScale / 2.2;
     const map = own ? mergeMaps(LOGO.map, own) : null; ACTIVE = map ? { map, canvas: recolor(map) } : null; PPI = dpi;
     STROKE = spec.logoStroke && spec.logoStroke.width > 0 ? spec.logoStroke : null;
-    try { drawLogo(o, L.cx, L.logoY, Math.min(L.B.w * 0.68, L.logoW * 1.6) * s, L.logoW * s, r[0], {}); } finally { ACTIVE = null; STROKE = null; PPI = ppi; }
+    try { drawLogo(o, L.logoX, L.logoY, (L.logoMaxW || Math.min(L.B.w * 0.68, L.logoW * 1.6)) * s, L.logoW * s, r[0], {}); } finally { ACTIVE = null; STROKE = null; PPI = ppi; }
     return out;
   }
   async function renderPrint(spec, dpi = 300, onStep) {
@@ -1363,7 +1363,8 @@ export function createStudio({ materials, furs, templates, proofs }) {
   // Old School Number: a big athletic block number up the front (fill, a contrast outline and an outer
   // outline, like a vintage tackle-twill jersey number) with the club logo underneath
   const NUMBER_DEFAULT = NUMBER_DEFAULTS;
-  const NUMBER_FOR = { Driver: ["1"], Fairway: ["3", "5"], Hybrid: ["X"] };   // the numbers each wood gets by default
+  const NUMBER_FOR = { Driver: ["1"], Fairway: ["3", "5"], Hybrid: ["X"], Blade: ["1"], Mallet: ["1"], "Mid Mallet": ["1"], "Center Shaft Mallet": ["1"], "DF3 Mallet": ["1"],
+    "Zipper Pouch": ["1"], Barrel: ["1"], "Alignment Stick Cover": ["1"] };   // the numbers each product gets by default
   function frontBox(T) {   // where the front panel is on the flat
     if (T._front) return T._front;
     const im = T.patternImgs.front, c = makeCanvas(T.w, T.h), x = c.getContext("2d"); x.drawImage(im, 0, 0, T.w, T.h);
@@ -1380,8 +1381,21 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const cx = T.logo ? T.logo.x + T.logo.w / 2 : B.cx;
     const bandY = B.y0 + B.h * 0.53, bandTop = (x) => bandY - (x - cx) * tn - half, bandBot = (x) => bandY - (x - cx) * tn + half;
     const logoW = Math.min(B.w * 0.54, ppi * 2.4), logoY = (bandBot(cx) + half * 0.6 + B.y1 - B.h * 0.06) / 2;
-    return { B, cx, text, bw, ang, bandY, bandTop, bandBot, logoY, logoW,
+    const L = { B, cx, text, bw, ang, bandX: cx, bandY, bandTop, bandBot, logoX: cx, logoY, logoW,
       nh: Math.min(B.h * 0.4, ppi * 5.2) * 0.8 * (T.product === "Hybrid" ? 0.85 : 1) * (N.size || 1), maxW: B.w * 0.5 };
+    const os = T.oldSchool;   // products laid out their own way (template.json), in fractions of the front box and inches
+    if (os) {
+      const fx = (f) => B.x0 + f * B.w, fy = (f) => B.y0 + f * B.h;
+      if (os.band) {
+        L.bw = ppi * (os.band.w || 1); L.ang = ((os.band.ang || 0) * Math.PI) / 180; L.bandX = fx(os.band.fx); L.bandY = fy(os.band.fy);
+        const t2 = Math.tan(-L.ang), h2 = L.bw / 2 / Math.cos(L.ang);
+        L.bandTop = (x) => L.bandY - (x - L.bandX) * t2 - h2; L.bandBot = (x) => L.bandY - (x - L.bandX) * t2 + h2;
+      }
+      if (os.num) { const [a, b, c, d] = os.num; L.numBox = { x0: fx(a), y0: fy(b), x1: fx(c), y1: fy(d) }; L.cx = (L.numBox.x0 + L.numBox.x1) / 2; }
+      if (os.logo) { L.logoX = fx(os.logo.fx); L.logoY = fy(os.logo.fy); L.logoW = ppi * os.logo.w; L.logoMaxW = ppi * (os.logo.maxW || os.logo.w * 1.6); }
+      L.noNumber = !!os.noNumber;
+    }
+    return L;
   }
   // a zigzag stitch along a closed outline (points ~1px apart, solid on the right of travel): mostly on the
   // piece, just over its edge, like the Circle Patch
@@ -1451,8 +1465,9 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const L = numberLayout(T, N, ppi), [numMat, outMat, bandMat] = N.mats, front = T.patternImgs.front;
     if (N.band !== false) {   // the stripe: a leather strip across the front only, zigzag-stitched on
       const R = T.w + T.h;
-      leatherPiece(ctx, T, (x) => { x.save(); x.translate(L.cx, L.bandY); x.rotate(L.ang); x.fillRect(-R, -L.bw / 2, 2 * R, L.bw); x.restore(); }, bandMat, ppi, front);
+      leatherPiece(ctx, T, (x) => { x.save(); x.translate(L.bandX, L.bandY); x.rotate(L.ang); x.fillRect(-R, -L.bw / 2, 2 * R, L.bw); x.restore(); }, bandMat, ppi, front);
     }
+    if (L.noNumber) return;   // alignment stick: just the stripe and the logo
     // the number's shape: Old English digits and letters from their outlines (anything else falls back to the vintage serif)
     const o = N.outline == null ? 0.18 * ppi : N.outline * ppi;   // the bigger leather layer under the number
     const oe = (N.font || "oldenglish") === "oldenglish" && OE_DIGITS && [...L.text].every((ch) => ch === " " || OE_DIGITS[ch]);
@@ -1467,6 +1482,17 @@ export function createStudio({ materials, furs, templates, proofs }) {
       shapeAt = (k, x0, y0) => ({ text: true, font: `${(1000 * k * sc).toFixed(1)}px ${fam}`, x: x0, y: y0 + asc * k * sc });
     }
     // size: 1000 units = number height; keep it inside the panel width and between the top of the front and the stripe
+    if (L.numBox) {   // its own spot (barrel top, left of the zipper pouch): as big as fits, centred
+      const nb = L.numBox, kk = Math.min((nb.y1 - nb.y0 - 2 * o) / 1000, (nb.x1 - nb.x0 - 2 * o) / gw) * (N.size || 1);
+      const sh2 = shapeAt(kk, (nb.x0 + nb.x1) / 2 - (gw * kk) / 2, (nb.y0 + nb.y1) / 2 - 500 * kk);
+      const draw2 = (x, grow) => {
+        if (sh2.text) { x.font = sh2.font; x.textBaseline = "alphabetic"; x.fillText(L.text, sh2.x, sh2.y); if (grow) { x.lineJoin = "round"; x.lineWidth = 2 * grow; x.strokeStyle = x.fillStyle; x.strokeText(L.text, sh2.x, sh2.y); } }
+        else { x.fill(sh2, "evenodd"); if (grow) { x.lineJoin = "round"; x.lineWidth = 2 * grow; x.strokeStyle = x.fillStyle; x.stroke(sh2); } }
+      };
+      if (o > 0) leatherPiece(ctx, T, (x) => draw2(x, o), outMat, ppi, front);
+      leatherPiece(ctx, T, (x) => draw2(x, 0), numMat, ppi, front);
+      return;
+    }
     let k = Math.min(L.nh / 1000, (L.maxW - 2 * o) / gw);
     const top = L.B.y0 + L.B.h * 0.1 + o + ppi * 0.2;   // clear of the rounded top of the cover
     const roomBelow = (kk) => L.bandTop(L.cx + (gw * kk) / 2 + o) - o - ppi * 0.3;   // the stripe is higher on the right
@@ -2112,7 +2138,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     }
     if (T.patternImgs && opts.number && LOGO.canvas) {   // Old School Number: logo under the number
       const L = numberLayout(T, opts.number, T.pxPerInch || 60), s = opts.logoScale / 2.2;
-      drawLogo(ctx, L.cx, L.logoY, Math.min(L.B.w * 0.68, L.logoW * 1.6) * s, L.logoW * s, mats[0], { tint: opts.oneColor ? pickThread({ body: mats[0], accent: mats[1], trim: mats[2], extra: mats[3] }) : null });
+      drawLogo(ctx, L.logoX, L.logoY, (L.logoMaxW || Math.min(L.B.w * 0.68, L.logoW * 1.6)) * s, L.logoW * s, mats[0], { tint: opts.oneColor ? pickThread({ body: mats[0], accent: mats[1], trim: mats[2], extra: mats[3] }) : null });
     }
     if (T.logo && LOGO.canvas && (!T.patternImgs || (opts.pattern && opts.pattern.emboss)) && !opts.noLogo && (!T.patch || opts.perf || opts.plate || opts.colorblock)) {
       const s = opts.logoScale, g = T.logoGround >= 0 ? mats[(T.logoGround + 1) % mats.length] : mats[0];
@@ -2473,9 +2499,11 @@ export function createStudio({ materials, furs, templates, proofs }) {
           // on a bigger layer of the second leather, stripe to match the layer
           const con = pool.find((m) => dE(m.rgb, body.rgb) > 45 && (isLight(m) !== isLight(body))) || pool.find((m) => dE(m.rgb, body.rgb) > 40) || (isLight(body) ? NAVY : WHITE);
           const num = body, under = con;
-          if (cw === tways[0][0]) NUMBER_FOR[T.product].slice(0, 1).forEach((n) => specs.push({ tpl: T.id, product: T.product, name: `Old School ${n}`, design: `${T.product} · Old School ${n}`, cw, kind: "number",
+          const osName = (n) => (T.oldSchool && T.oldSchool.noNumber ? "Old School Stripe" : `Old School ${n}`);
+          if (cw === tways[0][0]) NUMBER_FOR[T.product].slice(0, 1).forEach((n) => specs.push({ tpl: T.id, product: T.product, name: osName(n), design: `${T.product} · ${osName(n)}`, cw, kind: "number",
             roles: [{ label: "Leather", mat: body }, { label: "Number", mat: num }, { label: "Number outline", mat: under }, { label: "Stripe", mat: con }], numberSlot: n, number: { ...NUMBER_DEFAULT, text: n } }));
         }
+        if (T.numberOnly) return;   // barrel, alignment stick: Old School only, no logo pattern
         if (MONOGRAM_ON) specs.push({ tpl: T.id, product: T.product, name: "Monogram", design: `${T.product} · Monogram`, cw, kind: "monogram",
           roles: [{ label: "Leather", mat: mb }], pattern: { ...PATTERN_DEFAULT, size: 0.9, gapX: 0.32, gapY: 0.22 } });
       }
