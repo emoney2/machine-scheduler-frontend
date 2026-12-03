@@ -1429,7 +1429,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
         L.bandTop = (x) => L.bandY - (x - L.bandX) * t2 - h2; L.bandBot = (x) => L.bandY - (x - L.bandX) * t2 + h2;
       }
       if (os.num) { const [a, b, c, d] = os.num; L.numBox = { x0: fx(a), y0: fy(b), x1: fx(c), y1: fy(d) }; L.cx = (L.numBox.x0 + L.numBox.x1) / 2; }
-      if (os.logo) { L.logoX = fx(os.logo.fx); L.logoY = fy(os.logo.fy); L.logoW = ppi * os.logo.w; L.logoMaxW = ppi * (os.logo.maxW || os.logo.w * 1.6); L.logoRot = os.logo.rot || 0; }
+      if (os.logo) { L.logoX = fx(os.logo.fx); L.logoY = fy(os.logo.fy); L.logoW = ppi * os.logo.w; L.logoMaxW = ppi * (os.logo.maxW || os.logo.w * 1.6); L.logoRot = os.logo.rot || 0; L.logoM = os.logo.m || null; }   // m: undoes the 3D model's stretch at the logo
       L.noNumber = !!os.noNumber; L.numRot = os.numRot || 0;
     }
     return L;
@@ -2196,7 +2196,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     }
     if (T.patternImgs && opts.number && LOGO.canvas) {   // Old School Number: logo under the number
       const L = numberLayout(T, opts.number, T.pxPerInch || 60), s = opts.logoScale / 2.2;
-      drawLogo(ctx, L.logoX, L.logoY, (L.logoMaxW || Math.min(L.B.w * 0.68, L.logoW * 1.6)) * s, L.logoW * s, mats[0], { rot: L.logoRot, tint: opts.oneColor ? pickThread({ body: mats[0], accent: mats[1], trim: mats[2], extra: mats[3] }) : null });
+      drawLogo(ctx, L.logoX, L.logoY, (L.logoMaxW || Math.min(L.B.w * 0.68, L.logoW * 1.6)) * s, L.logoW * s, mats[0], { rot: L.logoRot, m: L.logoM, tint: opts.oneColor ? pickThread({ body: mats[0], accent: mats[1], trim: mats[2], extra: mats[3] }) : null });
     }
     if (T.logo && LOGO.canvas && (!T.patternImgs || (opts.pattern && opts.pattern.emboss)) && !opts.noLogo && (!T.patch || opts.perf || opts.plate || opts.colorblock)) {
       const s = opts.logoScale, g = T.logoGround >= 0 ? mats[(T.logoGround + 1) % mats.length] : mats[0];
