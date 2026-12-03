@@ -1191,6 +1191,8 @@ function HeadcoverStudioInner() {
      club's request beside it while it's adjusted. */
   const [clubAsk, setClubAsk] = useState(null);
   const askLoaded = useRef(false);
+  const clubRef = useRef("");
+  useEffect(() => { clubRef.current = club; }, [club]);
   const askSaved = useRef(false);
   const lastSavedNo = useRef(null);
   /* "Save and email": pick who gets the email, then save, wait for the new version and its portal pictures, then send. */
@@ -1501,7 +1503,11 @@ function HeadcoverStudioInner() {
     try {
       // the customer's copy and the proofs always go first; portal pictures fill in behind them
       const jobs = await listJobs();
-      for (const job of [...jobs.filter((j) => j.type !== "pictures"), ...jobs.filter((j) => j.type === "pictures")]) {
+      // saves first; then the portal pictures of the club open in the Studio (what Justin is working on), then the rest
+      const openClub = (clubRef.current || "").trim().toLowerCase();
+      const pics = jobs.filter((j) => j.type === "pictures").sort((a, b) =>
+        ((b.club || "").trim().toLowerCase() === openClub) - ((a.club || "").trim().toLowerCase() === openClub) || (a.createdAt || 0) - (b.createdAt || 0));
+      for (const job of [...jobs.filter((j) => j.type !== "pictures"), ...pics]) {
         if (job.status === "choose") continue;   // waiting for the person to pick the customer folder
         if (job.type === "pictures") {   // the Client Portal's pictures of each design on every product
           try {
