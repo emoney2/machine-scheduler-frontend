@@ -185,7 +185,7 @@ function extendToPanels(T) {
         T.slotImgs = as.map((a, k) => { if (!a) return T.slotImgs[k]; const b = new Uint8Array(N); for (let i = 0; i < N; i++) b[i] = a[i] || ownr[i] === k ? 1 : 0; return toCanvas(b); });
       } else T.slotImgs = as.map((a, k) => (a ? toCanvas(grow(a, (i) => !cover[i])) : T.slotImgs[k]));
     }
-    if (T.patternImgs) T.patternImgs = { ...T.patternImgs, all: ext(T.patternImgs.all), front: ext(T.patternImgs.front) };   // back: already the whole cut piece
+    if (T.patternImgs) T.patternImgs = { ...T.patternImgs, all: ext(T.patternImgs.all), front: ext(T.patternImgs.front), marks: T.patternImgs.marks ? ext(T.patternImgs.marks) : null };   // back: already the whole cut piece
     if (T.stripeMaskImg) T.stripeMaskImg = ext(T.stripeMaskImg);
     if (T.paintImgs) T.paintImgs = { all: ext(T.paintImgs.all), front: ext(T.paintImgs.front) };
     if (T.camoMaskImg) T.camoMaskImg = ext(T.camoMaskImg);
@@ -199,7 +199,7 @@ const KEEP = { tpl: LOW_MEM ? 3 : 60, proof: LOW_MEM ? 2 : 14 };
 const ASSET_USE = new Map(), ASSET_BUSY = new Map();   // template / proof -> last use; -> drawings using it now
 let ASSET_CLOCK = 0;
 const touchAsset = (o) => { if (o) ASSET_USE.set(o, ++ASSET_CLOCK); };
-const TPL_FIELDS = ["frameImg", "slotImgs", "furImg", "handlesImg", "quiltShadeImg", "stripeMaskImg", "osMaskImg", "quiltStitchImg", "camoMaskImg", "camoTile", "patternImgs", "paintImgs", "paintBox", "tartanImgs"];
+const TPL_FIELDS = ["frameImg", "slotImgs", "furImg", "handlesImg", "quiltShadeImg", "stripeMaskImg", "osMaskImg", "plainImg", "quiltStitchImg", "camoMaskImg", "camoTile", "patternImgs", "paintImgs", "paintBox", "tartanImgs"];
 function unloadAsset(o) {
   o.ready = null;
   if (o.views) {   // a proof
@@ -231,6 +231,7 @@ function loadTemplateAssets(T) {
     T.quiltShadeImg = T.quilt ? await loadImg(dir + T.quilt.shade) : null;
     T.stripeMaskImg = T.stripes ? await loadImg(dir + T.stripes.mask) : null;
     T.osMaskImg = T.oldSchool && T.oldSchool.mask ? await loadImg(dir + T.oldSchool.mask) : null;   // Old School kept to one piece (range finder flap)
+    T.plainImg = T.plain ? await loadImg(dir + T.plain) : null;   // pieces kept plain leather (range finder gusset: no quilting, no pinstripes)
     T.quiltStitchImg = T.quilt ? await loadImg(dir + T.quilt.stitch) : null;
     if (T.camotext) {   // Camo Text (Oakmont): panel mask, the camo tile and the block letter font
       T.camoMaskImg = await loadImg(dir + T.camotext.mask);
@@ -246,7 +247,8 @@ function loadTemplateAssets(T) {
         new FontFace(n, "url(" + dir + "../../fonts/" + f + ")").load().then((ff) => document.fonts.add(ff)).catch(() => null)));
       await PATCH_FONTS.p;
     }
-    T.patternImgs = T.pattern ? { all: await loadImg(dir + T.pattern.all), front: await loadImg(dir + T.pattern.front), back: T.pattern.back ? await loadImg(dir + T.pattern.back) : null } : null;
+    T.patternImgs = T.pattern ? { all: await loadImg(dir + T.pattern.all), front: await loadImg(dir + T.pattern.front), back: T.pattern.back ? await loadImg(dir + T.pattern.back) : null,
+      marks: T.pattern.marks ? await loadImg(dir + T.pattern.marks) : null } : null;   // marks: pieces the logo pattern covers, if not all (range finder: flap and back only)
     if (T.pattern && typeof FontFace !== "undefined") {   // Old School Number: a vintage serif (Cardo Bold, OFL)
       if (!CAMO_ASSETS.vint) CAMO_ASSETS.vint = Promise.all([
         ...NUMBER_FONTS.filter((f) => f[3]).map(([, , fam, file]) =>
@@ -979,7 +981,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     // side seams can still cut one, like printed fabric
     let inside = null;
     if (T.pattern && T.pattern.whole) {
-      const mc = makeCanvas(T.w, T.h), mx = mc.getContext("2d"); mx.drawImage(P.front ? T.patternImgs.front : T.patternImgs.all, 0, 0, T.w, T.h);
+      const mc = makeCanvas(T.w, T.h), mx = mc.getContext("2d"); mx.drawImage(T.patternImgs.marks || (P.front ? T.patternImgs.front : T.patternImgs.all), 0, 0, T.w, T.h);
       const md = mx.getImageData(0, 0, T.w, T.h).data; freeCanvas(mc);
       const at = (px, py) => { const xi = Math.max(0, Math.min(T.w - 1, Math.round(px))), yi = Math.round(py); return yi >= 0 && yi < T.h && md[(yi * T.w + xi) * 4 + 3] > 128; };
       inside = (m) => at(m.e, m.f - lh / 2) && at(m.e, m.f + lh / 2);
@@ -994,7 +996,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       }
     }
     x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = "destination-in";
-    x.drawImage(P.front ? T.patternImgs.front : T.patternImgs.all, 0, 0);
+    x.drawImage(T.patternImgs.marks || (P.front ? T.patternImgs.front : T.patternImgs.all), 0, 0);
     ctx.drawImage(pc, 0, 0);
   }
   // Monogram mark: the logo as ONE colour that still reads. Each pixel is sorted into its logo colour; the
@@ -1404,7 +1406,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
         L.bandTop = (x) => L.bandY - (x - L.bandX) * t2 - h2; L.bandBot = (x) => L.bandY - (x - L.bandX) * t2 + h2;
       }
       if (os.num) { const [a, b, c, d] = os.num; L.numBox = { x0: fx(a), y0: fy(b), x1: fx(c), y1: fy(d) }; L.cx = (L.numBox.x0 + L.numBox.x1) / 2; }
-      if (os.logo) { L.logoX = fx(os.logo.fx); L.logoY = fy(os.logo.fy); L.logoW = ppi * os.logo.w; L.logoMaxW = ppi * (os.logo.maxW || os.logo.w * 1.6); }
+      if (os.logo) { L.logoX = fx(os.logo.fx); L.logoY = fy(os.logo.fy); L.logoW = ppi * os.logo.w; L.logoMaxW = ppi * (os.logo.maxW || os.logo.w * 1.6); L.logoRot = os.logo.rot || 0; }
       L.noNumber = !!os.noNumber; L.numRot = os.numRot || 0;
     }
     return L;
@@ -1864,12 +1866,13 @@ export function createStudio({ materials, furs, templates, proofs }) {
   function seamLine(T, C) {
     // the barrel: the logo is on its top, so the split goes round the body, halfway down; the top stays the top leather.
     // the valuables pouch: front and back in their own leathers, the seam along the bottom (the fold)
-    const barrel = T.product === "Barrel", fold = T.product === "Valuables Pouch";
-    const F = barrel ? frontPanel(T, { x: 0.5, y: 0.78 }) : fold ? frontPanel(T, { x: 0.5, y: 0.5 }) : frontPanel(T), b = F.box, ppi = T.pxPerInch || 60;
-    const t = fold ? 0 : Math.tan(((C.angle || 0) * Math.PI) / 180);
-    const cx = b.x + b.w / 2; let cy = b.y + b.h * (barrel || fold ? 0.5 : C.height == null ? 0.56 : C.height);
+    // the wine tote: a straight seam round the body, the bottom quarter in the second leather (its base disc too)
+    const barrel = T.product === "Barrel", fold = T.product === "Valuables Pouch", tote = T.product === "Wine Tote";
+    const F = barrel ? frontPanel(T, { x: 0.5, y: 0.78 }) : fold ? frontPanel(T, { x: 0.5, y: 0.5 }) : tote ? frontPanel(T, { x: 0.5, y: 0.7 }) : frontPanel(T), b = F.box, ppi = T.pxPerInch || 60;
+    const t = fold || tote ? 0 : Math.tan(((C.angle || 0) * Math.PI) / 180);
+    const cx = b.x + b.w / 2; let cy = b.y + b.h * (barrel || fold ? 0.5 : tote ? 0.75 : C.height == null ? 0.56 : C.height);
     const yAt = (xx) => cy - (xx - cx) * t;   // + angle: higher on the right
-    if (T.logo && !barrel && !fold) {   // keep the seam 0.3" clear of the logo as drawn (its size slider included): below it, or above
+    if (T.logo && !barrel && !fold && !tote) {   // keep the seam 0.3" clear of the logo as drawn (its size slider included): below it, or above
       const k = C.logoScale || 1, L0 = T.logo, L = { x: L0.x + L0.w / 2 - (L0.w * k) / 2, y: L0.y + L0.h / 2 - (L0.h * k) / 2, w: L0.w * k, h: L0.h * k }, g = 0.3 * ppi;
       const below = L.y + L.h + g - Math.min(yAt(L.x), yAt(L.x + L.w));   // shift needed to pass under the logo
       const above = Math.max(yAt(L.x), yAt(L.x + L.w)) - (L.y - g);          // shift needed to pass over it
@@ -1908,6 +1911,12 @@ export function createStudio({ materials, furs, templates, proofs }) {
     seam("rgba(0,0,0,.6)", Math.max(1, ppi * 0.014), 0, 0);
     x.globalCompositeOperation = "destination-in"; x.drawImage(F.img, 0, 0, W, H);
     ctx.drawImage(c, 0, 0);
+    if (T.product === "Wine Tote") {   // the base disc matches the bottom leather
+      const D = frontPanel(T, { x: 0.5, y: 0.13 }), d = makeCanvas(W, H), z = d.getContext("2d");
+      z.fillStyle = matStyle(z, C.bottom, ppi); z.fillRect(0, 0, W, H); z.fillStyle = grain(z); z.fillRect(0, 0, W, H);
+      z.globalCompositeOperation = "destination-in"; z.drawImage(D.img, 0, 0, W, H);
+      ctx.drawImage(d, 0, 0); freeCanvas(d);
+    }
   }
   // the two cut pieces for production: each runs 3/8" past the seam; cut line black, sew line red dashes
   function colorBlockPieces(T, C) {
@@ -2135,6 +2144,8 @@ export function createStudio({ materials, furs, templates, proofs }) {
         ctx.restore();
       });
     }
+    // pieces that stay plain leather: repainted after the quilting / pinstripes
+    if (T.plainImg && (opts.pinstripe || (T.quiltShadeImg && !opts.stockPrint))) maskFill(ctx, T, T.plainImg, matStyle(ctx, mats[0], ppi), false);
     if (opts.stockPrint) drawStockPrint(ctx, T, opts.stockPrint, ppi);
     if (T.tartanImgs && opts.tartan) {   // tartan: straight stitch lines, one thread colour per layer
       T.tartanImgs.forEach((im, i) => {
@@ -2153,7 +2164,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     }
     if (T.patternImgs && opts.number && LOGO.canvas) {   // Old School Number: logo under the number
       const L = numberLayout(T, opts.number, T.pxPerInch || 60), s = opts.logoScale / 2.2;
-      drawLogo(ctx, L.logoX, L.logoY, (L.logoMaxW || Math.min(L.B.w * 0.68, L.logoW * 1.6)) * s, L.logoW * s, mats[0], { tint: opts.oneColor ? pickThread({ body: mats[0], accent: mats[1], trim: mats[2], extra: mats[3] }) : null });
+      drawLogo(ctx, L.logoX, L.logoY, (L.logoMaxW || Math.min(L.B.w * 0.68, L.logoW * 1.6)) * s, L.logoW * s, mats[0], { rot: L.logoRot, tint: opts.oneColor ? pickThread({ body: mats[0], accent: mats[1], trim: mats[2], extra: mats[3] }) : null });
     }
     if (T.logo && LOGO.canvas && (!T.patternImgs || (opts.pattern && opts.pattern.emboss)) && !opts.noLogo && (!T.patch || opts.perf || opts.plate || opts.colorblock)) {
       const s = opts.logoScale, g = T.logoGround >= 0 ? mats[(T.logoGround + 1) % mats.length] : mats[0];
@@ -2624,9 +2635,10 @@ export function createStudio({ materials, furs, templates, proofs }) {
     H2.quiltStitchImg = up(T.quiltStitchImg, "line");
     H2.stripeMaskImg = up(T.stripeMaskImg, "mask");
     H2.osMaskImg = up(T.osMaskImg, "mask");
+    H2.plainImg = up(T.plainImg, "mask");
     H2.camoMaskImg = up(T.camoMaskImg, "mask");
     H2.camoTile = T.camoTile;
-    H2.patternImgs = T.patternImgs ? { all: up(T.patternImgs.all, "mask"), front: up(T.patternImgs.front, "mask"), back: T.patternImgs.back ? up(T.patternImgs.back, "mask") : null } : null;
+    H2.patternImgs = T.patternImgs ? { all: up(T.patternImgs.all, "mask"), front: up(T.patternImgs.front, "mask"), back: T.patternImgs.back ? up(T.patternImgs.back, "mask") : null, marks: T.patternImgs.marks ? up(T.patternImgs.marks, "mask") : null } : null;
     H2.paintImgs = T.paintImgs ? { all: up(T.paintImgs.all, "mask"), front: up(T.paintImgs.front, "mask") } : null;
     H2.tartanImgs = T.tartanImgs ? T.tartanImgs.map((im) => up(im, "line")) : null;
     H2.logoGround = T.logoGround;
