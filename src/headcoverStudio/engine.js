@@ -731,6 +731,9 @@ export function createStudio({ materials, furs, templates, proofs }) {
   let CUR = { mats: [] };
   let CLUB_NAME = "";   // the session's club name: Camo Text spells it unless a design has its own text
   const COURSE = { src: null, cache: new Map() };   // photo (capped at 6000 px) + painted previews by look
+  // a cover can have its own photo (spec.paint.photo = its id); every other painted cover uses the setup photo
+  const PHOTOS = new Map();   // id -> { src, w, h, cache }
+  const photoOf = (P) => (P && P.photo && PHOTOS.get(P.photo)) || COURSE;
 
   /* ----- materials as canvas fills ----- */
   let grainPat = null;
@@ -1225,7 +1228,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
   }
   // where the photo sits on the layout: photo units are (aspect x 1); returns the transform pieces
   function paintPlace(T, P) {
-    const area = P.area || T.paintArea || "front", box = T.paintBox[area], a = COURSE.src.width / COURSE.src.height;
+    const area = P.area || T.paintArea || "front", box = T.paintBox[area], ph = photoOf(P).src, a = ph.width / ph.height;
     const rot = ((((P.rot || 0) + ((T.logo && T.logo.rot) || 0)) % 360) + 360) % 360, side = rot % 180 !== 0;
     const rw = side ? 1 : a, rh = side ? a : 1, fit = Math.max(box.w / rw, box.h / rh) * (P.zoom || 1);
     return { area, box, a, rot, fit, cx: box.x + box.w / 2 + (P.x || 0) * box.w, cy: box.y + box.h / 2 + (P.y || 0) * box.h };
@@ -1240,17 +1243,26 @@ export function createStudio({ materials, furs, templates, proofs }) {
     x.drawImage(T.paintImgs[g.area], 0, 0, T.w * k, T.h * k);
     ctx.drawImage(pc, 0, 0);
   }
-  async function paintedCourse(look) {
-    const key = JSON.stringify(look || {});
-    if (COURSE.cache.has(key)) return COURSE.cache.get(key);
-    const s = Math.min(1, 1400 / COURSE.src.width), c = makeCanvas(COURSE.src.width * s, COURSE.src.height * s), x = c.getContext("2d");
-    x.imageSmoothingQuality = "high"; x.drawImage(COURSE.src, 0, 0, c.width, c.height);
+  async function paintedCourse(P) {
+    const PH = photoOf(P), look = P && P.look, key = JSON.stringify(look || {});
+    if (PH.cache.has(key)) return PH.cache.get(key);
+    const s = Math.min(1, 1400 / PH.src.width), c = makeCanvas(PH.src.width * s, PH.src.height * s), x = c.getContext("2d");
+    x.imageSmoothingQuality = "high"; x.drawImage(PH.src, 0, 0, c.width, c.height);
     const job = oilPaintAsync(x.getImageData(0, 0, c.width, c.height), look, c.width / 1100).then((r) => { x.putImageData(new ImageData(r.data, r.width, r.height), 0, 0); return c; });
-    COURSE.cache.set(key, job);
-    if (COURSE.cache.size > 6) COURSE.cache.delete(COURSE.cache.keys().next().value);   // keep the last few looks
+    PH.cache.set(key, job);
+    if (PH.cache.size > 6) PH.cache.delete(PH.cache.keys().next().value);   // keep the last few looks
     return job;
   }
-  async function setCourse(blob) {
+  async function setCourse(blob, id) {   // id: a cover's own photo; none: the setup photo
+    if (id) {
+      if (!blob) { PHOTOS.delete(id); return null; }
+      const url = URL.createObjectURL(blob), im = await loadImg(url); URL.revokeObjectURL(url);
+      if (!im) throw new Error("That file isn't a picture this browser can open.");
+      const s = Math.min(1, 6000 / Math.max(im.width, im.height)), c = makeCanvas(im.width * s, im.height * s);
+      c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+      PHOTOS.set(id, { src: c, w: im.width, h: im.height, cache: new Map() });
+      return { width: im.width, height: im.height };
+    }
     if (!blob) { COURSE.src = null; COURSE.cache.clear(); return null; }
     const url = URL.createObjectURL(blob), im = await loadImg(url); URL.revokeObjectURL(url);
     if (!im) throw new Error("That file isn't a picture this browser can open.");
@@ -1262,9 +1274,10 @@ export function createStudio({ materials, furs, templates, proofs }) {
   /** Print sharpness: how many of the photo's own pixels land on each inch of the painted area. */
   function paintDpi(spec) {
     const T = templates.find((t) => t.id === spec.tpl);
-    if (!COURSE.src || !T || !T.paintBox) return null;
-    const g = paintPlace(T, { ...PAINT_DEFAULT, ...(spec.paint || {}) });
-    return Math.round((COURSE.h * (T.pxPerInch || 60)) / g.fit);
+    const P = { ...PAINT_DEFAULT, ...(spec.paint || {}) }, PH = photoOf(P);
+    if (!PH.src || !T || !T.paintBox) return null;
+    const g = paintPlace(T, P);
+    return Math.round((PH.h * (T.pxPerInch || 60)) / g.fit);
   }
   /** 300 dpi print file of one painted design: background colour + painting + cut lines, no logo
       (the logo is embroidered). The painting is redone at full size so the brush marks stay crisp. */
@@ -1325,8 +1338,8 @@ export function createStudio({ materials, furs, templates, proofs }) {
     if (area > cap) scale *= Math.sqrt(cap / area);   // very large panels: paint at up to 10 MP, then scale up
     const cw = Math.round((u1 - u0) * scale), ch = Math.round((v1 - v0) * scale), crop = makeCanvas(cw, ch), cx = crop.getContext("2d");
     cx.imageSmoothingQuality = "high";
-    const H = COURSE.src.height;
-    cx.drawImage(COURSE.src, (u0 * H), v0 * H, (u1 - u0) * H, (v1 - v0) * H, 0, 0, cw, ch);
+    const PS = photoOf(P).src, H = PS.height;
+    cx.drawImage(PS, (u0 * H), v0 * H, (u1 - u0) * H, (v1 - v0) * H, 0, 0, cw, ch);
     onStep && onStep(`Painting at ${dpi} dpi (${cw}×${ch})…`);
     const pr = await oilPaintAsync(cx.getImageData(0, 0, cw, ch), P.look, (g.a * scale) / 1100);
     cx.putImageData(new ImageData(pr.data, pr.width, pr.height), 0, 0);
@@ -2987,7 +3000,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       case "patch": mats = [r[0], r[0], r[0], r[0]]; patch = { ...PATCH_DEFAULT, ...(spec.patch || {}), bottom: r[1], top: r[2], engrave: (spec.patch && spec.patch.engrave) || PATCH_ENGRAVE }; break;
       case "camotext": mats = [r[0], r[0], r[0], r[0]]; camotext = { ...CAMOTEXT_DEFAULT, ...(spec.camotext || {}), colors: [r[1].hex, r[2].hex, r[0].hex], outline: r[3].hex }; break;
       case "painted": mats = [r[0], r[0], r[0], r[0]];
-        if (COURSE.src) { const P = { ...PAINT_DEFAULT, ...(spec.paint || {}) }; paint = { ...P, img: await paintedCourse(P.look) }; }
+        { const P = { ...PAINT_DEFAULT, ...(spec.paint || {}) }; if (photoOf(P).src) paint = { ...P, img: await paintedCourse(P) }; }
         break;
       case "pattern": mats = [r[0], r[0], r[0], r[0]]; pattern = { ...PATTERN_DEFAULT, ...(spec.pattern || {}), ink: r[1].hex }; if (r[2] && T.patternImgs && T.patternImgs.back) backMat = r[2]; break;
       case "number": mats = [r[0], r[0], r[0], r[0]]; number = { ...NUMBER_DEFAULT, ...(spec.number || {}), mats: [r[1], r[2], r[3]] }; break;
@@ -3289,7 +3302,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       return r[0];
     },
     setClubName: (n) => { CLUB_NAME = n || ""; },
-    setCourse, hasCourse: () => !!COURSE.src, courseCanvas: () => COURSE.src, paintDpi, renderPrint, renderCloseup,
+    setCourse, hasCourse: (id) => !!(id ? PHOTOS.has(id) : COURSE.src), courseCanvas: (id) => (id ? (PHOTOS.get(id) || {}).src : COURSE.src), paintDpi, renderPrint, renderCloseup,
     materials: SW, furs, templates, proofs, products, WHITE, BLACK,
     hasLogo: () => !!LOGO.canvas, logoCanvas: () => LOGO.canvas, logoPalette: () => LOGO.palette || [], logoMap: () => LOGO.map || [],
     brushStart, brushAt, brushEnd, setLogoColors, logoWith, mergeMaps, logoSnapshot, logoRestore, trimLogo,

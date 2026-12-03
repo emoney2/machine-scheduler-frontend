@@ -395,6 +395,17 @@ function HeadcoverStudioInner() {
   const [course, setCourseInfo] = useState(null);     // clubhouse / course photo for Painted Course {url, width, height}
   const [printing, setPrinting] = useState(null);     // print-file progress text
   const courseRef = useRef(null), courseBlob = useRef(null);
+  const photoBlobs = useRef(new Map());   // a painted cover's own photo: id -> file (spec.paint.photo = id)
+  const photoPick = useRef(null);
+  // the cover photos the designs use, for saving: { id: blob }
+  const usedPhotos = (list) => { const o = {}; list.forEach((d) => { const id = d.spec.paint && d.spec.paint.photo; if (id && photoBlobs.current.has(id)) o[id] = photoBlobs.current.get(id); }); return o; };
+  const restorePhotos = async (photos) => {
+    photoBlobs.current = new Map();
+    for (const [id, b] of Object.entries(photos || {})) {
+      if (!b) continue;
+      try { await S.setCourse(b, id); photoBlobs.current.set(id, b); } catch { /* unreadable: that cover falls back to the setup photo */ }
+    }
+  };
 
   const fileRef = useRef(null);
   const toastTimer = useRef(null);
@@ -1072,6 +1083,17 @@ function HeadcoverStudioInner() {
   };
   const setPaint = (patch) => cur && liveSpec({ ...cur.spec, paint: { ...PAINT_DEFAULT, ...(cur.spec.paint || {}), ...patch } });
   const setLook = (patch) => cur && setPaint({ look: { ...((cur.spec.paint || {}).look || {}), ...patch } });
+  // this cover only: its own clubhouse / course photo (a Copy of a painted cover with a different picture)
+  const changePhoto = async (file) => {
+    if (!file || !cur) return;
+    try {
+      const id = uuid();
+      await S.setCourse(file, id);
+      photoBlobs.current.set(id, file);
+      setPaint({ photo: id, x: 0, y: 0, zoom: 1, rot: 0 });
+      showToast("New photo on this cover only · repainting");
+    } catch (e) { showToast(e.message || "Couldn't open that photo."); }
+  };
   const downloadPrint = async () => {
     if (!cur || printing) return;
     try {
@@ -1111,7 +1133,7 @@ function HeadcoverStudioInner() {
         await saveSession({
           id: sessionId, name: club.trim() || "Untitled session", createdAt: prev?.createdAt || Date.now(), updatedAt: Date.now(),
           count: designs.length, locked: designs.filter((d) => d.locked).length, thumb: first ? first.thumb : prev?.thumb || null,
-          logo: logoBlob.current, course: courseBlob.current,
+          logo: logoBlob.current, course: courseBlob.current, photos: usedPhotos(designs),
           settings: { logoMap, slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken, designNo, orders },
           designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: d.letter || null })),
         });
@@ -1130,6 +1152,7 @@ function HeadcoverStudioInner() {
     if (x.logo) { await S.restoreLogo(x.logo); applyLogoResult(S.setLogoColors(st.logoMap || []), false); }
     logoBlob.current = x.logo || null; logoDirty.current = false;
     await loadCourse(x.course || null, true);
+    await restorePhotos(x.photos);
     const sl = (st.slots || []).map((sid) => (sid ? S.matById(sid) : null));
     setSlots([0, 1, 2, 3].map((i) => sl[i] || null)); ensureTiles(sl.filter(Boolean));
     setClub(x.name === "Untitled session" ? "" : x.name);
@@ -1161,7 +1184,7 @@ function HeadcoverStudioInner() {
     renderSeq.current++;
     setSessionId(null); setDesigns([]); setIdx(0); setView("setup"); setEditing(false); setVariant(0);
     setClub(""); setLogoView(null); setSuggestions([]); setSlots([null, null, null, null]); setActive(0);
-    logoBlob.current = null; loadCourse(null, true); setShareToken(null); setDesignNo(null); setOrders({});
+    logoBlob.current = null; loadCourse(null, true); photoBlobs.current = new Map(); setShareToken(null); setDesignNo(null); setOrders({});
     setStatus("New session · paste a logo to start");
   };
   // design numbers: D1042 = a whole design project (session); D1042-C = one design in it
@@ -1194,6 +1217,7 @@ function HeadcoverStudioInner() {
       const rec = { id, name: d.name || n, createdAt: prev?.createdAt || Date.now(), updatedAt: Date.now(),
         count: (d.designs || []).length, locked: (d.designs || []).filter((q) => q.locked).length, thumb: d.thumb || null,
         logo: await toBlob(d.logo), course: await toBlob(d.course),
+        photos: Object.fromEntries(await Promise.all(Object.entries(d.photos || {}).map(async ([k, u]) => [k, await toBlob(u)]))),
         settings: { ...(d.settings || {}), designNo: n, orders: d.orders || {} }, designs: d.designs || [] };
       if (!BG_REDRAW) {   // the hidden redraw copy only draws it: it doesn't replace this computer's copy
         await saveSession(rec);
@@ -1850,6 +1874,7 @@ function HeadcoverStudioInner() {
       const toUrl = (b) => (b ? new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }) : null);
       job.session = JSON.stringify({ v: 1, name, thumb: designs[0] && designs[0].thumb ? designs[0].thumb : null,
         logo: await toUrl(logoBlob.current || logo), course: await toUrl(courseBlob.current),
+        photos: Object.fromEntries(await Promise.all(Object.entries(usedPhotos(designs)).map(async ([k, b]) => [k, await toUrl(b)]))),
         settings: { logoMap: S.logoMap(), slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken: token },
         designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: letters[d.uid] || d.letter || null })) });
       const firstPick = await unparked(list[0]);   // the picture on the Designs list
@@ -2290,10 +2315,19 @@ function HeadcoverStudioInner() {
                         <input type="range" min={min} max={max} step={step} value={val} onChange={(e) => on(+e.target.value)} />
                       </label>
                     );
-                    if (!S.hasCourse()) return <div className="patctl"><div className="small">Add a course photo in setup to paint this design.</div></div>;
+                    const own = !!(P.photo && S.hasCourse(P.photo));
+                    const photoRow = (
+                      <div className="lines" style={{ margin: "2px 0 6px" }}>
+                        <button onClick={() => photoPick.current && photoPick.current.click()} title="A different photo on this cover only">{own ? "Change photo" : "Use a different photo"}</button>
+                        {own && <button onClick={() => setPaint({ photo: undefined, x: 0, y: 0, zoom: 1, rot: 0 })} title="Go back to the photo from setup">Use the setup photo</button>}
+                        <input ref={photoPick} type="file" accept="image/*" hidden onChange={(e) => { changePhoto(e.target.files[0]); e.target.value = ""; }} />
+                      </div>
+                    );
+                    if (!S.hasCourse() && !own) return <div className="patctl"><div className="small">Add a course photo in setup to paint this design, or pick one for this cover.</div>{photoRow}</div>;
                     return (
                       <div className="patctl">
-                        <div className="small">Painting</div>
+                        <div className="small">Painting · {own ? "this cover's own photo" : "the setup photo"}</div>
+                        {photoRow}
                         <div className="lines" style={{ margin: "2px 0 6px" }}>
                           <button className={area === "front" ? "on" : ""} onClick={() => setPaint({ area: "front" })}>Front panel</button>
                           <button className={area === "all" ? "on" : ""} onClick={() => setPaint({ area: "all" })}>All panels</button>
@@ -2341,7 +2375,7 @@ function HeadcoverStudioInner() {
                           </div>
                         )}
                         {(L.style || "oil") === "oil" && !L.grey && sl("Colour pop", L.vivid, 0, 10, 1, (v) => setLook({ vivid: v }))}
-                        <button className="ghost" onClick={() => setPaint({ ...PAINT_DEFAULT })}>Reset painting</button>
+                        <button className="ghost" onClick={() => setPaint({ ...PAINT_DEFAULT, photo: P.photo })}>Reset painting</button>
                         {dpi != null && (
                           <div className={"small" + (dpi < 150 ? " warn" : "")} style={{ marginTop: 6 }}>
                             Photo sharpness at this size: <b>{dpi} dpi</b>{dpi < 150 ? " · low, the print will look soft. Zoom out or get a bigger photo." : dpi < 300 ? " · fine once painted" : ""}
