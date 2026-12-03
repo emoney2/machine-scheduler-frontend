@@ -1379,6 +1379,23 @@ export function createStudio({ materials, furs, templates, proofs }) {
   const NUMBER_DEFAULT = NUMBER_DEFAULTS;
   const NUMBER_FOR = { Driver: ["1"], Fairway: ["3", "5"], Hybrid: ["X"], Blade: ["1"], Mallet: ["1"], "Mid Mallet": ["1"], "Center Shaft Mallet": ["1"], "DF3 Mallet": ["1"],
     "Zipper Pouch": ["1"], Barrel: ["1"], "Alignment Stick Cover": ["1"], "Valuables Pouch": ["1"], "Wine Tote": ["1"] };   // the numbers each product gets by default
+  const INITIAL_FOR = { "Zipper Pouch": 1, "Valuables Pouch": 1 };
+  function clubInitial() {   // "The Cherokee Town & Country Club" → C
+    const w = String(CLUB_NAME || "").replace(/^\s*the\s+/i, "").match(/[A-Za-z]/);
+    return w ? w[0].toUpperCase() : "";
+  }
+  // the outline's real extent in glyph units (the Old English shapes don't all fill the 0..1000 box), cached per text
+  const GLYPH_BOX = {};
+  function glyphBox(text, shapeAt, gw) {
+    if (GLYPH_BOX[text]) return GLYPH_BOX[text];
+    const k = 0.2, pad = 40, W = Math.ceil(gw * k) + pad * 2, H = Math.ceil(1000 * k) + pad * 2, c = makeCanvas(W, H), x = c.getContext("2d");
+    const sh = shapeAt(k, pad, pad);
+    if (sh.text) { x.font = sh.font; x.textBaseline = "alphabetic"; x.fillText(text, sh.x, sh.y); } else x.fill(sh, "evenodd");
+    const d = x.getImageData(0, 0, W, H).data; let x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) if (d[(y * W + xx) * 4 + 3] > 40) { if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const r = x1 < 0 ? { x0: 0, y0: 0, x1: gw, y1: 1000 } : { x0: (x0 - pad) / k, y0: (y0 - pad) / k, x1: (x1 + 1 - pad) / k, y1: (y1 + 1 - pad) / k };
+    return (GLYPH_BOX[text] = r);
+  }
   function frontBox(T) {   // where the front panel is on the flat
     if (T._front) return T._front;
     const im = T.patternImgs.front, c = makeCanvas(T.w, T.h), x = c.getContext("2d"); x.drawImage(im, 0, 0, T.w, T.h);
@@ -1387,7 +1404,10 @@ export function createStudio({ materials, furs, templates, proofs }) {
     return (T._front = { x0, x1, y0, y1, cx: (x0 + x1) / 2, w: x1 - x0, h: y1 - y0 });
   }
   function numberLayout(T, N, ppi) {
-    const B = frontBox(T), text = (String(N.text || "").trim() || (NUMBER_FOR[T.product] || ["1"])[0]).toUpperCase();
+    const B = frontBox(T);
+    let text = (String(N.text || "").trim() || (NUMBER_FOR[T.product] || ["1"])[0]).toUpperCase();
+    // the pouches carry the club's first initial instead of a number, unless a letter/number was typed in Edit
+    if (INITIAL_FOR[T.product] && text === (NUMBER_FOR[T.product] || ["1"])[0]) { const ini = clubInitial(); if (ini) text = ini; }
     // the stripe crosses the middle of the front, rising to the right; the number sits centred above it, the logo below
     const bw = ppi * 1.0, ang = (-30 * Math.PI) / 180, tn = Math.tan(-ang), half = bw / 2 / Math.cos(ang);
     // the front's centre line is where the template puts the logo (the panel's outline isn't symmetric on every
@@ -1497,8 +1517,10 @@ export function createStudio({ materials, furs, templates, proofs }) {
     }
     // size: 1000 units = number height; keep it inside the panel width and between the top of the front and the stripe
     if (L.numBox) {   // its own spot (barrel top, left of the zipper pouch): as big as fits, centred
-      const nb = L.numBox, kk = Math.min((nb.y1 - nb.y0 - 2 * o) / 1000, (nb.x1 - nb.x0 - 2 * o) / gw) * (N.size || 1);
-      const sh2 = shapeAt(kk, (nb.x0 + nb.x1) / 2 - (gw * kk) / 2, (nb.y0 + nb.y1) / 2 - 500 * kk);
+      // fitted and centred on the outline's real extent, so the whole character shows and sits in the middle
+      const gb = glyphBox((oe ? "oe:" : N.font + ":") + L.text, shapeAt, gw), gW = gb.x1 - gb.x0, gH = gb.y1 - gb.y0;
+      const nb = L.numBox, kk = Math.min((nb.y1 - nb.y0 - 2 * o) / gH, (nb.x1 - nb.x0 - 2 * o) / gW) * (N.size || 1);
+      const sh2 = shapeAt(kk, (nb.x0 + nb.x1) / 2 - ((gb.x0 + gb.x1) / 2) * kk, (nb.y0 + nb.y1) / 2 - ((gb.y0 + gb.y1) / 2) * kk);
       const turn = (x) => { if (L.numRot) { const cx = (nb.x0 + nb.x1) / 2, cy = (nb.y0 + nb.y1) / 2; x.translate(cx, cy); x.rotate((L.numRot * Math.PI) / 180); x.translate(-cx, -cy); } };   // the pouch's back is upside down on the flat
       const draw2 = (x, grow) => {
         x.save(); turn(x);
@@ -1864,12 +1886,12 @@ export function createStudio({ materials, furs, templates, proofs }) {
   }
   // the seam line: through the panel's centre at the chosen height, never across the logo
   function seamLine(T, C) {
-    // the barrel: the logo is on its top, so the split goes round the body, halfway down; the top stays the top leather.
+    // the barrel: the logo is on its top, so the split goes level round the body, halfway down; the top stays the top leather.
     // the valuables pouch: front and back in their own leathers, the seam along the bottom (the fold)
     // the wine tote: a straight seam round the body, the bottom quarter in the second leather (its base disc too)
     const barrel = T.product === "Barrel", fold = T.product === "Valuables Pouch", tote = T.product === "Wine Tote";
     const F = barrel ? frontPanel(T, { x: 0.5, y: 0.78 }) : fold ? frontPanel(T, { x: 0.5, y: 0.5 }) : tote ? frontPanel(T, { x: 0.5, y: 0.7 }) : frontPanel(T), b = F.box, ppi = T.pxPerInch || 60;
-    const t = fold || tote ? 0 : Math.tan(((C.angle || 0) * Math.PI) / 180);
+    const t = fold || tote || barrel ? 0 : Math.tan(((C.angle || 0) * Math.PI) / 180);
     const cx = b.x + b.w / 2; let cy = b.y + b.h * (barrel || fold ? 0.5 : tote ? 0.75 : C.height == null ? 0.56 : C.height);
     const yAt = (xx) => cy - (xx - cx) * t;   // + angle: higher on the right
     if (T.logo && !barrel && !fold && !tote) {   // keep the seam 0.3" clear of the logo as drawn (its size slider included): below it, or above
