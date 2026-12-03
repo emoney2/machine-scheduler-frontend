@@ -406,6 +406,7 @@ function HeadcoverStudioInner() {
   const [course, setCourseInfo] = useState(null);     // clubhouse / course photo for Painted Course {url, width, height}
   const [printing, setPrinting] = useState(null);     // print-file progress text
   const courseRef = useRef(null), courseBlob = useRef(null);
+  const saveDrawTry = useRef(false);   // a save draws undrawn designs once before going ahead
   const photoBlobs = useRef(new Map());   // a painted cover's own photo: id -> file (spec.paint.photo = id)
   const photoPick = useRef(null);
   // the cover photos the designs use, for saving: { id: blob }
@@ -1836,8 +1837,24 @@ function HeadcoverStudioInner() {
     const stuck = designs.filter((d) => d.spec.kind === "custom" && String(d.spec.custom?.fileId || "").startsWith("tmp-") && (d.locked || !designs.some((x) => x.locked)));
     if (stuck.length) return showToast(`The art for ${stuck.map((d) => d.spec.name).join(", ")} didn't upload. Replace it in Edit, then save.`);
     const locked = designs.filter((d) => d.locked);
-    const list = (locked.length ? locked : designs).filter(drawn);
+    const want = locked.length ? locked : designs;
+    // a locked design that isn't drawn yet used to be left out without a word (17 of Promontory's designs went up):
+    // draw them first, then save
+    const undrawn = want.filter((d) => !drawn(d));
+    if (undrawn.length && !saveDrawTry.current) {
+      saveDrawTry.current = true;
+      showToast(`Drawing ${undrawn.length} design${undrawn.length > 1 ? "s" : ""}, then saving…`, null, null, 60000);
+      try { await renderAll(designs, new Set(undrawn.map((d) => d.uid))); } catch { /* saved without them below, and said so */ }
+      await new Promise((r) => setTimeout(r, 50));
+      return latestSave.current && latestSave.current();
+    }
+    saveDrawTry.current = false;
+    const list = want.filter(drawn);
     if (!list.length) return;
+    const left = designs.length - list.length;
+    if (left) showToast(locked.length
+      ? `Saving the ${list.length} locked designs. ${left} unlocked ${left > 1 ? "aren't" : "isn't"} sent: lock ${left > 1 ? "them" : "it"} to include ${left > 1 ? "them" : "it"}.`
+      : `Saving ${list.length} designs. ${left} couldn't be drawn.`, null, null, 12000);
     const token = shareToken || shareToken_();
     if (!shareToken) setShareToken(token);
     setSave({ state: "saving", url: shareUrl(token), step: "Getting the pages ready…" });
