@@ -938,7 +938,7 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
 
   const pic = (pg, p) => pg.products.find((x) => x.product === p);
   const baseOf = (pg) => (pg.products.find((x) => x.base) || pg.products[0] || {}).product || pg.baseProduct || "Driver";
-  const isCustom = (pg) => pg.products.length <= 1;   // custom art: we draw it on any product they ask for
+  const isCustom = (pg) => (pg.custom != null ? pg.custom : pg.products.length <= 1);   // custom art: we draw it on any product they ask for (older pictures: guessed from how many products it has)
   const productsOf = (pg) => [...ALL_PRODUCTS, ...pg.products.map((x) => x.product).filter((p) => !ALL_PRODUCTS.includes(p))];
   const can = (pg, p) => !!pic(pg, p) || isCustom(pg);
   const picked = (pg) => sel[pg.letter] || [baseOf(pg)];

@@ -1514,7 +1514,7 @@ function HeadcoverStudioInner() {
             const send = async (pic) => {
               const fd = new FormData();
               fd.append("key", job.sessionKey); fd.append("batch", job.batch); fd.append("letter", pic.letter || "");
-              fd.append("product", pic.product); fd.append("name", pic.name || ""); fd.append("base", pic.base ? "1" : "0");
+              fd.append("product", pic.product); fd.append("name", pic.name || ""); fd.append("base", pic.base ? "1" : "0"); fd.append("custom", pic.custom ? "1" : "0");   // custom art can go on any product; a studio design only where it was drawn
               fd.append("designs", String(job.designs || "")); fd.append("ver", job.ver || "");   // how many designs this save has: the portal knows when it's all up
               fd.append("file", pic.blob, "picture.jpg");
               await axios.post(`${API_ROOT}/headcover-studio/design-picture`, fd, cfg);
@@ -1741,7 +1741,7 @@ function HeadcoverStudioInner() {
               r.canvas.width = r.canvas.height = 0; if (r.flat) r.flat.width = r.flat.height = 0;   // only the finished picture is kept
             }
           }
-          if (page) { pics.push({ letter, product: p, base: p === src.product, name: title, blob: await toJpeg(page) }); page.width = page.height = 0; }
+          if (page) { pics.push({ letter, product: p, base: p === src.product, custom: src.kind === "custom", name: title, blob: await toJpeg(page) }); page.width = page.height = 0; }
         } catch (e) { console.warn("[HeadcoverStudio] picture skipped", p, e); }
       }
       // this design's pictures start going up now, while the next ones are drawn

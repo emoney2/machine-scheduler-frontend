@@ -2055,17 +2055,21 @@ export function createStudio({ materials, furs, templates, proofs }) {
   }
   // the plate's size and place (template px): centred on the logo spot, sized to the panel
   function plateBox(T, P) {
-    const ppi = T.pxPerInch || 60, F = frontPanel(T), L = T.logo, cx = L.x + L.w / 2, cy = L.y + L.h / 2;
+    const ppi = T.pxPerInch || 60, F = frontPanel(T), L = T.logo, cx = L.x + L.w / 2;
+    // mallets: the plate sits 1/2" lower on the closed front than the logo spot (Justin, Dec 3)
+    const cy = L.y + L.h / 2 + (/^(Mallet|Center Shaft Mallet|DF3 Mallet)$/.test(T.product) ? 0.5 * ppi : 0);
     const B = T._lo || T, k = T.w / B.w, D = panelDistance(B), yi = Math.round(cy / k);
     let a = B.w, b = -1; for (let x = 0; x < B.w; x++) if (D[yi * B.w + x] > 0) { if (x < a) a = x; b = x; }
     const pw = b > a ? ((b - a) * k) / ppi : F.box.w / ppi, prod = T.product;
     const asp = LOGO.canvas ? LOGO.canvas.width / LOGO.canvas.height : 1;   // logo width / height
     // blade / mid mallet: always the vertical plate on top; a wide logo is turned 90° to run along it
     const along = /^(Blade|Mid Mallet|Alignment Stick Cover)$/.test(prod);
-    const orient = along ? "v" : P.orient || (asp >= 1 ? "h" : "v"), rot = along && asp >= 1 ? 90 : 0;
+    // blade / mid mallet top: turned 180° so it reads the right way up from the golfer's side (Justin, Dec 3)
+    const flip = /^(Blade|Mid Mallet)$/.test(prod) ? 180 : 0;
+    const orient = along ? "v" : P.orient || (asp >= 1 ? "h" : "v"), rot = (along && asp >= 1 ? 90 : 0) + flip;
     const [w, h] = PLATE_SIZES[orient];
     const m = 0.3, r = RIVET_DIA_IN / 2;                             // screw centres 0.3" in from the edges
-    const pw2 = rot ? h : w, ph2 = rot ? w : h;   // the plate as the (turned) logo sees it; the logo keeps its own proportions
+    const pw2 = rot % 180 ? h : w, ph2 = rot % 180 ? w : h;   // the plate as the (turned) logo sees it; the logo keeps its own proportions
     // the logo sits clear of the screw heads: between the left and right pairs, or between the top and bottom pairs,
     // whichever lets it be bigger (a tall logo on an upright plate goes between top and bottom)
     const gap = 2 * (m + r + 0.06), fit = (aw, ah) => { let fw = Math.min(aw, ah * asp); return [fw, fw / asp]; };
@@ -2614,6 +2618,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       // handles match the design: a camo's darkest colour, the circle patch's bottom patch; otherwise the second leather
       const sec = (sp.kind === "stockcamo" || sp.kind === "camo") && own.length ? own.reduce((a, b) => (lum(b.rgb) < lum(a.rgb) ? b : a))
         : sp.kind === "patch" && sp.roles[1] ? sp.roles[1].mat
+        : sp.kind === "number" && sp.roles.find((r) => r.label === "Stripe") ? sp.roles.find((r) => r.label === "Stripe").mat   // Old School: the stripe's leather (Justin, Dec 3)
         : picks.map(smoothFor).find((m) => m.id !== body.id && dE(m.rgb, body.rgb) > 30) || (isLight(body) ? NAVY : WHITE);
       sp.roles = [...sp.roles, { label: "Handles", mat: sec }];
     });
@@ -2951,7 +2956,8 @@ export function createStudio({ materials, furs, templates, proofs }) {
     // "Handles" (wine tote) is a proof-only part: kept out of the design's own colours
     const r = spec.roles.filter((x) => x.label !== "Handles").map((x) => x.mat);
     // circle patch: the handles are always the bottom patch's leather (designs saved earlier kept the second pick)
-    const handleRole = spec.kind === "patch" && r[1] && spec.roles.some((x) => x.label === "Handles") ? { label: "Handles", mat: r[1] } : spec.roles.find((x) => x.label === "Handles");
+    const stripeRole = spec.kind === "number" && spec.roles.some((x) => x.label === "Handles") ? spec.roles.find((x) => x.label === "Stripe") : null;   // Old School: handles always match the stripe
+    const handleRole = spec.kind === "patch" && r[1] && spec.roles.some((x) => x.label === "Handles") ? { label: "Handles", mat: r[1] } : stripeRole ? { label: "Handles", mat: stripeRole.mat } : spec.roles.find((x) => x.label === "Handles");
     await Promise.all([ensureTiles([...r, fur, WHITE, BLACK, NAVY, ...(handleRole ? [handleRole.mat] : [])]), loadTemplateAssets(T), P && !flatDpi ? loadProofAssets(P) : null]);
     if (spec.kind === "custom") return renderCustom(T, P, spec, fur, flatDpi);
     if (flatDpi) T = await hiTemplate(T60, flatDpi);
