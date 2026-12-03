@@ -1129,6 +1129,12 @@ function HeadcoverStudioInner() {
     setDesignNo(st.designNo || null);
     setOrders(st.orders || {});
     const list = (x.designs || []).map((d) => { const sp = unpackSpec(d.spec, S.matById); return { uid: uid(), spec: sp, orig: (d.orig && unpackSpec(d.orig, S.matById)) || sp, locked: d.locked, order: d.order || null, letter: d.letter || null }; }).filter((d) => d.spec);
+    // designs added from another product used to copy that product's logo nudge (the Driver's ⅛" left, ⅜" down landed on the
+    // Mid Mallet too). A nudge identical to one on the same design on another product was copied, not set: drop it.
+    list.forEach((d) => { const a = d.spec.logoAt; if (!a) return;
+      const twin = d.spec.product !== "Driver" && list.find((o) => o.spec.product === "Driver" && o.spec.kind === d.spec.kind
+        && o.spec.logoAt && o.spec.logoAt.dx === a.dx && o.spec.logoAt.dy === a.dy);
+      if (twin) { d.spec = { ...d.spec, logoAt: undefined }; d.orig = { ...d.orig, logoAt: undefined }; } });
     setSessionId(x.id);
     setDesigns(list); setIdx(0); setView("review"); setEditing(false);
     setStatus(`Opened “${x.name}” · ${list.length} designs`);
