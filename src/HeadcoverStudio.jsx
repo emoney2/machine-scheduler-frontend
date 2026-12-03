@@ -1634,7 +1634,9 @@ function HeadcoverStudioInner() {
       document.body.appendChild(frame);
       timer = setTimeout(() => finish(false), 20 * 60 * 1000);   // a design that won't open: move on
     });
-    const start = setTimeout(async () => {
+    // one Studio tab does the redrawing: a second tab opened to work on another club doesn't repeat it (or slow down)
+    const oneTab = (fn) => (navigator.locks && navigator.locks.request ? navigator.locks.request("hcs-redraw", { ifAvailable: true }, (lock) => (lock ? fn() : null)) : fn());
+    const start = setTimeout(() => oneTab(async () => {
       let todo = [];
       try {
         const r = await axios.get(`${API_ROOT}/portal/admin/stale-pictures`, { params: { ver: picturesVersion() }, withCredentials: true });
@@ -1649,7 +1651,7 @@ function HeadcoverStudioInner() {
       }
       if (live) setRefresh(null);
       runOutbox();
-    }, 20000);   // after the Studio has settled
+    }), 20000);   // after the Studio has settled
     return () => { live = false; clearTimeout(start); clearTimeout(timer); window.removeEventListener("message", onMsg); if (frame) frame.remove(); };
   }, [ready, runOutbox]);
   /* Never keep drawing with an old Studio: every minute (and when the window comes back) check the live version of the
