@@ -199,7 +199,7 @@ const KEEP = { tpl: LOW_MEM ? 3 : 60, proof: LOW_MEM ? 2 : 14 };
 const ASSET_USE = new Map(), ASSET_BUSY = new Map();   // template / proof -> last use; -> drawings using it now
 let ASSET_CLOCK = 0;
 const touchAsset = (o) => { if (o) ASSET_USE.set(o, ++ASSET_CLOCK); };
-const TPL_FIELDS = ["frameImg", "slotImgs", "furImg", "handlesImg", "quiltShadeImg", "stripeMaskImg", "osMaskImg", "plainImg", "quiltStitchImg", "camoMaskImg", "camoTile", "patternImgs", "paintImgs", "paintBox", "tartanImgs"];
+const TPL_FIELDS = ["frameImg", "slotImgs", "furImg", "handlesImg", "quiltShadeImg", "stripeMaskImg", "osMaskImg", "plainImg", "stitchOutImg", "stitchInImg", "quiltStitchImg", "camoMaskImg", "camoTile", "patternImgs", "paintImgs", "paintBox", "tartanImgs"];
 function unloadAsset(o) {
   o.ready = null;
   if (o.views) {   // a proof
@@ -232,6 +232,9 @@ function loadTemplateAssets(T) {
     T.stripeMaskImg = T.stripes ? await loadImg(dir + T.stripes.mask) : null;
     T.osMaskImg = T.oldSchool && T.oldSchool.mask ? await loadImg(dir + T.oldSchool.mask) : null;   // Old School kept to one piece (range finder flap)
     T.plainImg = T.plain ? await loadImg(dir + T.plain) : null;   // pieces kept plain leather (range finder gusset: no quilting, no pinstripes)
+    // scorecard / yardage book holders: the stitching, in a thread a shade darker than the leather it's sewn on
+    T.stitchOutImg = T.stitches && T.stitches.out ? await loadImg(dir + T.stitches.out) : null;
+    T.stitchInImg = T.stitches && T.stitches.in ? await loadImg(dir + T.stitches.in) : null;
     T.quiltStitchImg = T.quilt ? await loadImg(dir + T.quilt.stitch) : null;
     if (T.camotext) {   // Camo Text (Oakmont): panel mask, the camo tile and the block letter font
       T.camoMaskImg = await loadImg(dir + T.camotext.mask);
@@ -973,7 +976,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     let img = logoLayer(lw, lh, patternOrig(P) ? null : P.ink);
     if (STROKE && STROKE.width > 0) img = stroked(img, STROKE.color, STROKE.width * ppi).img;
     const cw = lw + P.gapX * ppi, ch = lh + P.gapY * ppi;
-    const ax = T.logo ? T.logo.x + T.logo.w / 2 : T.w / 2, ay = T.logo ? T.logo.y + T.logo.h / 2 : T.h / 2;
+    const ax = T.logo ? T.logo.x + T.logo.w / 2 : T.w / 2, ay = (T.logo ? T.logo.y + T.logo.h / 2 : T.h / 2) + ((T.pattern && T.pattern.shiftY) || 0) * ppi;   // shiftY (in): the grid moved up (-) or down
     const pc = makeCanvas(T.w, T.h), x = pc.getContext("2d"), R = Math.hypot(T.w, T.h);
     x.translate(ax, ay); if (T.logo && T.logo.rot) x.rotate((T.logo.rot * Math.PI) / 180);
     const nr = Math.ceil(R / ch) + 1, nc = Math.ceil(R / cw) + 1;
@@ -1668,6 +1671,11 @@ export function createStudio({ materials, furs, templates, proofs }) {
   }
   // zigzag thread is tonal: matched to the leather it sews down, only just darker, so it blends in from arm's length
   // (white leather gets a very light grey). Its little shadow is just as soft on light leathers.
+  function tintDraw(ctx, T, img, color) {   // a mask drawn in one colour
+    const c = makeCanvas(T.w, T.h), x = c.getContext("2d");
+    x.drawImage(img, 0, 0, T.w, T.h); x.globalCompositeOperation = "source-in"; x.fillStyle = color; x.fillRect(0, 0, T.w, T.h);
+    ctx.drawImage(c, 0, 0); freeCanvas(c);
+  }
   function tonalThread(rgb) { const L = lum(rgb), k = L > 0.75 ? 0.955 : L > 0.45 ? 0.92 : L > 0.2 ? 0.86 : 0.8; return rgbToHex(rgb.map((v) => v * k)); }
   function threadShadow(rgb) { const L = lum(rgb); return `rgba(0,0,0,${L > 0.75 ? 0.07 : L > 0.45 ? 0.12 : 0.22})`; }
   function zigzagRing(x, cx, cy, rIn, rOut, per) {
@@ -2177,6 +2185,8 @@ export function createStudio({ materials, furs, templates, proofs }) {
       });
     }
     if (T.frameImg) ctx.drawImage(T.frameImg, 0, 0);
+    if (T.stitchOutImg && mats[0]) tintDraw(ctx, T, T.stitchOutImg, tonalThread(mats[0].rgb));   // outside: a shade darker than the leather
+    if (T.stitchInImg) tintDraw(ctx, T, T.stitchInImg, tonalThread((T.stitches && T.stitches.inRgb) || [23, 23, 23]));   // inside: a shade darker than the black lining
     if (T.furImg && opts.fur) maskFill(ctx, T, T.furImg, matStyle(ctx, opts.fur, ppi), true);
     if (T.handlesImg) maskFill(ctx, T, T.handlesImg, matStyle(ctx, opts.handles || mats[0], ppi), false);
     if (T.patch && opts.patch) drawPatch(ctx, T, opts.patch, ppi);
@@ -2658,6 +2668,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     H2.stripeMaskImg = up(T.stripeMaskImg, "mask");
     H2.osMaskImg = up(T.osMaskImg, "mask");
     H2.plainImg = up(T.plainImg, "mask");
+    H2.stitchOutImg = up(T.stitchOutImg, "mask"); H2.stitchInImg = up(T.stitchInImg, "mask");
     H2.camoMaskImg = up(T.camoMaskImg, "mask");
     H2.camoTile = T.camoTile;
     H2.patternImgs = T.patternImgs ? { all: up(T.patternImgs.all, "mask"), front: up(T.patternImgs.front, "mask"), back: T.patternImgs.back ? up(T.patternImgs.back, "mask") : null, marks: T.patternImgs.marks ? up(T.patternImgs.marks, "mask") : null } : null;
@@ -2943,7 +2954,9 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const T60 = T;
     const P = proofs.find((p) => p.name === T.product);
     // "Handles" (wine tote) is a proof-only part: kept out of the design's own colours
-    const r = spec.roles.filter((x) => x.label !== "Handles").map((x) => x.mat), handleRole = spec.roles.find((x) => x.label === "Handles");
+    const r = spec.roles.filter((x) => x.label !== "Handles").map((x) => x.mat);
+    // circle patch: the handles are always the bottom patch's leather (designs saved earlier kept the second pick)
+    const handleRole = spec.kind === "patch" && r[1] && spec.roles.some((x) => x.label === "Handles") ? { label: "Handles", mat: r[1] } : spec.roles.find((x) => x.label === "Handles");
     await Promise.all([ensureTiles([...r, fur, WHITE, BLACK, NAVY, ...(handleRole ? [handleRole.mat] : [])]), loadTemplateAssets(T), P && !flatDpi ? loadProofAssets(P) : null]);
     if (spec.kind === "custom") return renderCustom(T, P, spec, fur, flatDpi);
     if (flatDpi) T = await hiTemplate(T60, flatDpi);
