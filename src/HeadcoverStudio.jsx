@@ -181,6 +181,17 @@ function LogoColors({ palette, map, picks, onChange, extra }) {
 
 let UID = 0;
 const uid = () => `d${++UID}`;
+// course photos can come in huge (one Promontory photo was 190 MB), which made the saved session too big for Drive:
+// anything over 3 MB becomes a 5000 px JPEG, still well past 300 dpi on any cover
+async function shrinkPhoto(b) {
+  if (!b || b.size < 3 * 1024 * 1024) return b;
+  try {
+    const im = await createImageBitmap(b), k = Math.min(1, 5000 / Math.max(im.width, im.height));
+    const c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+    c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+    return (await new Promise((r) => c.toBlob(r, "image/jpeg", 0.88))) || b;
+  } catch { return b; }
+}
 // custom art designs: where the art is in its life
 const ART_STATUS = { sketch: "Sketch", progress: "Art in progress", final: "Final art" };
 const loadImage = (src) => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error("That picture couldn't be opened.")); im.src = src; });
@@ -403,7 +414,7 @@ function HeadcoverStudioInner() {
     photoBlobs.current = new Map();
     for (const [id, b] of Object.entries(photos || {})) {
       if (!b) continue;
-      try { await S.setCourse(b, id); photoBlobs.current.set(id, b); } catch { /* unreadable: that cover falls back to the setup photo */ }
+      try { const sb = await shrinkPhoto(b); await S.setCourse(sb, id); photoBlobs.current.set(id, sb); } catch { /* unreadable: that cover falls back to the setup photo */ }
     }
   };
 
@@ -1071,6 +1082,7 @@ function HeadcoverStudioInner() {
   const loadCourse = async (file, quiet) => {
     if (!file) { await S.setCourse(null); courseBlob.current = null; setCourseInfo(null); return; }
     try {
+      file = await shrinkPhoto(file);
       const r = await S.setCourse(file);
       courseBlob.current = file;
       setCourseInfo((old) => { if (old) URL.revokeObjectURL(old.url); return { url: URL.createObjectURL(file), ...r }; });
@@ -1084,9 +1096,10 @@ function HeadcoverStudioInner() {
   const setPaint = (patch) => cur && liveSpec({ ...cur.spec, paint: { ...PAINT_DEFAULT, ...(cur.spec.paint || {}), ...patch } });
   const setLook = (patch) => cur && setPaint({ look: { ...((cur.spec.paint || {}).look || {}), ...patch } });
   // this cover only: its own clubhouse / course photo (a Copy of a painted cover with a different picture)
-  const changePhoto = async (file) => {
-    if (!file || !cur) return;
+  const changePhoto = async (pick) => {
+    if (!pick || !cur) return;
     try {
+      const file = await shrinkPhoto(pick);
       const id = uuid();
       await S.setCourse(file, id);
       photoBlobs.current.set(id, file);
@@ -1873,20 +1886,9 @@ function HeadcoverStudioInner() {
       }
       // the whole session, so the design number opens it again later on any device
       const toUrl = (b) => (b ? new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }) : null);
-      // course photos straight off a phone or camera can be 10 MB+ each, which made the saved session too big for Drive
-      // ("Session missing or too big"): a big photo goes up as a 5000 px JPEG, still well past 300 dpi on any cover
-      const shrink = async (b) => {
-        if (!b || b.size < 3 * 1024 * 1024) return b;
-        try {
-          const im = await createImageBitmap(b), k = Math.min(1, 5000 / Math.max(im.width, im.height));
-          const c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
-          c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
-          return (await new Promise((r) => c.toBlob(r, "image/jpeg", 0.88))) || b;
-        } catch { return b; }
-      };
       job.session = JSON.stringify({ v: 1, name, thumb: designs[0] && designs[0].thumb ? designs[0].thumb : null,
-        logo: await toUrl(logoBlob.current || logo), course: await toUrl(await shrink(courseBlob.current)),
-        photos: Object.fromEntries(await Promise.all(Object.entries(usedPhotos(designs)).map(async ([k, b]) => [k, await toUrl(await shrink(b))]))),
+        logo: await toUrl(logoBlob.current || logo), course: await toUrl(await shrinkPhoto(courseBlob.current)),
+        photos: Object.fromEntries(await Promise.all(Object.entries(usedPhotos(designs)).map(async ([k, b]) => [k, await toUrl(await shrinkPhoto(b))]))),
         settings: { logoMap: S.logoMap(), slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken: token },
         designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: letters[d.uid] || d.letter || null })) });
       const firstPick = await unparked(list[0]);   // the picture on the Designs list
