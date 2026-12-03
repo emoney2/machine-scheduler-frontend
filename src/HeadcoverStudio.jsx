@@ -1771,6 +1771,7 @@ function HeadcoverStudioInner() {
      get finished pictures, never the patterns. */
   const drawProductPictures = async (list, letters, token, name, onStep) => {
     const batch = String(Date.now()), pics = [];
+    let queued = 0;   // pictures handed to the upload queue so far (the top bar's percentage)
     // 1200 px wide so the How it's made strip under each picture stays readable on a phone
     const toJpeg = (cv) => new Promise((r) => { const k = Math.min(1, 1200 / cv.width), c = document.createElement("canvas");
       c.width = Math.round(cv.width * k); c.height = Math.round(cv.height * k);
@@ -1782,7 +1783,7 @@ function HeadcoverStudioInner() {
     const covers = [...S.products].sort((a, b) => (PORTAL_ORDER.indexOf(a) + 99) % 99 - (PORTAL_ORDER.indexOf(b) + 99) % 99);
     for (const [di, d] of list.entries()) {
       if (onStep) onStep(di + 1, list.length);
-      setPortalQ({ club: name, drawn: di, total: list.length, drawing: true });
+      setPortalQ({ club: name, drawn: di, total: list.length, drawing: true, queued });
       const src = d.spec, letter = letters[d.uid], title = designTitle(src);
       pics.length = 0;
       for (const p of [src.product, ...covers.filter((x) => x !== src.product)]) {
@@ -1802,9 +1803,9 @@ function HeadcoverStudioInner() {
         } catch (e) { console.warn("[HeadcoverStudio] picture skipped", p, e); }
       }
       // this design's pictures start going up now, while the next ones are drawn
-      if (pics.length) { await putJob({ id: uuid(), type: "pictures", createdAt: Date.now(), club: name, sessionKey: token, batch, designs: list.length, ver: picturesVersion(), pics: [...pics], status: "waiting" }); refreshOutbox(); runOutbox(); }
+      if (pics.length) { await putJob({ id: uuid(), type: "pictures", createdAt: Date.now(), club: name, sessionKey: token, batch, designs: list.length, ver: picturesVersion(), pics: [...pics], status: "waiting" }); queued += pics.length; refreshOutbox(); runOutbox(); }
     }
-    setPortalQ({ club: name, drawn: list.length, total: list.length, drawing: false });
+    setPortalQ({ club: name, drawn: list.length, total: list.length, drawing: false, queued });
   };
 
   const latestSave = useRef(null);
@@ -1872,9 +1873,20 @@ function HeadcoverStudioInner() {
       }
       // the whole session, so the design number opens it again later on any device
       const toUrl = (b) => (b ? new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }) : null);
+      // course photos straight off a phone or camera can be 10 MB+ each, which made the saved session too big for Drive
+      // ("Session missing or too big"): a big photo goes up as a 5000 px JPEG, still well past 300 dpi on any cover
+      const shrink = async (b) => {
+        if (!b || b.size < 3 * 1024 * 1024) return b;
+        try {
+          const im = await createImageBitmap(b), k = Math.min(1, 5000 / Math.max(im.width, im.height));
+          const c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+          c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+          return (await new Promise((r) => c.toBlob(r, "image/jpeg", 0.88))) || b;
+        } catch { return b; }
+      };
       job.session = JSON.stringify({ v: 1, name, thumb: designs[0] && designs[0].thumb ? designs[0].thumb : null,
-        logo: await toUrl(logoBlob.current || logo), course: await toUrl(courseBlob.current),
-        photos: Object.fromEntries(await Promise.all(Object.entries(usedPhotos(designs)).map(async ([k, b]) => [k, await toUrl(b)]))),
+        logo: await toUrl(logoBlob.current || logo), course: await toUrl(await shrink(courseBlob.current)),
+        photos: Object.fromEntries(await Promise.all(Object.entries(usedPhotos(designs)).map(async ([k, b]) => [k, await toUrl(await shrink(b))]))),
         settings: { logoMap: S.logoMap(), slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken: token },
         designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: letters[d.uid] || d.letter || null })) });
       const firstPick = await unparked(list[0]);   // the picture on the Designs list
@@ -2514,9 +2526,16 @@ function HeadcoverStudioInner() {
           const up = picsLeft.reduce((a, x) => a + x.n, 0), drawing = portalQ && portalQ.drawing;
           if (!drawing && !up) return portalQ ? <div className="status portalq done" title="Every picture of the last save is in the Client Portal">✓ Portal up to date</div> : null;
           const who = (drawing && portalQ.club) || (picsLeft[0] && picsLeft[0].club) || "";
+          // how far along: pictures uploaded out of all this save will make (estimated from the designs drawn so far)
+          let pct = null;
+          if (portalQ && portalQ.queued) {
+            const mine = (picsLeft.find((x) => x.club === portalQ.club) || {}).n || 0;
+            const est = drawing && portalQ.drawn ? (portalQ.queued / portalQ.drawn) * portalQ.total : portalQ.queued;
+            pct = Math.max(0, Math.min(99, Math.floor(((portalQ.queued - mine) / Math.max(est, 1)) * 100)));
+          }
           return (
             <div className="status portalq" title="Keep this tab open until it's done. The customer sees each design as its pictures arrive.">
-              ⬆ Portal{who ? ` · ${who}` : ""}{drawing ? ` · drawing design ${portalQ.drawn + 1} of ${portalQ.total}` : ""}{up ? ` · ${up} picture${up === 1 ? "" : "s"} uploading` : ""} · keep this tab open
+              ⬆ Portal{who ? ` · ${who}` : ""}{pct != null ? ` · ${pct}%` : ""}{drawing ? ` · drawing design ${portalQ.drawn + 1} of ${portalQ.total}` : ""}{up ? ` · ${up} picture${up === 1 ? "" : "s"} uploading` : ""} · keep this tab open
             </div>
           );
         })()}
