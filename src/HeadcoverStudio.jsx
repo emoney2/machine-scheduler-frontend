@@ -959,8 +959,8 @@ function HeadcoverStudioInner() {
                 {opt("trim", "Trim to the pattern", "A normal cover: the art is cut off at the seams")}
                 {opt("custom", "Custom pattern", "The whole cover gets a new shape: quote as a custom build")}
               </div>
-              <div className="small">{eff === "addon" ? "The circled pieces are sewn into the seam. The page shows the flat art (no 3D) and the order form flags the up-charge."
-                : eff === "custom" ? "New cover shape. The page shows the flat art (no 3D) and the order form flags it to quote." : "Trimmed at the seams: a normal cover with a 3D proof."}</div>
+              <div className="small">{eff === "addon" ? "The pieces past the pattern are sewn into the seam. The page shows your uploaded file (no 3D) and the order form flags the up-charge."
+                : eff === "custom" ? "New cover shape. The page shows your uploaded file (no 3D) and the order form flags it to quote." : "Trimmed at the seams: a normal cover with a 3D proof."}</div>
             </div>
           );
         })()}

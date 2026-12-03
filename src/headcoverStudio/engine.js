@@ -2770,20 +2770,15 @@ export function createStudio({ materials, furs, templates, proofs }) {
   }
   // what a custom design is made as: "addon" / "custom" (art past the pattern) or "" (a normal cover; "trim" = cut to it)
   const customShapeOf = (C, pieces) => (C.shape === "trim" ? "" : C.shape === "addon" || C.shape === "custom" ? C.shape : pieces && pieces.length ? "addon" : "");
-  // the page for a custom shape: the flat art large, the standard cover outline dashed over it, and a short note
-  function shapePage(T, flat, pieces, shape) {
+  // the page for a custom shape: the uploaded file itself, large and centred under the product name (no template,
+  // no cut lines, nothing circled); before the file has loaded, the flat
+  function shapePage(T, img, flat) {
     const W = 1536, H = 1024, c = makeCanvas(W, H), x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, W, H);
-    const k = Math.min((W - 120) / flat.width, (H - 200) / flat.height), fw = flat.width * k, fh = flat.height * k, ox = (W - fw) / 2, oy = 110;
-    x.drawImage(flat, ox, oy, fw, fh);
-    const B = T._lo || T, M = patternInside(T), s = fw / B.w;   // pieces outside the standard pattern, ringed
-    x.save(); x.strokeStyle = "#c0392b"; x.lineWidth = 3; x.setLineDash([10, 7]);
-    pieces.forEach((p) => { x.beginPath(); x.ellipse(ox + (p.x + p.w / 2) * s, oy + (p.y + p.h / 2) * s, (p.w / 2) * s + 14, (p.h / 2) * s + 14, 0, 0, Math.PI * 2); x.stroke(); });
-    x.restore();
+    const src = img || flat, sw = src.width || src.naturalWidth, sh = src.height || src.naturalHeight;
+    const k = Math.min((W - 160) / sw, (H - 170) / sh), fw = sw * k, fh = sh * k;
+    x.imageSmoothingQuality = "high"; x.drawImage(src, (W - fw) / 2, 110 + (H - 150 - fh) / 2, fw, fh);
     x.fillStyle = "#1a1a1a"; x.font = "600 30px Helvetica, Arial, sans-serif"; x.textBaseline = "top";
     x.fillText(T.product.toUpperCase(), 60, 30);
-    x.fillStyle = "#8a8378"; x.font = "400 20px Helvetica, Arial, sans-serif";
-    x.fillText(shape === "custom" ? "Custom pattern · the cover is cut to this shape · 3D preview not available for custom shapes"
-      : "Custom shape · the circled pieces are sewn into the seam and stand off the cover · 3D preview not available for custom shapes", 60, 68);
     return c;
   }
   /* Add-on pieces in 3D: each piece (an ear) is sewn into a seam, so where it meets the cut line is known on the flat.
@@ -2932,9 +2927,9 @@ export function createStudio({ materials, furs, templates, proofs }) {
     if (T.frameImg) { x.globalCompositeOperation = "multiply"; x.drawImage(T.frameImg, 0, 0); x.globalCompositeOperation = "source-over"; }   // cut lines over the art (the frame's white doesn't hide art past the pattern)
     if (flatDpi) return { flat, dpi: T.pxPerInch || 60 };
     const outside = { pieces: pieces.length, shape };
-    // add-on pieces / custom pattern: the page is the flat art with the pieces circled (flat, not 3D).
+    // add-on pieces / custom pattern: the page is the uploaded file as it is (flat, not 3D).
     // addonLayer() can draw add-on pieces in 3D if that's wanted again: renderProof(P, flat, fur, null, furMaskOf(T, flat), addonLayer(P, T, art, pieces))
-    if (shape) { const canvas = shapePage(T, flat, pieces, shape); return { flat, canvas, proof: canvas, outside }; }
+    if (shape) { const canvas = shapePage(T, img, flat); return { flat, canvas, proof: canvas, outside }; }
     const canvas = P ? renderProof(P, flat, fur, null, furMaskOf(T, flat)) : flat;
     return { flat, canvas, proof: canvas, outside };
   }
