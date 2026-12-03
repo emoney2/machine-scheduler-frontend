@@ -811,7 +811,7 @@ function HeadcoverStudioInner() {
     }));
   };
   /* Add products: the same design (style, colours, options) on other products, as new pages right after this one */
-  const SAME_KEYS_SKIP = new Set(["tpl", "product", "design", "name", "roles", "kind", "cw", "numberSlot", "custom"]);
+  const SAME_KEYS_SKIP = new Set(["tpl", "product", "design", "name", "roles", "kind", "cw", "numberSlot", "custom", "logoAt"]);
   const sameDesignOn = (src, cand) => {   // cand: the plan's version of this design on the other product
     const roles = cand.roles.map((r, i) => { const m = src.roles.find((q) => q.label === r.label) || src.roles[i]; return m && m.mat ? { ...r, mat: m.mat } : r; });
     const sp = { ...cand, roles };
