@@ -1471,7 +1471,20 @@ function HeadcoverStudioInner() {
   // company or a code past 14 days falls back to the PDF
   const shareUrl = (t) => `https://jrclientportal.com/d/${t}`;
   const [outbox, setOutbox] = useState([]);   // saves waiting to go up (no internet, or a folder to pick)
-  const refreshOutbox = useCallback(async () => { try { setOutbox((await listJobs()).filter((j) => j.type !== "pictures").map((j) => ({ id: j.id, club: j.club, status: j.status, n: j.designs.length, error: j.error, flatsPending: j.flatsPending }))); } catch { /* storage unavailable */ } }, []);
+  const [portalQ, setPortalQ] = useState(null);   // the save going up to the Client Portal: { club, drawn, total, drawing }
+  const [picsLeft, setPicsLeft] = useState([]);   // [{ club, n }] portal pictures still to upload, per club
+  useEffect(() => {   // "Portal up to date" shows for a minute after the last picture is up
+    if (!portalQ || portalQ.drawing || picsLeft.length) return undefined;
+    const t = setTimeout(() => setPortalQ(null), 60000);
+    return () => clearTimeout(t);
+  }, [portalQ, picsLeft]);
+  const refreshOutbox = useCallback(async () => { try {
+    const jobs = await listJobs();
+    setOutbox(jobs.filter((j) => j.type !== "pictures").map((j) => ({ id: j.id, club: j.club, status: j.status, n: j.designs.length, error: j.error, flatsPending: j.flatsPending })));
+    const left = new Map();
+    jobs.filter((j) => j.type === "pictures").forEach((j) => { const n = (j.pics || []).filter((x) => !x.done).length; if (n) left.set(j.club, (left.get(j.club) || 0) + n); });
+    setPicsLeft([...left].map(([club, n]) => ({ club, n })));
+  } catch { /* storage unavailable */ } }, []);
   const pendingCanvas = useRef(new Map());   // outbox design key -> its canvas, so a later save reuses the uploaded flat
   const saveRef = useRef(null); saveRef.current = save;
   // a cover for the customer's copy: the club's logo and name, from JR & Co.
@@ -1533,7 +1546,7 @@ function HeadcoverStudioInner() {
                 break;
               }
               await Promise.all(left.slice(i, i + 4).map(send));
-              await putJob(job);
+              await putJob(job); refreshOutbox();   // the top bar counts down
             }
             if (job.pics.every((x) => x.done)) await deleteJob(job.id);
           } catch (e) {
@@ -1732,6 +1745,7 @@ function HeadcoverStudioInner() {
     const covers = [...S.products].sort((a, b) => (PORTAL_ORDER.indexOf(a) + 99) % 99 - (PORTAL_ORDER.indexOf(b) + 99) % 99);
     for (const [di, d] of list.entries()) {
       if (onStep) onStep(di + 1, list.length);
+      setPortalQ({ club: name, drawn: di, total: list.length, drawing: true });
       const src = d.spec, letter = letters[d.uid], title = designTitle(src);
       pics.length = 0;
       for (const p of [src.product, ...covers.filter((x) => x !== src.product)]) {
@@ -1751,8 +1765,9 @@ function HeadcoverStudioInner() {
         } catch (e) { console.warn("[HeadcoverStudio] picture skipped", p, e); }
       }
       // this design's pictures start going up now, while the next ones are drawn
-      if (pics.length) { await putJob({ id: uuid(), type: "pictures", createdAt: Date.now(), club: name, sessionKey: token, batch, designs: list.length, ver: picturesVersion(), pics: [...pics], status: "waiting" }); runOutbox(); }
+      if (pics.length) { await putJob({ id: uuid(), type: "pictures", createdAt: Date.now(), club: name, sessionKey: token, batch, designs: list.length, ver: picturesVersion(), pics: [...pics], status: "waiting" }); refreshOutbox(); runOutbox(); }
     }
+    setPortalQ({ club: name, drawn: list.length, total: list.length, drawing: false });
   };
 
   const latestSave = useRef(null);
@@ -2447,6 +2462,16 @@ function HeadcoverStudioInner() {
         {outdated ? <button className="head-btn" onClick={() => window.location.reload()} title="A fix was pushed. Refresh to draw with it">↻ Studio updated, refresh</button> : null}
         {refresh ? <div className="status" title="Sent designs get the newest patterns in the Client Portal">Updating portal pictures {refresh.done + 1} of {refresh.total} ({refresh.current}{refresh.step ? `, ${refresh.step}` : ", opening"})</div> : null}
         <div className="status">{busy ? "Rendering…" : status}</div>
+        {(() => {   // the save going up to the Client Portal: what's drawn, what's still uploading
+          const up = picsLeft.reduce((a, x) => a + x.n, 0), drawing = portalQ && portalQ.drawing;
+          if (!drawing && !up) return portalQ ? <div className="status portalq done" title="Every picture of the last save is in the Client Portal">✓ Portal up to date</div> : null;
+          const who = (drawing && portalQ.club) || (picsLeft[0] && picsLeft[0].club) || "";
+          return (
+            <div className="status portalq" title="Keep this tab open until it's done. The customer sees each design as its pictures arrive.">
+              ⬆ Portal{who ? ` · ${who}` : ""}{drawing ? ` · drawing design ${portalQ.drawn + 1} of ${portalQ.total}` : ""}{up ? ` · ${up} picture${up === 1 ? "" : "s"} uploading` : ""} · keep this tab open
+            </div>
+          );
+        })()}
         <button className="head-btn" onClick={newSession}>+ New session</button>
         {!installed && <button className="head-btn" onClick={toggleFull} title={full ? "Exit full screen" : "Full screen"}>{full ? "✕ Exit full screen" : "⛶ Full screen"}</button>}
       </div>
