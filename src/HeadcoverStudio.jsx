@@ -1224,8 +1224,10 @@ function HeadcoverStudioInner() {
         return showToast("The save didn't finish, so no email went out. Check the save, then try again.");
       }
     }
-    await new Promise((r) => setTimeout(r, 4000));   // the portal pictures are queued right after the save
-    await until(async () => !(await listJobs()).length, 10 * 60 * 1000);
+    // wait for this club's own portal pictures (not other clubs' in the queue), and never more than 2 minutes
+    await new Promise((r) => setTimeout(r, 4000));
+    const mine = (j) => j.type === "pictures" && (j.club || "").trim().toLowerCase() === club.trim().toLowerCase();
+    await until(async () => !(await listJobs()).some(mine), 2 * 60 * 1000);
     try {
       const r = await axios.post(`${API_ROOT}/portal/admin/notify-designs`, {
         clubId: n.club.id, kind: n.kind, alertId: n.alertId || null, memberIds: ids,
