@@ -2777,8 +2777,8 @@ function HeadcoverStudioInner() {
           <div className="box custombox notify-box">
             <h3>{notify.kind === "changes" ? "Save and email the new version" : "Save and email them"}</h3>
             {!notify.people ? <div className="small" style={{ padding: "12px 0" }}>Finding who's on {club.trim()}…</div>
-              : !notify.club ? <div className="small" style={{ padding: "12px 0" }}>{club.trim()} isn't in the Client Portal yet. Save to customer folder adds them; then you can email.</div>
-              : !notify.people.length ? <div className="small" style={{ padding: "12px 0" }}>Nobody at {notify.club.name} has a login yet, so there's no one to email. Save to customer folder still puts the designs in their portal.</div>
+              : !notify.club ? <div className="small" style={{ padding: "12px 0" }}>{club.trim()} isn't in the Client Portal yet. Save without emailing adds them; then you can email.</div>
+              : !notify.people.length ? <div className="small" style={{ padding: "12px 0" }}>Nobody at {notify.club.name} has a login yet, so there's no one to email. Save without emailing still puts the designs in their portal.</div>
               : (
                 <>
                   <div className="small">Who should get "{notify.kind === "changes" ? "Your changes are ready" : "Your new designs are ready"}" at {notify.club.name}?</div>
@@ -2795,9 +2795,14 @@ function HeadcoverStudioInner() {
                 </>
               )}
             <div className="row" style={{ gap: 8, marginTop: 10 }}>
-              {notify.club && notify.people && notify.people.length ? (
-                <button className="primary" disabled={notify.sending || !notify.people.some((x) => x.checked)} onClick={sendNotify}>
-                  {notify.sending ? "Saving, then emailing…" : `Save and email ${notify.people.filter((x) => x.checked).length || ""}`.trim()}
+              {notify.club && notify.people && notify.people.some((x) => x.checked) ? (
+                <button className="primary" disabled={notify.sending} onClick={sendNotify}>
+                  {notify.sending ? "Saving, then emailing…" : `Save and email ${notify.people.filter((x) => x.checked).length}`}
+                </button>
+              ) : null}
+              {notify.people && !notify.sending ? (   // nobody to email, or nobody ticked: it still saves, so the portal gets the new version
+                <button className={notify.people.some((x) => x.checked) ? "" : "primary"} onClick={() => { setNotify(null); saveToFolder(); }}>
+                  Save without emailing
                 </button>
               ) : null}
               <button type="button" disabled={notify.sending} onClick={() => setNotify(null)}>Cancel</button>
