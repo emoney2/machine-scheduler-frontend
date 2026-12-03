@@ -2229,16 +2229,21 @@ export function createStudio({ materials, furs, templates, proofs }) {
         if (!a) continue;
         const u = uv[i * 2];
         if (u === 65535) { o[i * 4] = b[i * 4]; o[i * 4 + 1] = b[i * 4 + 1]; o[i * 4 + 2] = b[i * 4 + 2]; o[i * 4 + 3] = a; continue; }
-        let fx = (u * sx) | 0, fy = (uv[i * 2 + 1] * sy) | 0;
-        if (fx >= fw) fx = fw - 1;
-        if (fy >= fh) fy = fh - 1;
+        // bilinear: the flat is ~60 px per inch and the 3D view is drawn larger, so nearest-pixel sampling turned fine
+        // detail (patch lettering, grain) into speckle
+        let gx = u * sx - 0.5, gy = uv[i * 2 + 1] * sy - 0.5;
+        if (gx < 0) gx = 0; else if (gx > fw - 1.001) gx = fw - 1.001;
+        if (gy < 0) gy = 0; else if (gy > fh - 1.001) gy = fh - 1.001;
+        const fx = gx | 0, fy = gy | 0, tx = gx - fx, ty = gy - fy;
         const j = (fy * fw + fx) * 4;   // multiply the design over the grey shading
+        const j1 = j + 4, j2 = j + fw * 4, j3 = j2 + 4, w0 = (1 - tx) * (1 - ty), w1 = tx * (1 - ty), w2 = (1 - tx) * ty, w3 = tx * ty;
+        const fr = fd[j] * w0 + fd[j1] * w1 + fd[j2] * w2 + fd[j3] * w3, fgc = fd[j + 1] * w0 + fd[j1 + 1] * w1 + fd[j2 + 1] * w2 + fd[j3 + 1] * w3, fb = fd[j + 2] * w0 + fd[j1 + 2] * w1 + fd[j2 + 2] * w2 + fd[j3 + 2] * w3;
         // whites / near-whites: soften the grey shading by half so white reads white, not light grey (colours unchanged)
         // (not the fur lining: a light grey fur would otherwise come out white)
         const isFur = furMask && furMask[j >> 2] > 127, fk = isFur ? furK : 1;
-        const mn = Math.min(fd[j], fd[j + 1], fd[j + 2]), kw = isFur ? 0 : mn > 170 ? Math.min(1, (mn - 170) / 70) * 0.5 : 0;
+        const mn = Math.min(fr, fgc, fb), kw = isFur ? 0 : mn > 170 ? Math.min(1, (mn - 170) / 70) * 0.5 : 0;
         const s0 = b[i * 4] + (255 - b[i * 4]) * kw, s1 = b[i * 4 + 1] + (255 - b[i * 4 + 1]) * kw, s2 = b[i * 4 + 2] + (255 - b[i * 4 + 2]) * kw;
-        o[i * 4] = (s0 * fd[j] * fk) / 255; o[i * 4 + 1] = (s1 * fd[j + 1] * fk) / 255; o[i * 4 + 2] = (s2 * fd[j + 2] * fk) / 255; o[i * 4 + 3] = a;
+        o[i * 4] = (s0 * fr * fk) / 255; o[i * 4 + 1] = (s1 * fgc * fk) / 255; o[i * 4 + 2] = (s2 * fb * fk) / 255; o[i * 4 + 3] = a;
       }
       tmp.width = w; tmp.height = h; tx.putImageData(out, 0, 0); ctx.drawImage(tmp, x, y);
     });
