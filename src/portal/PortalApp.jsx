@@ -846,16 +846,17 @@ function SwapImg({ src, alt }) {
     </div>
   );
 }
-/* How many, in steps (6s, or 12s for custom art): minus, the number, plus. */
-function Qty({ value, step, onChange, label }) {
-  const n = Number(value) || 0;
+/* How many: the first tap of plus jumps to the minimum, then plus and minus go by 1; minus from the minimum goes back to 0. */
+function Qty({ value, min, onChange, label }) {
+  const n = Number(value) || 0, m = Math.max(1, min || 1);
+  const down = n <= m ? 0 : n - 1, up = n < m ? m : n + 1;
   return (
     <div className="pt-qtystep" role="group" aria-label={label}>
-      <button type="button" className="pt-sq" disabled={!n} aria-label={`${step} fewer`} onClick={() => onChange(String(Math.max(0, n - step) || ""))}>
+      <button type="button" className="pt-sq" disabled={!n} aria-label={n <= m ? "Remove" : "1 fewer"} onClick={() => onChange(down ? String(down) : "")}>
         −
       </button>
       <span aria-live="polite">{n}</span>
-      <button type="button" className="pt-sq" aria-label={`${step} more`} onClick={() => onChange(String(n + step))}>
+      <button type="button" className="pt-sq" aria-label={n < m ? `Add ${m}` : "1 more"} onClick={() => onChange(String(up))}>
         +
       </button>
     </div>
@@ -1218,7 +1219,7 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
                 <span className="pt-ord-prod">{p}</span>
                 {pic(pg, p) ? <img src={pic(pg, p).url} alt={`${names[k]} on a ${p}`} /> : <div className="pt-bone">{p} proof needed</div>}
                 {counts ? (
-                  <Qty value={(qty[pg.letter] || {})[p] || ""} step={ruleOf(pg).each} label={`How many ${p}`} onChange={(t) => setN(pg, p, t)} />
+                  <Qty value={(qty[pg.letter] || {})[p] || ""} min={ruleOf(pg).each} label={`How many ${p}`} onChange={(t) => setN(pg, p, t)} />
                 ) : null}
                 {counts && on.length > 1 ? (
                   <button type="button" className="pt-link" onClick={() => tapProduct(pg, p)}>
