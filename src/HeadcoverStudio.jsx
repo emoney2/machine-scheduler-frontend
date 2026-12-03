@@ -851,6 +851,19 @@ function HeadcoverStudioInner() {
     renderAll(list, new Set(add.map((d) => d.uid)));
     showToast(`Added ${add.map((d) => d.spec.product).join(", ")}.`);
   };
+  /* Copy: another variation of this design (a second printed cover with a different background, say), placed right
+     after it, locked so "Create new ones" keeps it, and opened for editing so the change can be made straight away. */
+  const copyDesign = () => {
+    if (!cur) return;
+    const at = designs.findIndex((d) => d.uid === cur.uid);
+    const spec = JSON.parse(JSON.stringify(cur.spec));
+    const copy = { uid: uid(), spec, orig: JSON.parse(JSON.stringify(cur.orig || cur.spec)), locked: true };
+    const list = [...designs.slice(0, at + 1), copy, ...designs.slice(at + 1)];
+    setDesigns(list); setIdx(at + 1); setEditing(true); setPickRole(null); setFlatView(false);
+    setStatus(`${list.length} designs`);
+    renderAll(list, new Set([copy.uid]));
+    showToast("Copy added right after it. Click a part to change its material.");
+  };
   /* Custom designs: the art is previewed right here (PNG / JPG / PSD) so each design shows up at once, while the
      full file goes up to Drive in the background, one at a time. Several files can be added together; a product
      named in the file name ("Hole7_Fairway.psd") is used, otherwise the one picked. */
@@ -1918,6 +1931,7 @@ function HeadcoverStudioInner() {
                     <div className="acts">
                       <button className={editing ? "on" : ""} onClick={() => { setEditing((v) => !v); setPickRole(null); }}>✎ Edit</button>
                       <button onClick={openAddProducts} title="Show this same design on other products (new pages right after this one)">＋ Products</button>
+                      <button onClick={copyDesign} title="Another version of this design (different background or colours), right after this one">⧉ Copy</button>
                       <button onClick={() => removeDesign(cur)}>🗑 Delete</button>
                       <button className={cur.locked ? "on lock" : "lock"} onClick={() => toggleLock(cur)}>{cur.locked ? "🔒 Locked" : "🔓 Lock"}</button>
                       <button onClick={() => setFlatView((v) => !v)}>{flatView ? "3D proof" : "Flat layout"}</button>
