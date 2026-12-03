@@ -425,3 +425,9 @@
 .hcs .club-ask-work button:disabled{cursor:default}
 .hcs .club-ask-work small{color:#666}
 .hcs .club-ask button.club-ask-quiet{background:none;border:0;color:#333;text-decoration:underline;min-height:0;padding:2px;font-size:13px;align-self:center}
+.hcs .notify-box{max-width:440px}
+.hcs .notify-people{display:flex;flex-direction:column;gap:6px;margin:10px 0}
+.hcs .notify-people label{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid #e3e3df;border-radius:6px;cursor:pointer}
+.hcs .notify-people input{width:18px;height:18px;margin-top:2px;flex:none}
+.hcs .notify-people span{display:flex;flex-direction:column;gap:1px}
+.hcs .notify-people small{color:#666;font-size:12px}

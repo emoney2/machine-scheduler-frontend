@@ -1192,6 +1192,53 @@ function HeadcoverStudioInner() {
   const [clubAsk, setClubAsk] = useState(null);
   const askLoaded = useRef(false);
   const askSaved = useRef(false);
+  const lastSavedNo = useRef(null);
+  /* "Save and email": pick who gets the email, then save, wait for the new version and its portal pictures, then send. */
+  const [notify, setNotify] = useState(null);   // { kind: new | changes, alertId, club, people, sending }
+  const openNotify = async (kind, alertId) => {
+    const name = club.trim();
+    if (!name) return showToast("Type the club name first.");
+    setNotify({ kind, alertId, people: null });
+    try {
+      const r = await axios.get(`${API_ROOT}/portal/admin/design-recipients`, { params: { club: name, alert: alertId || "" }, withCredentials: true });
+      setNotify({ kind, alertId, club: r.data.club, people: r.data.people });
+    } catch (e) {
+      setNotify(null);
+      showToast(e?.response?.data?.error || "Couldn't reach the Client Portal. Try again.");
+    }
+  };
+  const sendNotify = async () => {
+    const n = notify;
+    const ids = n.people.filter((x) => x.checked).map((x) => x.id);
+    if (!ids.length) return;
+    setNotify({ ...n, sending: true });
+    const until = async (ok, ms) => { const end = Date.now() + ms; while (!(await ok()) && Date.now() < end) await new Promise((r) => setTimeout(r, 2000)); return ok(); };
+    const needSave = n.kind === "new" || !askSaved.current;
+    if (needSave) {
+      askSaved.current = false;
+      lastSavedNo.current = null;
+      showToast(`Saving for ${n.club.name}. The email goes out once it's in their portal. Keep this tab open.`, null, null, 12000);
+      saveToFolder();
+      if (!(await until(() => askSaved.current && lastSavedNo.current, 10 * 60 * 1000))) {
+        setNotify({ ...n, sending: false });
+        return showToast("The save didn't finish, so no email went out. Check the save, then try again.");
+      }
+    }
+    await new Promise((r) => setTimeout(r, 4000));   // the portal pictures are queued right after the save
+    await until(async () => !(await listJobs()).length, 10 * 60 * 1000);
+    try {
+      const r = await axios.post(`${API_ROOT}/portal/admin/notify-designs`, {
+        clubId: n.club.id, kind: n.kind, alertId: n.alertId || null, memberIds: ids,
+        designNo: lastSavedNo.current || designNo || "",
+      }, { withCredentials: true });
+      showToast(`Emailed ${r.data.sent.join(", ")}: their ${n.kind === "changes" ? "updated" : "new"} designs are ready.`, null, null, 9000);
+      setNotify(null);
+      if (n.kind === "changes") setClubAsk(null);
+    } catch (e) {
+      setNotify({ ...n, sending: false });
+      showToast(e?.response?.data?.error || "Couldn't send the email. Try again.");
+    }
+  };
   const [askDone, setAskDone] = useState({});   // letters ticked off in the changes list
   /* Redraw a sent design's portal pictures (?design=D1042&redraw=1): once every page is drawn, the pictures for all
      products go up again from the outbox. Nothing else about the design changes. */
@@ -1548,6 +1595,7 @@ function HeadcoverStudioInner() {
           await deleteJob(job.id);
           show(job.id, { state: "done", ...r.data });
           askSaved.current = true;   // a club's change request is open: the new version is up
+          lastSavedNo.current = job.designNo || lastSavedNo.current;
           if (!(saveRef.current && saveRef.current.jobId === job.id)) showToast(`Saved ${job.club} to Drive.`);
         } catch (e) {
           if (isOffline(e)) { show(job.id, { state: "queued" }); break; }   // no connection: try again when it's back
@@ -1807,6 +1855,7 @@ function HeadcoverStudioInner() {
             <button onClick={dlSheet}>Download all</button>
             {shareToken && <button onClick={() => setSave({ state: "qr", url: shareUrl(shareToken), shared: true, designNo })} title="Show the customer's QR code again">QR code</button>}
             <button className="savebtn" onClick={() => saveToFolder()} title="Saves the locked designs (or all, if none are locked) as one PDF, a design per page, in the club's customer folder. Upload that PDF on the order form.">Save to customer folder</button>
+            <button className="savebtn savebtn-mail" onClick={() => openNotify("new")} title="Saves to their folder, then emails the people you pick that their designs are ready in their portal.">Save and email them</button>
           </div>
   );
   const emptyEl = <div className="empty-state"><div className="big">Every design is deleted.</div><button className="on" onClick={() => buildBatch({ next: true })}>Create new ones</button></div>;
@@ -2349,8 +2398,8 @@ function HeadcoverStudioInner() {
                 ) : (
                   <>
                     <p className="club-ask-tip">Make the changes, then press the button: it saves the new version to their folder and emails them once it's in their portal.</p>
-                    <button className="primary" disabled={!!clubAsk.sending} onClick={() => finishAsk(true)}>
-                      {clubAsk.sending ? "Saving, then emailing…" : `Save and email ${clubAsk.club || "them"} the new version`}
+                    <button className="primary" onClick={() => openNotify("changes", clubAsk.id)}>
+                      Save and email the new version
                     </button>
                     <button className="club-ask-quiet" onClick={() => finishAsk(false)}>Done without emailing</button>
                   </>
@@ -2679,6 +2728,39 @@ function HeadcoverStudioInner() {
         </div>
       )}
 
+      {notify && (
+        <div className="modal" onClick={(e) => { if (e.target.classList.contains("modal") && !notify.sending) setNotify(null); }}>
+          <div className="box custombox notify-box">
+            <h3>{notify.kind === "changes" ? "Save and email the new version" : "Save and email them"}</h3>
+            {!notify.people ? <div className="small" style={{ padding: "12px 0" }}>Finding who's on {club.trim()}…</div>
+              : !notify.club ? <div className="small" style={{ padding: "12px 0" }}>{club.trim()} isn't in the Client Portal yet. Save to customer folder adds them; then you can email.</div>
+              : !notify.people.length ? <div className="small" style={{ padding: "12px 0" }}>Nobody at {notify.club.name} has a login yet, so there's no one to email. Save to customer folder still puts the designs in their portal.</div>
+              : (
+                <>
+                  <div className="small">Who should get "{notify.kind === "changes" ? "Your changes are ready" : "Your new designs are ready"}" at {notify.club.name}?</div>
+                  <div className="notify-people">
+                    {notify.people.map((x) => (
+                      <label key={x.id}>
+                        <input type="checkbox" checked={x.checked} disabled={notify.sending}
+                          onChange={(e) => setNotify((n) => ({ ...n, people: n.people.map((q) => (q.id === x.id ? { ...q, checked: e.target.checked } : q)) }))} />
+                        <span><b>{x.name || x.email}</b>{x.name ? <small>{x.email}</small> : null}{!x.signedIn ? <small>hasn't signed in yet</small> : null}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <div className="small">It saves first, then sends once the designs are in their portal. Keep this tab open.</div>
+                </>
+              )}
+            <div className="row" style={{ gap: 8, marginTop: 10 }}>
+              {notify.club && notify.people && notify.people.length ? (
+                <button className="primary" disabled={notify.sending || !notify.people.some((x) => x.checked)} onClick={sendNotify}>
+                  {notify.sending ? "Saving, then emailing…" : `Save and email ${notify.people.filter((x) => x.checked).length || ""}`.trim()}
+                </button>
+              ) : null}
+              <button type="button" disabled={notify.sending} onClick={() => setNotify(null)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
       {askName !== null && (
         <div className="modal" onClick={(e) => { if (e.target.classList.contains("modal")) setAskName(null); }}>
           <form className="box custombox" onSubmit={(e) => { e.preventDefault(); const v = askName.trim(); if (!v) return; setClub(v); setAskName(null); setTimeout(() => latestSave.current && latestSave.current(), 60); }}>
