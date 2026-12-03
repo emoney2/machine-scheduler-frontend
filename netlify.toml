@@ -1,6 +1,12 @@
 [build]
-  command = "npm ci && REACT_APP_ENGINE_VER=$(cat src/headcoverStudio/*.js | sha1sum | cut -c1-10) npm run build"
+  command = "npm ci && export REACT_APP_ENGINE_VER=$(cat src/headcoverStudio/*.js | sha1sum | cut -c1-10) && echo \"{\\\"ver\\\":\\\"$REACT_APP_ENGINE_VER\\\"}\" > public/engine-ver.json && npm run build"
   publish = "build"
+
+# the live Studio's drawing-code version: the portal and open Studios check it to never show an old design
+[[headers]]
+  for = "/engine-ver.json"
+  [headers.values]
+    Cache-Control = "no-store"
 
 [build.environment]
   REACT_APP_GMAIL_AUTHUSER = "justin.eckard@jrcogolf.com"

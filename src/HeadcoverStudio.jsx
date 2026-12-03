@@ -1594,6 +1594,32 @@ function HeadcoverStudioInner() {
     }, 20000);   // after the Studio has settled
     return () => { live = false; clearTimeout(start); clearTimeout(timer); window.removeEventListener("message", onMsg); if (frame) frame.remove(); };
   }, [ready, runOutbox]);
+  /* Never keep drawing with an old Studio: every minute (and when the window comes back) check the live version of the
+     drawing code and the design files. When either changed, reload as soon as nobody is in the middle of something
+     (tab in the background, or no clicks or typing for 90 s); until then show a button to do it now. */
+  const [outdated, setOutdated] = useState(false);
+  useEffect(() => {
+    if (!ready || BG_REDRAW || !process.env.REACT_APP_ENGINE_VER) return undefined;
+    let live = true, lastInput = Date.now(), stale = false;
+    const mine = picturesVersion();
+    const touch = () => { lastInput = Date.now(); };
+    const maybeReload = () => { if (stale && (document.hidden || Date.now() - lastInput > 90000)) window.location.reload(); };
+    const check = async () => {
+      try {
+        const [e, d] = await Promise.all([
+          fetch(`/engine-ver.json?t=${Date.now()}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})),
+          axios.get(`${API_ROOT}/headcover-studio/data-key`, { withCredentials: true }).then((r) => r.data || {}),
+        ]);
+        if (live && e.ver && d.ver && `${d.ver}.${e.ver}` !== mine) { stale = true; setOutdated(true); }
+      } catch { /* offline: try again later */ }
+      maybeReload();
+    };
+    const onVis = () => { if (!document.hidden) check(); else maybeReload(); };
+    window.addEventListener("pointerdown", touch); window.addEventListener("keydown", touch);
+    document.addEventListener("visibilitychange", onVis);
+    const t = setInterval(check, 60000), t2 = setInterval(maybeReload, 15000);
+    return () => { live = false; clearInterval(t); clearInterval(t2); window.removeEventListener("pointerdown", touch); window.removeEventListener("keydown", touch); document.removeEventListener("visibilitychange", onVis); };
+  }, [ready]);
   useEffect(() => {   // send whatever is waiting: now, when the connection comes back, and every 30 s
     if (!ready) return undefined;
     refreshOutbox(); runOutbox();
@@ -2337,6 +2363,7 @@ function HeadcoverStudioInner() {
             else retryJob(full.id);
           }}>⏳ {label}</button>;
         })()}
+        {outdated ? <button className="head-btn" onClick={() => window.location.reload()} title="A fix was pushed. Refresh to draw with it">↻ Studio updated, refresh</button> : null}
         {refresh ? <div className="status" title="Sent designs get the newest patterns in the Client Portal">Updating portal pictures {refresh.done + 1} of {refresh.total} ({refresh.current})</div> : null}
         <div className="status">{busy ? "Rendering…" : status}</div>
         <button className="head-btn" onClick={newSession}>+ New session</button>
