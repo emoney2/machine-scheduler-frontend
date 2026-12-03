@@ -657,6 +657,7 @@ function HeadcoverStudioInner() {
   const optsFor = useCallback((spec, o) => { const b = o || renderOpts(); return { ...b, fur: furOf(spec), logoScale: spec && spec.logoScale ? spec.logoScale : b.logoScale }; }, [renderOpts, furOf]);
   const renderSeq = useRef(0);
   // (re)draw the given designs one at a time so the first ones show up straight away
+  const renderedAt = useRef(0);   // when the last full pass of drawing finished (designs that failed stay undrawn)
   const renderAll = useCallback(async (list, onlyUids) => {
     const s = studioRef.current, seq = ++renderSeq.current, o = renderOpts();
     setBusy(true);
@@ -681,7 +682,7 @@ function HeadcoverStudioInner() {
     }
     } finally {
       // never leave the studio stuck "busy" (that greys out Design covers) when a render throws or the tab runs low on memory
-      if (seq === renderSeq.current) setBusy(false);
+      if (seq === renderSeq.current) { setBusy(false); renderedAt.current = Date.now(); }
     }
   }, [renderOpts, furOf, optsFor]);
 
@@ -1132,7 +1133,10 @@ function HeadcoverStudioInner() {
     setDesigns(list); setIdx(0); setView("review"); setEditing(false);
     setStatus(`Opened “${x.name}” · ${list.length} designs`);
     // fur and logo size come from the session, so render once they are set (custom art first fetched from Drive)
-    setTimeout(async () => { await loadCustomArtFor(list); renderAll(list); }, 0);
+    setTimeout(async () => {
+      try { await loadCustomArtFor(list); } catch (e) { console.warn("[HeadcoverStudio] custom art didn't load", e); }   // still draw the rest
+      renderAll(list);
+    }, 0);
   };
   const newSession = () => {
     renderSeq.current++;
@@ -1194,17 +1198,22 @@ function HeadcoverStudioInner() {
   const redrawFor = useRef(null), redrawNo = useRef(null);
   useEffect(() => {
     if (!redrawFor.current || !designs.length || !shareToken || !club.trim()) return;
-    if (!designs.every((d) => drawn(d) && d.letter)) return;
+    // every design drawn, or the drawing pass has finished and a design couldn't be drawn (it keeps its old pictures
+    // and the rest still go up: one bad design used to hold up the whole club)
+    if (!designs.every((d) => drawn(d) && d.letter) && (busy || !renderedAt.current)) return;
+    const ready_ = designs.filter((d) => drawn(d) && d.letter);
+    if (!ready_.length) return;
     redrawFor.current = null;
     const letters = {};
-    designs.forEach((d) => { letters[d.uid] = d.letter; });
+    ready_.forEach((d) => { letters[d.uid] = d.letter; });
     showToast(`Drawing ${designs.length} designs on every product for the Client Portal. Keep this tab open.`, null, null, 15000);
     const no = redrawNo.current;
     const tell = (ok) => { if (BG_REDRAW) window.parent.postMessage({ type: "hcs-redrawn", no, ok }, window.location.origin); };
-    drawProductPictures(designs, letters, shareToken, club.trim())
+    const step = (i, n) => { if (BG_REDRAW) window.parent.postMessage({ type: "hcs-redraw-step", no, i, n }, window.location.origin); };
+    drawProductPictures(ready_, letters, shareToken, club.trim(), step)
       .then(() => { tell(true); showToast("Portal pictures are drawn and uploading. They show in the portal as they finish."); })
       .catch((e) => { tell(false); showToast(`Couldn't redraw the pictures: ${e.message || e}`); });
-  }, [designs, shareToken, club]);
+  }, [designs, shareToken, club, busy]);
   useEffect(() => {
     if (!ready || askLoaded.current) return;
     askLoaded.current = true;
@@ -1561,6 +1570,7 @@ function HeadcoverStudioInner() {
     const onMsg = (e) => {
       if (e.origin !== window.location.origin || !e.data) return;
       if (e.data.type === "hcs-outbox") runOutbox();
+      if (e.data.type === "hcs-redraw-step") setRefresh((r) => (r ? { ...r, step: `design ${e.data.i} of ${e.data.n}` } : r));
     };
     window.addEventListener("message", onMsg);
     const doneKey = "hcs-redrawn-" + picturesVersion();
@@ -1586,7 +1596,7 @@ function HeadcoverStudioInner() {
       if (!todo.length || !live) return;
       setRefresh({ total: todo.length, done: 0, current: todo[0] });
       for (let i = 0; i < todo.length && live; i++) {
-        setRefresh({ total: todo.length, done: i, current: todo[i] });
+        setRefresh({ total: todo.length, done: i, current: todo[i], step: "" });
         if (await one(todo[i])) { try { localStorage.setItem(doneKey, JSON.stringify([...doneList(), todo[i]].slice(-500))); } catch { /* full */ } }
       }
       if (live) setRefresh(null);
@@ -1642,16 +1652,19 @@ function HeadcoverStudioInner() {
   /* The Client Portal lets the club tap any product and see this design on it. The pictures are drawn here, right
      after the save while this club's logo and colors are loaded, and go up quietly from the outbox. Clubs only ever
      get finished pictures, never the patterns. */
-  const drawProductPictures = async (list, letters, token, name) => {
+  const drawProductPictures = async (list, letters, token, name, onStep) => {
     const batch = String(Date.now()), pics = [];
     // 1200 px wide so the How it's made strip under each picture stays readable on a phone
     const toJpeg = (cv) => new Promise((r) => { const k = Math.min(1, 1200 / cv.width), c = document.createElement("canvas");
       c.width = Math.round(cv.width * k); c.height = Math.round(cv.height * k);
       const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(cv, 0, 0, c.width, c.height);
       c.toBlob(r, "image/jpeg", 0.85); });
-    const pause = () => new Promise((r) => setTimeout(r, 0));   // let the screen breathe between drawings
+    // let the screen breathe between drawings (a message, not a timer: the browser slows timers to once a minute in a
+    // tab that's been in the background a while, which made a club's redraw crawl)
+    const pause = () => new Promise((r) => { const ch = new MessageChannel(); ch.port1.onmessage = () => r(); ch.port2.postMessage(0); });
     const covers = [...S.products].sort((a, b) => (PORTAL_ORDER.indexOf(a) + 99) % 99 - (PORTAL_ORDER.indexOf(b) + 99) % 99);
-    for (const d of list) {
+    for (const [di, d] of list.entries()) {
+      if (onStep) onStep(di + 1, list.length);
       const src = d.spec, letter = letters[d.uid], title = designTitle(src);
       pics.length = 0;
       for (const p of [src.product, ...covers.filter((x) => x !== src.product)]) {
@@ -2364,7 +2377,7 @@ function HeadcoverStudioInner() {
           }}>⏳ {label}</button>;
         })()}
         {outdated ? <button className="head-btn" onClick={() => window.location.reload()} title="A fix was pushed. Refresh to draw with it">↻ Studio updated, refresh</button> : null}
-        {refresh ? <div className="status" title="Sent designs get the newest patterns in the Client Portal">Updating portal pictures {refresh.done + 1} of {refresh.total} ({refresh.current})</div> : null}
+        {refresh ? <div className="status" title="Sent designs get the newest patterns in the Client Portal">Updating portal pictures {refresh.done + 1} of {refresh.total} ({refresh.current}{refresh.step ? `, ${refresh.step}` : ", opening"})</div> : null}
         <div className="status">{busy ? "Rendering…" : status}</div>
         <button className="head-btn" onClick={newSession}>+ New session</button>
         {!installed && <button className="head-btn" onClick={toggleFull} title={full ? "Exit full screen" : "Full screen"}>{full ? "✕ Exit full screen" : "⛶ Full screen"}</button>}
