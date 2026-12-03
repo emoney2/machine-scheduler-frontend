@@ -1617,11 +1617,14 @@ function HeadcoverStudioInner() {
       if (outboxAgain.current) { outboxAgain.current = false; setTimeout(() => runOutbox(), 50); }   // more came in while sending
     }
   }, [refreshOutbox, showToast]);
+  const AUTO_REDRAW = false;
   /* Every link stays current: when the patterns or the drawing change, the Studio redraws the portal pictures of every
      design that's been sent and not ordered yet, one at a time in a hidden copy of itself, while it's open. */
   const [refresh, setRefresh] = useState(null);   // { total, done, current }
   useEffect(() => {
-    if (!ready || BG_REDRAW || SMALL_DEVICE) return undefined;
+    // Off (Justin, Dec 3): redrawing every sent design on its own choked the uploads. Pictures are drawn when a design
+    // is saved; an older picture keeps showing until then. ?design=D1234&redraw=1 still redraws one design by hand.
+    if (!AUTO_REDRAW || !ready || BG_REDRAW || SMALL_DEVICE) return undefined;
     let live = true, frame = null, timer = 0;
     const onMsg = (e) => {
       if (e.origin !== window.location.origin || !e.data) return;
