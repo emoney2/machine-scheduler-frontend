@@ -287,6 +287,54 @@ function AppMenuList({ go }) {
   );
 }
 
+
+/* Customer name with type-ahead: the Client Portal's accounts as you type (pick one so designs land in that account);
+   a name that isn't there yet is typed in as a new customer. */
+let CUSTOMERS_P = null;
+const loadCustomers = () => CUSTOMERS_P || (CUSTOMERS_P = axios.get(`${API_ROOT}/portal/admin/clubs`, { withCredentials: true })
+  .then((r) => (r.data.clubs || []).map((c) => ({ name: c.studio_name || c.name, also: c.name !== (c.studio_name || c.name) ? c.name : "",
+    where: [c.city, c.state].filter(Boolean).join(", "), people: (c.people || []).length })))
+  .catch(() => { CUSTOMERS_P = null; return []; }));
+const normCust = (t) => String(t || "").toLowerCase().replace(/&/g, " and ").replace(/\b(the|club|country|cc|golf|g&cc|t&cc)\b/g, " ").replace(/[^a-z0-9]+/g, "");
+function CustomerInput({ value, onChange, placeholder, autoFocus, style }) {
+  const [list, setList] = useState([]), [open, setOpen] = useState(false), [hi, setHi] = useState(0);
+  useEffect(() => { let on = true; loadCustomers().then((l) => on && setList(l)); return () => { on = false; }; }, []);
+  const q = (value || "").trim().toLowerCase(), nq = normCust(value);
+  const hits = !q ? list.slice(0, 0) : list.filter((c) => {
+    const n = c.name.toLowerCase(), a = (c.also || "").toLowerCase();
+    return n.includes(q) || a.includes(q) || (nq.length >= 3 && (normCust(c.name).includes(nq) || normCust(c.also).includes(nq)));
+  }).sort((a, b) => (a.name.toLowerCase().startsWith(q) ? 0 : 1) - (b.name.toLowerCase().startsWith(q) ? 0 : 1) || b.people - a.people).slice(0, 8);
+  const exact = list.some((c) => c.name.toLowerCase() === q);
+  const pick = (c) => { onChange(c.name); setOpen(false); };
+  return (
+    <div style={{ position: "relative", flex: 1, ...(style || {}) }}>
+      <input type="text" value={value} autoFocus={autoFocus} placeholder={placeholder} style={{ width: "100%" }}
+        onChange={(e) => { onChange(e.target.value); setOpen(true); setHi(0); }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onKeyDown={(e) => {
+          if (!open || !hits.length) return;
+          if (e.key === "ArrowDown") { e.preventDefault(); setHi((h) => Math.min(hits.length - 1, h + 1)); }
+          else if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => Math.max(0, h - 1)); }
+          else if (e.key === "Enter" && !exact) { e.preventDefault(); pick(hits[hi]); }
+          else if (e.key === "Escape") setOpen(false);
+        }} />
+      {open && q && (hits.length > 0 || !exact) && (
+        <div style={{ position: "absolute", left: 0, right: 0, top: "100%", zIndex: 50, background: "#fff", border: "1px solid #d8d2c6", borderRadius: 8, boxShadow: "0 8px 24px #0002", marginTop: 4, overflow: "hidden" }}>
+          {hits.map((c, i) => (
+            <div key={c.name + i} onMouseDown={(e) => { e.preventDefault(); pick(c); }} onMouseEnter={() => setHi(i)}
+              style={{ padding: "8px 12px", cursor: "pointer", background: i === hi ? "#f3efe7" : "#fff", textAlign: "left" }}>
+              <b style={{ fontWeight: 600 }}>{c.name}</b>
+              <span className="small" style={{ marginLeft: 8, opacity: 0.7 }}>{[c.also, c.where, c.people ? `${c.people} in the portal` : ""].filter(Boolean).join(" · ")}</span>
+            </div>
+          ))}
+          {!exact && <div className="small" style={{ padding: "8px 12px", borderTop: hits.length ? "1px solid #eee" : "none", opacity: 0.75 }}>
+            {hits.length ? "Not one of these? Keep typing: " : ""}"{value.trim()}" will be a new customer
+          </div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function HeadcoverStudio() {
   return <StudioBoundary><HeadcoverStudioInner /></StudioBoundary>;
 }
@@ -2773,7 +2821,7 @@ function HeadcoverStudioInner() {
             </div>
           )}
           <div className="row" style={{ marginTop: 12 }}>
-            <input type="text" value={club} onChange={(e) => setClub(e.target.value)} placeholder="Club name (customer folder, file name, sheet)" />
+            <CustomerInput value={club} onChange={setClub} placeholder="Customer: start typing to pick their account, or type a new one" />
           </div>
 
           <div className="course">
@@ -3061,7 +3109,7 @@ function HeadcoverStudioInner() {
           <form className="box custombox" onSubmit={(e) => { e.preventDefault(); const v = askName.trim(); if (!v) return; setClub(v); setAskName(null); setTimeout(() => latestSave.current && latestSave.current(), 60); }}>
             <h3>Save to customer folder</h3>
             <div className="small">Which club is this for? The name picks (or makes) their folder and goes on the PDF.</div>
-            <input type="text" autoFocus value={askName} onChange={(e) => setAskName(e.target.value)} placeholder="Club name (e.g. Peachtree Golf Club)" style={{ width: "100%", margin: "10px 0" }} />
+            <CustomerInput autoFocus value={askName} onChange={setAskName} placeholder="Customer: start typing to pick their account" style={{ margin: "10px 0" }} />
             <div className="row" style={{ gap: 8 }}>
               <button type="submit" className="primary" disabled={!askName.trim()}>Save</button>
               <button type="button" onClick={() => setAskName(null)}>Cancel</button>
