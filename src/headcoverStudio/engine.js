@@ -2754,7 +2754,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     }
     if (flatDpi) return { flat, dpi: C.dpi || 150 };
     // a PDF page has wide white margins around the belt: the page shows just the artwork, so it fills the page
-    const canvas = shapePage({ product: spec.product }, img ? trimWhite(flat) : null, flat, 36);
+    const canvas = shapePage({ product: spec.product }, img ? trimWhite(flat) : null, flat, 36, spec.product === "Needlepoint Belt" ? 2048 : 1536);   // a belt is long: a wider page, so it fills the screen
     return { flat, canvas, proof: canvas, outside: { pieces: 0, shape: "needlepoint" } };
   }
   const customProducts = () => [...new Set(templates.map((t) => t.product))].filter((p) => proofs.some((x) => x.name === p));
@@ -2844,8 +2844,8 @@ export function createStudio({ materials, furs, templates, proofs }) {
   const customShapeOf = (C, pieces) => (C.shape === "trim" ? "" : C.shape === "addon" || C.shape === "custom" ? C.shape : pieces && pieces.length ? "addon" : "");
   // the page for a custom shape: the uploaded file itself, large and centred under the product name (no template,
   // no cut lines, nothing circled); before the file has loaded, the flat
-  function shapePage(T, img, flat, side = 80) {
-    const W = 1536, H = 1024, c = makeCanvas(W, H), x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, W, H);
+  function shapePage(T, img, flat, side = 80, W = 1536) {
+    const H = 1024, c = makeCanvas(W, H), x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, W, H);
     const src = img || flat, sw = src.width || src.naturalWidth, sh = src.height || src.naturalHeight;
     const k = Math.min((W - side * 2) / sw, (H - 170) / sh), fw = sw * k, fh = sh * k;
     x.imageSmoothingQuality = "high"; x.drawImage(src, (W - fw) / 2, 110 + (H - 150 - fh) / 2, fw, fh);
