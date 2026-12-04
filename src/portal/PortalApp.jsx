@@ -1028,6 +1028,7 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
   };
   const ruleText = (pg) => {
     const { each, total } = ruleOf(pg);
+    if (each <= 1) return `At least ${total} of this design, any mix of products`;
     return total > each ? `At least ${each} of each product, ${total} in total` : `At least ${each} of each product`;
   };
   const missingQty = group("love").map((pg) => shortOf(pg, loveLines)).filter(Boolean);
@@ -1281,6 +1282,7 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
       <p className="pt-meta">
         {R.flexible
           ? `At least ${R.product} of each product.`
+          : R.product <= 1 && R.customProduct <= 1 ? `At least ${Math.min(R.design, R.customDesign)} of each design, any mix of products.`
           : `At least ${R.product} of each product and ${R.design} of a design. Custom designs: ${R.customDesign > R.customProduct ? `at least ${R.customProduct} of each product and ${R.customDesign} in total` : `at least ${R.customProduct}`}.`}{" "}
         Tap Look again on any design to change your answer.
       </p>
