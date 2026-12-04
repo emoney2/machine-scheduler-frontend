@@ -2710,6 +2710,21 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const all = templates.filter((t) => t.product === product);
     return all.find((t) => /^exotic-/.test(t.id)) || all.find((t) => !t.design && !(t.slots && t.slots.length)) || all[0] || null;
   };
+  // needlepoint (belts, key fobs): no cut pattern or 3D model here, the page is the uploaded proof as it is
+  const NEEDLEPOINT = ["Needlepoint Belt", "Needlepoint Key Fob"];
+  const isNeedlepoint = (product) => NEEDLEPOINT.includes(product);
+  function renderNeedlepoint(spec, flatDpi) {
+    const C = spec.custom || {}, img = customArt(C.fileId);
+    let flat;
+    if (img) { flat = makeCanvas(img.width || img.naturalWidth, img.height || img.naturalHeight); flat.getContext("2d").drawImage(img, 0, 0); }
+    else {
+      flat = makeCanvas(1200, 400); const x = flat.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, 1200, 400);
+      x.fillStyle = "#999"; x.font = "40px Helvetica, Arial, sans-serif"; x.textAlign = "center"; x.fillText("Needlepoint art loading…", 600, 210);
+    }
+    if (flatDpi) return { flat, dpi: C.dpi || 150 };
+    const canvas = shapePage({ product: spec.product }, img, flat);
+    return { flat, canvas, proof: canvas, outside: { pieces: 0, shape: "needlepoint" } };
+  }
   const customProducts = () => [...new Set(templates.map((t) => t.product))].filter((p) => proofs.some((x) => x.name === p));
   // bounding box of what is drawn (not white / not clear), on a small copy
   function inkBox(img, isFrame) {
@@ -2963,6 +2978,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
   }
   // the templates / proof a drawing uses stay loaded while it runs; afterwards the least recently used are let go
   async function renderSpec(spec, opts) {
+    if (spec && isNeedlepoint(spec.product)) return renderNeedlepoint(spec, opts && opts.flatDpi);
     const T = templates.find((t) => t.id === spec.tpl), P = T && proofs.find((p) => p.name === T.product), held = [T, P].filter(Boolean);
     held.forEach((o) => ASSET_BUSY.set(o, (ASSET_BUSY.get(o) || 0) + 1));
     try { return await renderSpecNow(spec, opts); }
@@ -3315,7 +3331,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     brushStart, brushAt, brushEnd, setLogoColors, logoWith, mergeMaps, logoSnapshot, logoRestore, trimLogo,
     loadBlob, processLogo, eraseAt, undoErase, resetLogo, nearest, generate, sheet,
     plan, renderSpec, renderFlat, restoreLogo, makeAltLogo, altLogoColors, matById, toneMark,
-    setCustomArt, customArt, customTemplate, customProducts, fitCustomArt, customShapeOf, customArtColors,
+    setCustomArt, customArt, customTemplate, customProducts, NEEDLEPOINT, isNeedlepoint, fitCustomArt, customShapeOf, customArtColors,
     // Riveted Plate: the plate's cut file (outline + rivet holes)
     async plateCutFile(spec) {
       const T = templates.find((t) => t.id === spec.tpl); if (!T) return null;

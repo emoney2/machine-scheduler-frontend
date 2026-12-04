@@ -74,7 +74,7 @@ export async function artPreview(file, side = ART_PREVIEW_SIDE) {
 /** The product named in a file name ("Hole7_Fairway.psd" -> Fairway), or null. */
 export function productFromName(name, products) {
   const n = String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, " ");
-  const rules = [[/center ?shaft|centershaft|\bcs\b/, "Center Shaft Mallet"], [/\bdf ?3\b|df3/, "DF3 Mallet"], [/mid ?mallet|midmallet/, "Mid Mallet"],
+  const rules = [[/key ?fob|keyfob/, "Needlepoint Key Fob"], [/belt/, "Needlepoint Belt"], [/center ?shaft|centershaft|\bcs\b/, "Center Shaft Mallet"], [/\bdf ?3\b|df3/, "DF3 Mallet"], [/mid ?mallet|midmallet/, "Mid Mallet"],
     [/mallet/, "Mallet"], [/blade|putter/, "Blade"], [/driver/, "Driver"], [/fairway|\bfw\b|wood/, "Fairway"], [/hybrid|\bhy\b/, "Hybrid"],
     [/barrel/, "Barrel"], [/alignment|align/, "Alignment Stick Cover"], [/zipper/, "Zipper Pouch"], [/valuables/, "Valuables Pouch"], [/range ?finder|rangefinder/, "Range Finder Case"], [/wine/, "Wine Tote"]];
   for (const [re, p] of rules) if (re.test(n) && (!products || products.includes(p))) return p;

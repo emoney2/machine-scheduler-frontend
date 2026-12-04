@@ -92,6 +92,11 @@ export function howItsMade(spec, fur, extra = {}) {
       push({ title: "Artwork", line: "Custom printed leather", icon: "print" });
       push(leatherRow("Back / sides", R(/back/i))); push(LOGO_EMB); break;
     case "custom":   // no leather is claimed for custom art unless one was picked in Edit; the dots are the art's own colours
+      if (/^Needlepoint /.test(spec.product || "")) {   // belts and key fobs: stitched by hand, no fur lining
+        push({ title: "Needlepoint", line: "Hand-stitched needlepoint", sub: spec.product.replace(/^Needlepoint /, ""), icon: "needle", dots: (extra.artColors || []).map((c) => c.hex).slice(0, 4) });
+        if (spec.custom && spec.custom.leatherSet) push(leatherRow("Leather", all));
+        return rows.slice(0, 5);
+      }
       push({ title: "Artwork", line: "Custom artwork", sub: "made from your art", icon: "print", dots: (extra.artColors || []).map((c) => c.hex).slice(0, 4) });
       if (extra.shape === "addon") push({ title: "Custom shape", line: "Add-on pieces sewn into the seam", sub: "they stand off the cover" });
       else if (extra.shape === "custom") push({ title: "Custom pattern", line: "Cut to a custom shape" });

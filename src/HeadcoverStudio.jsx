@@ -926,8 +926,57 @@ function HeadcoverStudioInner() {
     artUploads.current.set(duid, job);
     return job;
   };
+  /* Needlepoint (belts, key fobs): each file, and each page of a PDF, is its own design; the page shown is the
+     uploaded proof as it is (no 3D model). The product toggles between the needlepoint products only. */
+  const addNeedlepointDesigns = async (product, files, title) => {
+    const pieces = [];
+    for (const file of files) {
+      const base = file.name.replace(/\.[a-z0-9]{2,4}$/i, "").replace(/[_-]+/g, " ").trim() || "Needlepoint";
+      if (/\.pdf$/i.test(file.name) || file.type === "application/pdf") {
+        setCustomBusy(`Splitting ${file.name} into pages…`);
+        const fd = new FormData(); fd.append("file", file);
+        try {
+          const r = await axios.post(`${API_ROOT}/headcover-studio/pdf-pages`, fd, { withCredentials: true, timeout: 600000 });
+          const pages = r.data.pages || [];
+          for (const [i, pg] of pages.entries()) {
+            const blob = await (await fetch(pg.png)).blob();
+            pieces.push({ file: new File([blob], `${base}${pages.length > 1 ? ` ${i + 1}` : ""}.png`, { type: "image/png" }), name: pages.length > 1 ? `${base} ${i + 1}` : base, dpi: pg.dpi });
+          }
+        } catch (e) { showToast((e.response && e.response.data && e.response.data.error) || "That PDF couldn't be read."); }
+      } else pieces.push({ file, name: base, dpi: 0 });
+    }
+    const added = [];
+    for (const [i, pc] of pieces.entries()) {
+      const prod = productFromName(pc.file.name, S.NEEDLEPOINT) || product;
+      setCustomBusy(pieces.length > 1 ? `Adding ${i + 1} of ${pieces.length}…` : `Adding ${pc.name}…`);
+      const pv = await artPreview(pc.file), tmp = `tmp-${uid()}`;
+      if (pv) S.setCustomArt(tmp, pv.canvas);
+      const name = pieces.length === 1 && (title || "").trim() ? title.trim() : pc.name;
+      const spec = { tpl: null, product: prod, name, design: `${prod} · ${name}`, cw: "", kind: "custom",
+        roles: [{ label: "Leather", mat: S.WHITE }],
+        custom: { fileId: tmp, file: pc.file.name, w: pv ? pv.w : 0, h: pv ? pv.h : 0, dpi: pc.dpi, status: "final", note: "", uploading: "yes" } };
+      const d = { uid: uid(), spec, orig: spec, locked: true };
+      const r = await S.renderSpec(spec, optsFor(spec));
+      if (r) Object.assign(d, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200), outside: r.outside });
+      added.push(d);
+      setDesigns((p) => { if (added.length === 1) setIdx(p.length); return [...p, d]; });
+      queueArtUpload(d.uid, pc.file, !pv);
+    }
+    setCustomBusy(null);
+    if (!added.length) return;
+    setView("review"); setCustomOpen(false); setPickRole(null); setEditing(false);
+    showToast(added.length === 1 ? `Added ${added[0].spec.design}.` : `Added ${added.length} needlepoint designs, one per page.`);
+  };
+  const setNeedlepointProduct = async (prod) => {
+    if (!cur || cur.spec.product === prod) return;
+    const spec = { ...cur.spec, product: prod, design: `${prod} · ${cur.spec.name}` };
+    updateDesign(cur.uid, { spec, locked: true });
+    const r = await S.renderSpec(spec, optsFor(spec));
+    if (r) updateDesign(cur.uid, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200), outside: r.outside });
+  };
   const addCustomDesigns = async (product, files, title) => {
     const list = [...(files || [])]; if (!list.length) return;
+    if (S.isNeedlepoint(product)) return addNeedlepointDesigns(product, list, title);
     crumb("custom art", { files: list.length, mb: Math.round(list.reduce((a, f) => a + f.size, 0) / 1e6) });
     const added = [];
     for (const [i, file] of list.entries()) {
@@ -972,6 +1021,25 @@ function HeadcoverStudioInner() {
     finally { setCustomBusy(null); }
   };
   const customEditor = () => {
+    if (S.isNeedlepoint(cur.spec.product)) {
+      const C = cur.spec.custom || {};
+      return (
+        <div className="patctl">
+          <div className="small">Needlepoint · {C.file || "uploaded file"}{C.w ? ` · ${C.w}×${C.h}px` : ""}</div>
+          <div className="small" style={{ marginTop: 6 }}>Product</div>
+          <div className="lines" style={{ margin: "4px 0 8px" }}>
+            {S.NEEDLEPOINT.map((p) => <button key={p} className={cur.spec.product === p ? "on" : ""} onClick={() => setNeedlepointProduct(p)}>{p.replace(/^Needlepoint /, "")}</button>)}
+          </div>
+          <div className="lines" style={{ margin: "4px 0 8px" }}>
+            <label className="filebtn">Replace art<input type="file" accept=".png,.jpg,.jpeg,image/png,image/jpeg" style={{ display: "none" }} onChange={(e) => { replaceCustomArt(e.target.files[0]); e.target.value = ""; }} /></label>
+          </div>
+          <input type="text" value={C.title ?? cur.spec.name} placeholder="Design name" style={{ width: "100%", marginBottom: 6 }}
+            onChange={(e) => { const name = e.target.value; cur && liveSpec({ ...cur.spec, name: name || "Needlepoint", design: `${cur.spec.product} · ${name || "Needlepoint"}`, custom: { ...C, title: name } }); }} />
+          <textarea value={C.note || ""} placeholder="Notes (thread colours, buckle, changes)" rows={3} style={{ width: "100%" }} onChange={(e) => setCustom({ note: e.target.value })} />
+          {customBusy && <div className="small">{customBusy}</div>}
+        </div>
+      );
+    }
     const C = cur.spec.custom || {}, F = C.fit || { x: 0, y: 0, w: 100, rot: 0 }, T = S.templates.find((t) => t.id === cur.spec.tpl) || { w: 1000, h: 1000 };
     const sl = (label, val, min, max, step, on, fmt) => (
       <label className="patrow" key={label}><span>{label}<b>{fmt(val)}</b></span>
@@ -2460,6 +2528,7 @@ function HeadcoverStudioInner() {
                       </div>
                     );
                   })()}
+                  {!S.isNeedlepoint(cur.spec.product) && <>
                   <div className="role furrow">
                     <span className="rl"><span className="small">Fur lining{cur.spec.furId ? "" : " · same as session"}</span><br /><b>{furOf(cur.spec)?.name}</b></span>
                   </div>
@@ -2471,6 +2540,7 @@ function HeadcoverStudioInner() {
                         onClick={() => setDesignFur(f.id === fur?.id ? null : f)} />
                     ))}
                   </span>
+                  </>}
                   <div className="editfoot">
                     <button className="ghost" disabled={!cur.orig || JSON.stringify(packSpec(cur.orig)) === JSON.stringify(packSpec(cur.spec))} title="Put this design back the way it was first made"
                       onClick={() => { setPickRole(null); liveSpec(cur.orig); }}>↺ Restore</button>
@@ -2981,6 +3051,10 @@ function HeadcoverStudioInner() {
             <div className="small" style={{ marginTop: 10 }}>Product <span style={{ opacity: 0.7 }}>· used when the file name doesn't say (e.g. "Hole7_Fairway.psd" goes on the fairway)</span></div>
             <div className="lines" style={{ margin: "4px 0 10px", flexWrap: "wrap" }}>
               {S.customProducts().map((p) => <button key={p} className={customProduct === p ? "on" : ""} onClick={() => setCustomProduct(p)}>{p}</button>)}
+            </div>
+            <div className="small">Needlepoint <span style={{ opacity: 0.7 }}>· a PDF of several belts or key fobs becomes one design per page</span></div>
+            <div className="lines" style={{ margin: "4px 0 10px", flexWrap: "wrap" }}>
+              {S.NEEDLEPOINT.map((p) => <button key={p} className={customProduct === p ? "on" : ""} onClick={() => setCustomProduct(p)}>{p}</button>)}
             </div>
             <input type="text" value={customTitle} onChange={(e) => setCustomTitle(e.target.value)} placeholder="Design name (one file; with several, each is named from its file)" style={{ width: "100%", marginBottom: 10 }} />
             <div className="row" style={{ gap: 8 }}>
