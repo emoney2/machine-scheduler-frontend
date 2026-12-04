@@ -2718,14 +2718,29 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const w = Math.ceil(W / k), h = Math.ceil(H / k), sm = makeCanvas(w, h), sx = sm.getContext("2d");
     sx.drawImage(src, 0, 0, w, h);
     const d = sx.getImageData(0, 0, w, h).data;
-    let x0 = w, y0 = h, x1 = -1, y1 = -1;
+    // ink = clearly darker than the paper, counted on a coarse grid of cells
+    const g = Math.max(2, Math.round(Math.max(w, h) / 300)), gw = Math.ceil(w / g), gh = Math.ceil(h / g), G = new Uint32Array(gw * gh);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const i = (y * w + x) * 4;
-      if (d[i + 3] > 20 && Math.min(d[i], d[i + 1], d[i + 2]) < 235) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      if (d[i + 3] > 20 && Math.min(d[i], d[i + 1], d[i + 2]) < 215) G[((y / g) | 0) * gw + ((x / g) | 0)]++;
     }
-    if (x1 < 0) return src;
-    const pad = Math.round(Math.max(x1 - x0, y1 - y0) * 0.02);
-    const X0 = Math.max(0, (x0 - pad) * k), Y0 = Math.max(0, (y0 - pad) * k), X1 = Math.min(W, (x1 + 1 + pad) * k), Y1 = Math.min(H, (y1 + 1 + pad) * k);
+    // pieces of ink that touch; the artwork is the big ones. A page frame, crop marks, a page number or a speck has
+    // little ink for its size, so it doesn't stretch the box (both bands of a belt are kept)
+    const seen = new Uint8Array(gw * gh), parts = [];
+    for (let i = 0; i < gw * gh; i++) {
+      if (!G[i] || seen[i]) continue;
+      let ink = 0, x0 = gw, y0 = gh, x1 = 0, y1 = 0; const st = [i]; seen[i] = 1;
+      while (st.length) { const q = st.pop(), xx = q % gw, yy = (q / gw) | 0; ink += G[q]; if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (yy < y0) y0 = yy; if (yy > y1) y1 = yy;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = xx + dx, Y = yy + dy, j = Y * gw + X; if (X >= 0 && Y >= 0 && X < gw && Y < gh && G[j] && !seen[j]) { seen[j] = 1; st.push(j); } } }
+      parts.push({ ink, x0, y0, x1, y1, fill: ink / ((x1 - x0 + 1) * (y1 - y0 + 1) * g * g) });
+    }
+    if (!parts.length) return src;
+    const big = Math.max(...parts.map((p) => p.ink)), keep = parts.filter((p) => p.ink >= big * 0.08 && p.fill > 0.02);
+    if (!keep.length) return src;
+    const x0 = Math.min(...keep.map((p) => p.x0)) * g, y0 = Math.min(...keep.map((p) => p.y0)) * g;
+    const x1 = (Math.max(...keep.map((p) => p.x1)) + 1) * g, y1 = (Math.max(...keep.map((p) => p.y1)) + 1) * g;
+    const pad = Math.round(Math.max(x1 - x0, y1 - y0) * 0.01);
+    const X0 = Math.max(0, (x0 - pad) * k), Y0 = Math.max(0, (y0 - pad) * k), X1 = Math.min(W, (x1 + pad) * k), Y1 = Math.min(H, (y1 + pad) * k);
     const out = makeCanvas(X1 - X0, Y1 - Y0); out.getContext("2d").drawImage(src, X0, Y0, X1 - X0, Y1 - Y0, 0, 0, X1 - X0, Y1 - Y0);
     return out;
   }
@@ -2739,7 +2754,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     }
     if (flatDpi) return { flat, dpi: C.dpi || 150 };
     // a PDF page has wide white margins around the belt: the page shows just the artwork, so it fills the page
-    const canvas = shapePage({ product: spec.product }, img ? trimWhite(flat) : null, flat);
+    const canvas = shapePage({ product: spec.product }, img ? trimWhite(flat) : null, flat, 36);
     return { flat, canvas, proof: canvas, outside: { pieces: 0, shape: "needlepoint" } };
   }
   const customProducts = () => [...new Set(templates.map((t) => t.product))].filter((p) => proofs.some((x) => x.name === p));
@@ -2829,10 +2844,10 @@ export function createStudio({ materials, furs, templates, proofs }) {
   const customShapeOf = (C, pieces) => (C.shape === "trim" ? "" : C.shape === "addon" || C.shape === "custom" ? C.shape : pieces && pieces.length ? "addon" : "");
   // the page for a custom shape: the uploaded file itself, large and centred under the product name (no template,
   // no cut lines, nothing circled); before the file has loaded, the flat
-  function shapePage(T, img, flat) {
+  function shapePage(T, img, flat, side = 80) {
     const W = 1536, H = 1024, c = makeCanvas(W, H), x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, W, H);
     const src = img || flat, sw = src.width || src.naturalWidth, sh = src.height || src.naturalHeight;
-    const k = Math.min((W - 160) / sw, (H - 170) / sh), fw = sw * k, fh = sh * k;
+    const k = Math.min((W - side * 2) / sw, (H - 170) / sh), fw = sw * k, fh = sh * k;
     x.imageSmoothingQuality = "high"; x.drawImage(src, (W - fw) / 2, 110 + (H - 150 - fh) / 2, fw, fh);
     x.fillStyle = "#1a1a1a"; x.font = "600 30px Helvetica, Arial, sans-serif"; x.textBaseline = "top";
     x.fillText(T.product.toUpperCase(), 60, 30);
