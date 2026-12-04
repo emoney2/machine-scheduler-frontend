@@ -2844,6 +2844,9 @@ export function createStudio({ materials, furs, templates, proofs }) {
   const customShapeOf = (C, pieces) => (C.shape === "trim" ? "" : C.shape === "addon" || C.shape === "custom" ? C.shape : pieces && pieces.length ? "addon" : "");
   // the page for a custom shape: the uploaded file itself, large and centred under the product name (no template,
   // no cut lines, nothing circled); before the file has loaded, the flat
+  // the JR & Co. mark, top right of a page that isn't a 3D proof (those carry it in their own artwork)
+  let JR_MARK = null, JR_MARK_P = null;
+  const jrMark = () => JR_MARK_P || (JR_MARK_P = loadImg(`${(typeof process !== "undefined" && process.env && process.env.PUBLIC_URL) || ""}/brand/jr-logo-black.png`).then((im) => (JR_MARK = im)).catch(() => null));
   function shapePage(T, img, flat, side = 80, W = 1536) {
     const H = 1024, c = makeCanvas(W, H), x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, W, H);
     const src = img || flat, sw = src.width || src.naturalWidth, sh = src.height || src.naturalHeight;
@@ -2851,6 +2854,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     x.imageSmoothingQuality = "high"; x.drawImage(src, (W - fw) / 2, 110 + (H - 150 - fh) / 2, fw, fh);
     x.fillStyle = "#1a1a1a"; x.font = "600 30px Helvetica, Arial, sans-serif"; x.textBaseline = "top";
     x.fillText(T.product.toUpperCase(), 60, 30);
+    if (JR_MARK) { const mh = 86, mw = mh * (JR_MARK.width / JR_MARK.height); x.drawImage(JR_MARK, W - 50 - mw, 22, mw, mh); }
     return c;
   }
   /* Add-on pieces in 3D: each piece (an ear) is sewn into a seam, so where it meets the cut line is known on the flat.
@@ -3010,6 +3014,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
   }
   // the templates / proof a drawing uses stay loaded while it runs; afterwards the least recently used are let go
   async function renderSpec(spec, opts) {
+    if (spec && (isNeedlepoint(spec.product) || spec.kind === "custom")) await jrMark();
     if (spec && isNeedlepoint(spec.product)) return renderNeedlepoint(spec, opts && opts.flatDpi);
     const T = templates.find((t) => t.id === spec.tpl), P = T && proofs.find((p) => p.name === T.product), held = [T, P].filter(Boolean);
     held.forEach((o) => ASSET_BUSY.set(o, (ASSET_BUSY.get(o) || 0) + 1));
