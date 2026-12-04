@@ -1026,7 +1026,9 @@ function HeadcoverStudioInner() {
         roles: [{ label: "Leather", mat: S.WHITE }],
         custom: { fileId: tmp, file: pc.file.name, w: pv ? pv.w : 0, h: pv ? pv.h : 0, dpi: pc.dpi, status: "final", note: "", uploading: "yes", ...(pc.np ? { np: pc.np } : {}) } };
       // saved again from the Needlepoint Studio: the same file updates its page instead of adding another
-      const was = pc.np && pc.np.path ? designsLive.current.findIndex((x) => x.spec.custom && x.spec.custom.np && x.spec.custom.np.path === pc.np.path) : -1;
+      const pathAt = (path) => (path ? designsLive.current.findIndex((x) => x.spec.custom && x.spec.custom.np && x.spec.custom.np.path === path) : -1);
+      let was = pc.np ? pathAt(pc.np.path) : -1;
+      if (was < 0 && opts.replaces) was = pathAt(opts.replaces);   // an Untitled design just named: its page is renamed
       const d = { uid: was >= 0 ? designsLive.current[was].uid : uid(), spec, orig: spec, locked: true };
       const r = await S.renderSpec(spec, optsFor(spec));
       if (r) Object.assign(d, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200), outside: r.outside });
@@ -1086,7 +1088,7 @@ function HeadcoverStudioInner() {
       if (d.type === "np-save" && d.contents) {
         setNpEd((p) => p && { ...p, saved: "Saving…" });
         const file = new File([d.contents], d.name || "Design.jrneedlepoint.json", { type: "application/json" });
-        const added = await addNeedlepointDesigns("Needlepoint Belt", [file], "", { path: d.filePath, quiet: true });
+        const added = await addNeedlepointDesigns("Needlepoint Belt", [file], "", { path: d.filePath, replaces: d.replaces, quiet: true });
         setNpEd((p) => p && { ...p, saved: added && added.length ? `Saved “${added[0].spec.name}” to this session ✓` : "That save didn't go: try Save again." });
       }
     };
