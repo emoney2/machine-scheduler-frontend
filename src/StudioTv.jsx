@@ -51,6 +51,7 @@ export default function StudioTv() {
     return () => { stop = true; clearTimeout(t); };
   }, [code]);
 
+  const wide = !!(meta && meta.layout === "tv");   // the Studio sent a full TV screen: show it edge to edge
   const goFull = () => { const el = document.documentElement; if (el.requestFullscreen) el.requestFullscreen().catch(() => {}); };
 
   if (!code) {
@@ -79,7 +80,7 @@ export default function StudioTv() {
     <div style={box} onDoubleClick={goFull}>
       {shown.map((s, i) => (
         <img key={s.key} src={s.src} alt=""
-          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", padding: "2vh 2vw 9vh", boxSizing: "border-box",
+          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", padding: wide ? 0 : "2vh 2vw 9vh", boxSizing: "border-box",
             opacity: i === shown.length - 1 ? 1 : 0, transition: "opacity .45s ease", animation: i === shown.length - 1 && shown.length > 1 ? "tvIn .45s ease" : "none" }} />
       ))}
       <style>{"@keyframes tvIn{from{opacity:0}to{opacity:1}}"}</style>
@@ -89,7 +90,7 @@ export default function StudioTv() {
           <div style={{ fontSize: 22 }}>In the Studio, tap TV and use code <b style={{ color: "#d4a64a", letterSpacing: 4 }}>{code}</b></div>
         </div>
       )}
-      {meta && (
+      {meta && !wide && (
         <div style={{ position: "absolute", left: "2.5vw", right: "2.5vw", bottom: "2.5vh", display: "flex", alignItems: "baseline", gap: 18 }}>
           <div style={{ fontSize: "3.2vh", fontWeight: 700 }}>{meta.name}</div>
           {meta.product && <div style={{ fontSize: "2.4vh", color: "#bbb" }}>{meta.product}</div>}
@@ -106,7 +107,7 @@ export default function StudioTv() {
         </button>
       )}
       <button onClick={() => { try { localStorage.removeItem("hcs-tv-watch"); } catch {} setCode(""); setTyped(""); setShown([]); setMeta(null); last.current = 0; }}
-        style={{ position: "absolute", top: 14, right: 14, padding: "6px 12px", fontSize: 13, borderRadius: 8, border: "1px solid #222", background: "transparent", color: "#444", cursor: "pointer" }}>
+        style={{ position: "absolute", bottom: 4, right: 8, padding: "2px 8px", fontSize: 11, borderRadius: 6, border: 0, background: "transparent", color: "#333", cursor: "pointer" }}>
         TV {code}
       </button>
     </div>

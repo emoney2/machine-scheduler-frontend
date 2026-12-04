@@ -335,6 +335,65 @@ function CustomerInput({ value, onChange, placeholder, autoFocus, style }) {
   );
 }
 
+/* The TV screen: drawn the shape of a widescreen TV (1920 × 1080) so it fills a 50 inch TV with no bars: the design big
+   on the left, every design in the session down the right (the one on screen outlined), the club across the top. */
+const TV_IMGS = new Map();
+const tvImg = (src) => {
+  if (!src) return Promise.resolve(null);
+  if (TV_IMGS.has(src)) return TV_IMGS.get(src);
+  const p = new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
+  TV_IMGS.set(src, p);
+  if (TV_IMGS.size > 300) TV_IMGS.delete(TV_IMGS.keys().next().value);
+  return p;
+};
+async function tvFrame(page, designs, idx, club) {
+  const W = 1920, H = 1080, c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const x = c.getContext("2d");
+  x.fillStyle = "#0d0d0e"; x.fillRect(0, 0, W, H);
+  const fit = (img, bx, by, bw, bh) => {
+    const iw = img.width || img.naturalWidth, ih = img.height || img.naturalHeight, k = Math.min(bw / iw, bh / ih);
+    const w = iw * k, h = ih * k;
+    x.imageSmoothingQuality = "high";
+    x.drawImage(img, bx + (bw - w) / 2, by + (bh - h) / 2, w, h);
+  };
+  const rr = (rx, ry, rw, rh, r) => { x.beginPath(); x.moveTo(rx + r, ry); x.arcTo(rx + rw, ry, rx + rw, ry + rh, r); x.arcTo(rx + rw, ry + rh, rx, ry + rh, r); x.arcTo(rx, ry + rh, rx, ry, r); x.arcTo(rx, ry, rx + rw, ry, r); x.closePath(); };
+  const d = designs[idx];
+  // top bar: JR & Co., the club, this design and where it is in the session
+  const logo = await tvImg("/brand/jr-logo-white.png");
+  let tx = 44;
+  if (logo) { const h = 54, w = (logo.naturalWidth / logo.naturalHeight) * h; x.drawImage(logo, tx, 16, w, h); tx += w + 28; }
+  x.textBaseline = "middle"; x.fillStyle = "#fff"; x.font = "700 34px Inter, Arial, sans-serif";
+  const title = club || "Headcover Studio";
+  x.fillText(title, tx, 44);
+  tx += x.measureText(title).width + 26;
+  if (d) { x.fillStyle = "#b9b9b9"; x.font = "500 28px Inter, Arial, sans-serif"; x.fillText(`${d.spec.name}  ·  ${d.spec.product}`, tx, 45); }
+  x.textAlign = "right"; x.fillStyle = "#8a8a8a"; x.font = "500 26px Inter, Arial, sans-serif";
+  if (designs.length > 1) x.fillText(`${idx + 1} of ${designs.length}`, W - 44, 45);
+  x.textAlign = "left";
+  // the design, big, on white
+  const MX = 40, MY = 92, MW = 1440, MH = H - MY - 36;
+  x.fillStyle = "#fff"; rr(MX, MY, MW, MH, 18); x.fill();
+  x.save(); rr(MX, MY, MW, MH, 18); x.clip(); fit(page, MX + 20, MY + 16, MW - 40, MH - 32); x.restore();
+  // every design down the right, the one on screen outlined in gold
+  const CX = MX + MW + 28, CW = W - CX - 40, cols = 2, gap = 14, cw = (CW - gap) / cols, ch = 150, lh = 26, rows = Math.max(1, Math.floor((MH + gap) / (ch + lh + gap)));
+  const per = rows * cols, start = designs.length <= per ? 0 : Math.max(0, Math.min(designs.length - per, idx - Math.floor(per / 2)));
+  const shown = designs.slice(start, start + per);
+  const thumbs = await Promise.all(shown.map((t) => tvImg(t.thumb)));
+  shown.forEach((t, i) => {
+    const col = i % cols, row = Math.floor(i / cols), bx = CX + col * (cw + gap), by = MY + row * (ch + lh + gap), on = start + i === idx;
+    x.fillStyle = "#fff"; rr(bx, by, cw, ch, 10); x.fill();
+    if (thumbs[i]) { x.save(); rr(bx, by, cw, ch, 10); x.clip(); fit(thumbs[i], bx + 6, by + 6, cw - 12, ch - 12); x.restore(); }
+    if (on) { x.lineWidth = 6; x.strokeStyle = "#d4a64a"; rr(bx - 3, by - 3, cw + 6, ch + 6, 12); x.stroke(); }
+    x.fillStyle = on ? "#fff" : "#9a9a9a"; x.font = `${on ? 700 : 500} 17px Inter, Arial, sans-serif`;
+    let label = t.spec.name || "";
+    while (label.length > 3 && x.measureText(label).width > cw - 4) label = label.slice(0, -2);
+    if (label !== (t.spec.name || "")) label = label.replace(/\s*$/, "") + "…";
+    x.fillText(label, bx + 2, by + ch + 15);
+  });
+  return c;
+}
+
 export default function HeadcoverStudio() {
   return <StudioBoundary><HeadcoverStudioInner /></StudioBoundary>;
 }
@@ -830,12 +889,14 @@ function HeadcoverStudioInner() {
   useEffect(() => {
     if (!tvOn || !tvCanvas || view !== "review") return undefined;
     let gone = false;
-    const t = setTimeout(() => {
-      tvCanvas.toBlob(async (blob) => {
+    const t = setTimeout(async () => {
+      const frame = await tvFrame(tvCanvas, designs, idx, club.trim()).catch(() => tvCanvas);
+      if (gone) return;
+      frame.toBlob(async (blob) => {
         if (!blob || gone) return;
         const fd = new FormData();
         fd.append("image", blob, "design.jpg");
-        fd.append("meta", JSON.stringify({ name: cur.spec.name, product: cur.spec.product, club: club.trim(), n: idx + 1, total: designs.length }));
+        fd.append("meta", JSON.stringify({ layout: frame === tvCanvas ? "page" : "tv", name: cur.spec.name, product: cur.spec.product, club: club.trim(), n: idx + 1, total: designs.length }));
         setTvSent("sending");
         try { await axios.post(`${API_ROOT}/studio-tv/${tvCode}`, fd, { withCredentials: true, timeout: 60000 }); if (!gone) setTvSent("ok"); }
         catch { if (!gone) setTvSent("failed"); }
