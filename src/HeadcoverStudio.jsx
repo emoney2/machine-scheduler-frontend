@@ -932,7 +932,23 @@ function HeadcoverStudioInner() {
     const pieces = [];
     for (const file of files) {
       const base = file.name.replace(/\.[a-z0-9]{2,4}$/i, "").replace(/[_-]+/g, " ").trim() || "Needlepoint";
-      if (/\.pdf$/i.test(file.name) || file.type === "application/pdf") {
+      if (/\.json$/i.test(file.name)) {   // a Needlepoint Studio save: its own customer proof, product, threads and vendor chart
+        try {
+          const pkg = JSON.parse(await file.text()), o = pkg && pkg.order;
+          if (!pkg || pkg.kind !== "jr-needlepoint-studio-package") throw new Error(`${file.name} isn't a Needlepoint Studio file.`);
+          if (!o || !o.customerViewPng) throw new Error(`${file.name} has no order yet: use File → Save in Needlepoint Studio first.`);
+          setCustomBusy(`Keeping ${file.name}…`);
+          const fd = new FormData(); fd.append("file", file);
+          const r = await axios.post(`${API_ROOT}/headcover-studio/needlepoint-package`, fd, { withCredentials: true, timeout: 600000 });
+          const blob = await (await fetch(o.customerViewPng)).blob();
+          const prod = /key/i.test(o.productType || o.product || "") ? "Needlepoint Key Fob" : "Needlepoint Belt";
+          const name = (o.designName || base).trim();
+          pieces.push({ file: new File([blob], `${name}.png`, { type: "image/png" }), name, dpi: 0, product: prod,
+            np: { pkg: r.data.fileId, file: file.name, designId: o.designId || "", customer: o.customerName || "", buckle: o.buckle || "", leather: o.leather || "",
+              size: o.width && o.height ? `${o.width} × ${o.height}` : "",
+              palette: (o.palette || []).map((t) => ({ code: t.code || "", name: t.name || "", hex: t.hex || "", stitches: t.stitches || 0, resolved: t.resolved !== false })) } });
+        } catch (e) { showToast((e.response && e.response.data && e.response.data.error) || e.message || `${file.name} couldn't be read.`); }
+      } else if (/\.pdf$/i.test(file.name) || file.type === "application/pdf") {
         setCustomBusy(`Splitting ${file.name} into pages…`);
         const fd = new FormData(); fd.append("file", file);
         try {
@@ -947,14 +963,14 @@ function HeadcoverStudioInner() {
     }
     const added = [];
     for (const [i, pc] of pieces.entries()) {
-      const prod = productFromName(pc.file.name, S.NEEDLEPOINT) || product;
+      const prod = pc.product || productFromName(pc.file.name, S.NEEDLEPOINT) || product;
       setCustomBusy(pieces.length > 1 ? `Adding ${i + 1} of ${pieces.length}…` : `Adding ${pc.name}…`);
       const pv = await artPreview(pc.file), tmp = `tmp-${uid()}`;
       if (pv) S.setCustomArt(tmp, pv.canvas);
       const name = pieces.length === 1 && (title || "").trim() ? title.trim() : pc.name;
       const spec = { tpl: null, product: prod, name, design: `${prod} · ${name}`, cw: "", kind: "custom",
         roles: [{ label: "Leather", mat: S.WHITE }],
-        custom: { fileId: tmp, file: pc.file.name, w: pv ? pv.w : 0, h: pv ? pv.h : 0, dpi: pc.dpi, status: "final", note: "", uploading: "yes" } };
+        custom: { fileId: tmp, file: pc.file.name, w: pv ? pv.w : 0, h: pv ? pv.h : 0, dpi: pc.dpi, status: "final", note: "", uploading: "yes", ...(pc.np ? { np: pc.np } : {}) } };
       const d = { uid: uid(), spec, orig: spec, locked: true };
       const r = await S.renderSpec(spec, optsFor(spec));
       if (r) Object.assign(d, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200), outside: r.outside });
@@ -966,6 +982,14 @@ function HeadcoverStudioInner() {
     if (!added.length) return;
     setView("review"); setCustomOpen(false); setPickRole(null); setEditing(false);
     showToast(added.length === 1 ? `Added ${added[0].spec.design}.` : `Added ${added.length} needlepoint designs, one per page.`);
+  };
+  const npDownload = async (np, what) => {
+    try {
+      const r = await axios.get(`${API_ROOT}/headcover-studio/needlepoint-package/${np.pkg}/${what}`, { responseType: "blob", withCredentials: true });
+      const u = URL.createObjectURL(r.data), a = document.createElement("a");
+      a.href = u; a.download = what === "chart" ? `${(np.file || "design").replace(/\.jrneedlepoint\.json$|\.json$/i, "")} grid.pdf` : np.file || "design.jrneedlepoint.json";
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 30000);
+    } catch { showToast("That file couldn't be loaded."); }
   };
   const setNeedlepointProduct = async (prod) => {
     if (!cur || cur.spec.product === prod) return;
@@ -1025,11 +1049,33 @@ function HeadcoverStudioInner() {
       const C = cur.spec.custom || {};
       return (
         <div className="patctl">
-          <div className="small">Needlepoint · {C.file || "uploaded file"}{C.w ? ` · ${C.w}×${C.h}px` : ""}</div>
+          <div className="small">Needlepoint · {(C.np && C.np.file) || C.file || "uploaded file"}{C.np && C.np.size ? ` · ${C.np.size} stitches` : C.w ? ` · ${C.w}×${C.h}px` : ""}</div>
+          {C.np && (
+            <div className="small" style={{ margin: "6px 0" }}>
+              {[C.np.customer, C.np.leather && `Leather: ${C.np.leather}`, C.np.buckle && `Buckle: ${C.np.buckle}`].filter(Boolean).join(" · ")}
+              {C.np.palette && C.np.palette.length > 0 && (
+                <div style={{ margin: "6px 0", display: "grid", gap: 3 }}>
+                  {C.np.palette.map((t, i) => (
+                    <div key={i} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <span style={{ width: 14, height: 14, borderRadius: 3, background: t.hex || "#ccc", border: "1px solid #0002", flex: "none" }} />
+                      <span>{t.code} {t.name}</span>
+                      <span style={{ marginLeft: "auto", opacity: 0.7 }}>{t.stitches ? `${t.stitches} st` : ""}{t.resolved ? "" : " · not matched"}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="lines" style={{ marginTop: 6 }}>
+                <button onClick={() => npDownload(C.np, "chart")}>Vendor chart (PDF)</button>
+                <button onClick={() => npDownload(C.np, "package")}>Needlepoint Studio file</button>
+              </div>
+            </div>
+          )}
+          {!C.np && <>   {/* a Needlepoint Studio file already says which product it is */}
           <div className="small" style={{ marginTop: 6 }}>Product</div>
           <div className="lines" style={{ margin: "4px 0 8px" }}>
             {S.NEEDLEPOINT.map((p) => <button key={p} className={cur.spec.product === p ? "on" : ""} onClick={() => setNeedlepointProduct(p)}>{p.replace(/^Needlepoint /, "")}</button>)}
           </div>
+          </>}
           <div className="lines" style={{ margin: "4px 0 8px" }}>
             <label className="filebtn">Replace art<input type="file" accept=".png,.jpg,.jpeg,image/png,image/jpeg" style={{ display: "none" }} onChange={(e) => { replaceCustomArt(e.target.files[0]); e.target.value = ""; }} /></label>
           </div>
@@ -3052,15 +3098,15 @@ function HeadcoverStudioInner() {
             <div className="lines" style={{ margin: "4px 0 10px", flexWrap: "wrap" }}>
               {S.customProducts().map((p) => <button key={p} className={customProduct === p ? "on" : ""} onClick={() => setCustomProduct(p)}>{p}</button>)}
             </div>
-            <div className="small">Needlepoint <span style={{ opacity: 0.7 }}>· a PDF of several belts or key fobs becomes one design per page</span></div>
+            <div className="small">Needlepoint <span style={{ opacity: 0.7 }}>· a Needlepoint Studio file (.jrneedlepoint.json), or a PDF of several belts or key fobs (one design per page)</span></div>
             <div className="lines" style={{ margin: "4px 0 10px", flexWrap: "wrap" }}>
               {S.NEEDLEPOINT.map((p) => <button key={p} className={customProduct === p ? "on" : ""} onClick={() => setCustomProduct(p)}>{p}</button>)}
             </div>
             <input type="text" value={customTitle} onChange={(e) => setCustomTitle(e.target.value)} placeholder="Design name (one file; with several, each is named from its file)" style={{ width: "100%", marginBottom: 10 }} />
             <div className="row" style={{ gap: 8 }}>
               <label className={"filebtn primary" + (customBusy ? " disabled" : "")}>{customBusy || "Choose art files…"}
-                <input type="file" multiple disabled={!!customBusy} accept=".png,.jpg,.jpeg,.pdf,.psd,image/png,image/jpeg,application/pdf" style={{ display: "none" }}
-                  onChange={(e) => { const fs = [...e.target.files]; e.target.value = ""; addCustomDesigns(customProduct, fs, customTitle).then(() => setCustomTitle("")); }} />
+                <input type="file" multiple disabled={!!customBusy} accept=".png,.jpg,.jpeg,.pdf,.psd,.json,image/png,image/jpeg,application/pdf,application/json" style={{ display: "none" }}
+                  onChange={(e) => { const fs = [...e.target.files]; e.target.value = ""; addCustomDesigns(fs.some((f) => /\.json$/i.test(f.name)) && !S.isNeedlepoint(customProduct) ? "Needlepoint Belt" : customProduct, fs, customTitle).then(() => setCustomTitle("")); }} />
               </label>
               <button disabled={!!customBusy} onClick={() => setCustomOpen(false)}>Cancel</button>
             </div>
