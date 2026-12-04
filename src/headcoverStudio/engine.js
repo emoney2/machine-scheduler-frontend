@@ -2765,7 +2765,14 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const B = T._lo || T, W = B.w, H = B.h, M = patternInside(T), ppi = B.pxPerInch || 60;
     const c = makeCanvas(W, H), x = c.getContext("2d"); x.drawImage(artC, 0, 0, W, H);
     const d = x.getImageData(0, 0, W, H).data, hit = new Uint8Array(W * H);
-    for (let i = 0; i < W * H; i++) if (!M[i] && d[i * 4 + 3] > 60 && Math.min(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]) < 225) hit[i] = 1;
+    // a template's own cut line / seam outline drawn just outside the pattern isn't art past it: only ink more than
+    // ~3/16" outside the pattern counts (an add-on ear sticks out much further)
+    const r = Math.max(2, Math.round(ppi * 0.19)), Hm = new Uint8Array(W * H), D = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) { let n = 0; const o = y * W;
+      for (let xx = -r; xx < W; xx++) { if (xx + r < W && M[o + xx + r]) n++; if (xx - r - 1 >= 0 && M[o + xx - r - 1]) n--; if (xx >= 0) Hm[o + xx] = n > 0 ? 1 : 0; } }
+    for (let xx = 0; xx < W; xx++) { let n = 0;
+      for (let y = -r; y < H; y++) { if (y + r < H && Hm[(y + r) * W + xx]) n++; if (y - r - 1 >= 0 && Hm[(y - r - 1) * W + xx]) n--; if (y >= 0) D[y * W + xx] = n > 0 ? 1 : 0; } }
+    for (let i = 0; i < W * H; i++) if (!D[i] && d[i * 4 + 3] > 60 && Math.min(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]) < 225) hit[i] = 1;
     // grouped on a coarse grid (~1/8") so a piece's outline and its fill count as one piece
     const g = Math.max(3, Math.round(ppi * 0.125)), gw = Math.ceil(W / g), gh = Math.ceil(H / g), G = new Uint16Array(gw * gh);
     for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) if (hit[y * W + xx]) G[((y / g) | 0) * gw + ((xx / g) | 0)]++;
