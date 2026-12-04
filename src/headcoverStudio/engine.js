@@ -2713,6 +2713,22 @@ export function createStudio({ materials, furs, templates, proofs }) {
   // needlepoint (belts, key fobs): no cut pattern or 3D model here, the page is the uploaded proof as it is
   const NEEDLEPOINT = ["Needlepoint Belt", "Needlepoint Key Fob"];
   const isNeedlepoint = (product) => NEEDLEPOINT.includes(product);
+  function trimWhite(src) {
+    const W = src.width, H = src.height, k = Math.max(1, Math.ceil(Math.max(W, H) / 1200));
+    const w = Math.ceil(W / k), h = Math.ceil(H / k), sm = makeCanvas(w, h), sx = sm.getContext("2d");
+    sx.drawImage(src, 0, 0, w, h);
+    const d = sx.getImageData(0, 0, w, h).data;
+    let x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      if (d[i + 3] > 20 && Math.min(d[i], d[i + 1], d[i + 2]) < 235) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    }
+    if (x1 < 0) return src;
+    const pad = Math.round(Math.max(x1 - x0, y1 - y0) * 0.02);
+    const X0 = Math.max(0, (x0 - pad) * k), Y0 = Math.max(0, (y0 - pad) * k), X1 = Math.min(W, (x1 + 1 + pad) * k), Y1 = Math.min(H, (y1 + 1 + pad) * k);
+    const out = makeCanvas(X1 - X0, Y1 - Y0); out.getContext("2d").drawImage(src, X0, Y0, X1 - X0, Y1 - Y0, 0, 0, X1 - X0, Y1 - Y0);
+    return out;
+  }
   function renderNeedlepoint(spec, flatDpi) {
     const C = spec.custom || {}, img = customArt(C.fileId);
     let flat;
@@ -2722,7 +2738,8 @@ export function createStudio({ materials, furs, templates, proofs }) {
       x.fillStyle = "#999"; x.font = "40px Helvetica, Arial, sans-serif"; x.textAlign = "center"; x.fillText("Needlepoint art loading…", 600, 210);
     }
     if (flatDpi) return { flat, dpi: C.dpi || 150 };
-    const canvas = shapePage({ product: spec.product }, img, flat);
+    // a PDF page has wide white margins around the belt: the page shows just the artwork, so it fills the page
+    const canvas = shapePage({ product: spec.product }, img ? trimWhite(flat) : null, flat);
     return { flat, canvas, proof: canvas, outside: { pieces: 0, shape: "needlepoint" } };
   }
   const customProducts = () => [...new Set(templates.map((t) => t.product))].filter((p) => proofs.some((x) => x.name === p));
