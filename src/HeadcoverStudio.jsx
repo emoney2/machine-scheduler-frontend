@@ -1318,7 +1318,7 @@ function HeadcoverStudioInner() {
     const no = redrawNo.current;
     const tell = (ok) => { if (BG_REDRAW) window.parent.postMessage({ type: "hcs-redrawn", no, ok }, window.location.origin); };
     const step = (i, n) => { if (BG_REDRAW) window.parent.postMessage({ type: "hcs-redraw-step", no, i, n }, window.location.origin); };
-    drawProductPictures(ready_, letters, shareToken, club.trim(), step)
+    drawProductPictures(ready_, letters, shareToken, club.trim(), step, true)
       .then(() => { tell(true); showToast("Portal pictures are drawn and uploading. They show in the portal as they finish."); })
       .catch((e) => { tell(false); showToast(`Couldn't redraw the pictures: ${e.message || e}`); });
   }, [designs, shareToken, club, busy]);
@@ -1585,7 +1585,7 @@ function HeadcoverStudioInner() {
               const fd = new FormData();
               fd.append("key", job.sessionKey); fd.append("batch", job.batch); fd.append("letter", pic.letter || "");
               fd.append("product", pic.product); fd.append("name", pic.name || ""); fd.append("base", pic.base ? "1" : "0"); fd.append("custom", pic.custom ? "1" : "0");   // custom art can go on any product; a studio design only where it was drawn
-              fd.append("designs", String(job.designs || "")); fd.append("ver", job.ver || "");   // how many designs this save has: the portal knows when it's all up
+              fd.append("designs", String(job.designs || "")); fd.append("ver", job.ver || ""); if (job.all) fd.append("all", job.all);   // every design in this save, drawn or unchanged   // how many designs this save has: the portal knows when it's all up
               fd.append("file", pic.blob, "picture.jpg");
               await axios.post(`${API_ROOT}/headcover-studio/design-picture`, fd, cfg);
               pic.done = true; pic.blob = null;
@@ -1783,8 +1783,24 @@ function HeadcoverStudioInner() {
   /* The Client Portal lets the club tap any product and see this design on it. The pictures are drawn here, right
      after the save while this club's logo and colors are loaded, and go up quietly from the outbox. Clubs only ever
      get finished pictures, never the patterns. */
-  const drawProductPictures = async (list, letters, token, name, onStep) => {
-    const batch = String(Date.now()), pics = [];
+  /* What a design's portal pictures were drawn from: when that hasn't changed since the last save, its pictures in
+     the portal are still right and it isn't drawn again (a re-save after editing two designs draws two, not 27). */
+  const picSig = (d) => {
+    const skip = (k, v) => (v && typeof v === "object" && (v instanceof Blob || (typeof HTMLCanvasElement !== "undefined" && v instanceof HTMLCanvasElement)
+      || (typeof ImageBitmap !== "undefined" && v instanceof ImageBitmap) || (typeof HTMLImageElement !== "undefined" && v instanceof HTMLImageElement)) ? undefined : v);
+    const lb = logoBlob.current, cb = courseBlob.current;
+    const str = JSON.stringify(d.spec, skip) + "|" + picturesVersion() + "|" + (lb ? `${lb.size}.${lb.type}` : "") + "|" + (cb ? cb.size : "")
+      + "|" + JSON.stringify(S.logoMap ? S.logoMap() : null) + "|" + [...S.products].join(",");
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return (h >>> 0).toString(36) + str.length.toString(36);
+  };
+  const sigKey = (token) => `hcs-picsig:${token}`;
+  const readSigs = (token) => { try { return JSON.parse(localStorage.getItem(sigKey(token)) || "{}"); } catch { return {}; } };
+  const writeSigs = (token, m) => { try { localStorage.setItem(sigKey(token), JSON.stringify(m)); } catch { /* full or private: it just draws everything next time */ } };
+
+  const drawProductPictures = async (list, letters, token, name, onStep, force) => {
+    const batch = String(Date.now()), all = list.map((d) => letters[d.uid]).join(",");
     let queued = 0;   // pictures handed to the upload queue so far (the top bar's percentage)
     // 1200 px wide so the How it's made strip under each picture stays readable on a phone
     const toJpeg = (cv) => new Promise((r) => { const k = Math.min(1, 1200 / cv.width), c = document.createElement("canvas");
@@ -1795,31 +1811,59 @@ function HeadcoverStudioInner() {
     // tab that's been in the background a while, which made a club's redraw crawl)
     const pause = () => new Promise((r) => { const ch = new MessageChannel(); ch.port1.onmessage = () => r(); ch.port2.postMessage(0); });
     const covers = [...S.products].sort((a, b) => (PORTAL_ORDER.indexOf(a) + 99) % 99 - (PORTAL_ORDER.indexOf(b) + 99) % 99);
-    for (const [di, d] of list.entries()) {
-      if (onStep) onStep(di + 1, list.length);
-      setPortalQ({ club: name, drawn: di, total: list.length, drawing: true, queued });
-      const src = d.spec, letter = letters[d.uid], title = designTitle(src);
-      pics.length = 0;
-      for (const p of [src.product, ...covers.filter((x) => x !== src.product)]) {
-        await pause();
-        try {
-          let page = null;
-          if (p === src.product) { const u = await unparked(d); if (u.canvas) page = await pageWithHowMade(u.spec, u.canvas, u.flat, u.outside); }
-          else if (src.kind !== "custom") {
-            const spec = await sameDesignFor(src, p);
-            const r = spec ? await S.renderSpec(spec, optsFor(spec)) : null;
-            if (r && r.canvas) {
-              page = await pageWithHowMade(spec, r.canvas, r.flat, r.outside);
-              r.canvas.width = r.canvas.height = 0; if (r.flat) r.flat.width = r.flat.height = 0;   // only the finished picture is kept
-            }
+    // only what changed since the last save (a redraw for the portal draws everything)
+    const old = force ? {} : readSigs(token), sigs = {};
+    list.forEach((d) => { sigs[letters[d.uid]] = picSig(d); });
+    let todo = list.filter((d) => old[letters[d.uid]] !== sigs[letters[d.uid]]);
+    // nothing changed but the set of designs did (one deleted): the first design's main picture carries the new list
+    const onlyList = !todo.length && Object.keys(old).sort().join(",") !== Object.keys(sigs).sort().join(",");
+    if (onlyList) todo = list.slice(0, 1);
+    const queue = async (pics) => {
+      if (!pics.length) return;
+      await putJob({ id: uuid(), type: "pictures", createdAt: Date.now(), club: name, sessionKey: token, batch, designs: list.length, all, ver: picturesVersion(), pics, status: "waiting" });
+      queued += pics.length; refreshOutbox(); runOutbox();
+    };
+    const draw = async (d, p) => {
+      const src = d.spec, letter = letters[d.uid];
+      await pause();
+      try {
+        let page = null;
+        if (p === src.product) { const u = await unparked(d); if (u.canvas) page = await pageWithHowMade(u.spec, u.canvas, u.flat, u.outside); }
+        else if (src.kind !== "custom") {
+          const spec = await sameDesignFor(src, p);
+          const r = spec ? await S.renderSpec(spec, optsFor(spec)) : null;
+          if (r && r.canvas) {
+            page = await pageWithHowMade(spec, r.canvas, r.flat, r.outside);
+            r.canvas.width = r.canvas.height = 0; if (r.flat) r.flat.width = r.flat.height = 0;   // only the finished picture is kept
           }
-          if (page) { pics.push({ letter, product: p, base: p === src.product, custom: src.kind === "custom", name: title, blob: await toJpeg(page) }); page.width = page.height = 0; }
-        } catch (e) { console.warn("[HeadcoverStudio] picture skipped", p, e); }
-      }
-      // this design's pictures start going up now, while the next ones are drawn
-      if (pics.length) { await putJob({ id: uuid(), type: "pictures", createdAt: Date.now(), club: name, sessionKey: token, batch, designs: list.length, ver: picturesVersion(), pics: [...pics], status: "waiting" }); queued += pics.length; refreshOutbox(); runOutbox(); }
+        }
+        if (!page) return null;
+        const pic = { letter, product: p, base: p === src.product, custom: src.kind === "custom", name: designTitle(src), blob: await toJpeg(page) };
+        page.width = page.height = 0;
+        return pic;
+      } catch (e) { console.warn("[HeadcoverStudio] picture skipped", p, e); return null; }
+    };
+    const steps = todo.length * 2;
+    // first every changed design's main picture (the one the customer sees first), so they can start reviewing in a
+    // minute or two; then each design on the other products
+    for (const [di, d] of todo.entries()) {
+      if (onStep) onStep(di + 1, steps);
+      setPortalQ({ club: name, drawn: di, total: steps, drawing: true, queued, todo: todo.length, of: list.length });
+      const pic = await draw(d, d.spec.product);
+      await queue(pic ? [pic] : []);
     }
-    setPortalQ({ club: name, drawn: list.length, total: list.length, drawing: false, queued });
+    if (!onlyList) {
+      for (const [di, d] of todo.entries()) {
+        if (onStep) onStep(todo.length + di + 1, steps);
+        setPortalQ({ club: name, drawn: todo.length + di, total: steps, drawing: true, queued, todo: todo.length, of: list.length });
+        if (d.spec.kind === "custom") continue;
+        const pics = [];
+        for (const p of covers.filter((x) => x !== d.spec.product)) { const pic = await draw(d, p); if (pic) pics.push(pic); }
+        await queue(pics);
+      }
+    }
+    writeSigs(token, sigs);
+    setPortalQ({ club: name, drawn: steps, total: steps, drawing: false, queued, todo: todo.length, of: list.length });
   };
 
   const latestSave = useRef(null);
@@ -2549,12 +2593,12 @@ function HeadcoverStudioInner() {
           let pct = null;
           if (portalQ && portalQ.queued) {
             const mine = (picsLeft.find((x) => x.club === portalQ.club) || {}).n || 0;
-            const est = drawing && portalQ.drawn ? (portalQ.queued / portalQ.drawn) * portalQ.total : portalQ.queued;
+            const est = drawing ? Math.max(portalQ.queued + 1, (portalQ.todo || 1) * S.products.length) : portalQ.queued;
             pct = Math.max(0, Math.min(99, Math.floor(((portalQ.queued - mine) / Math.max(est, 1)) * 100)));
           }
           return (
             <div className="status portalq" title="Keep this tab open until it's done. The customer sees each design as its pictures arrive.">
-              ⬆ Portal{who ? ` · ${who}` : ""}{pct != null ? ` · ${pct}%` : ""}{drawing ? ` · drawing design ${portalQ.drawn + 1} of ${portalQ.total}` : ""}{up ? ` · ${up} picture${up === 1 ? "" : "s"} uploading` : ""} · keep this tab open
+              ⬆ Portal{who ? ` · ${who}` : ""}{pct != null ? ` · ${pct}%` : ""}{drawing && portalQ.todo < portalQ.of ? ` · ${portalQ.todo} of ${portalQ.of} designs changed` : ""}{drawing ? (portalQ.drawn < portalQ.todo ? ` · main pictures ${portalQ.drawn + 1} of ${portalQ.todo}` : ` · other products ${portalQ.drawn - portalQ.todo + 1} of ${portalQ.todo}`) : ""}{up ? ` · ${up} picture${up === 1 ? "" : "s"} uploading` : ""} · keep this tab open
             </div>
           );
         })()}
