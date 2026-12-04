@@ -47,6 +47,7 @@ import ClubLogos from "./ClubLogos";
 import BadgeScanner from "./BadgeScanner";
 import PhotoStation from "./PhotoStation";
 import HeadcoverStudio from "./HeadcoverStudio";
+import StudioTv from "./StudioTv";
 import TurntableBridge from "./TurntableBridge";
 import MachineHome from "./MachineHome";
 import MachineJob from "./MachineJob";
@@ -2503,6 +2504,7 @@ useEffect(() => {
           <Route path="/sales" element={<SalesPortal />} />
           <Route path="/photo-station" element={<PhotoStation />} />
           <Route path="/headcover-studio" element={<HeadcoverStudio />} />
+          <Route path="/headcover-studio/tv" element={<StudioTv />} />
           <Route path="/portal-admin" element={<PortalAdmin />} />
           <Route path="/club-logos" element={<ClubLogos />} />
           <Route path="/badge-scan" element={<BadgeScanner />} />

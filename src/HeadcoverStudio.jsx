@@ -422,6 +422,15 @@ function HeadcoverStudioInner() {
   useEffect(() => { if (idx) crumb("view", { idx }); }, [idx]);
   const [variant, setVariant] = useState(0);
   const [flatView, setFlatView] = useState(false);
+  // Show on TV: the design on screen goes, at full quality, to a 4-digit TV code; a TV signed in at /headcover-studio/tv shows it
+  const [tvOn, setTvOn] = useState(() => { try { return localStorage.getItem("hcs-tv-on") === "1"; } catch { return false; } });
+  const [tvCode] = useState(() => {
+    try { let c = localStorage.getItem("hcs-tv-code"); if (!/^\d{4}$/.test(c || "")) { c = String(1000 + Math.floor(Math.random() * 9000)); localStorage.setItem("hcs-tv-code", c); } return c; }
+    catch { return String(1000 + Math.floor(Math.random() * 9000)); }
+  });
+  const [tvMenu, setTvMenu] = useState(false);
+  const [tvSent, setTvSent] = useState(null);   // null, "sending", "ok" or "failed"
+  useEffect(() => { try { localStorage.setItem("hcs-tv-on", tvOn ? "1" : "0"); } catch {} }, [tvOn]);
   const [editing, setEditing] = useState(false);
   useEffect(() => { if (editing) crumb("edit"); }, [editing]);
   useEffect(() => {   // landscape: opening Edit scrolls the right-hand column to the editor
@@ -817,6 +826,24 @@ function HeadcoverStudioInner() {
   }, [oneColor, furId, logoSize, logoView, !!logoEdit]);
 
   const cur = designs[idx] || null;
+  const tvCanvas = cur ? (flatView && cur.flat ? cur.flat : cur.canvas) : null;
+  useEffect(() => {
+    if (!tvOn || !tvCanvas || view !== "review") return undefined;
+    let gone = false;
+    const t = setTimeout(() => {
+      tvCanvas.toBlob(async (blob) => {
+        if (!blob || gone) return;
+        const fd = new FormData();
+        fd.append("image", blob, "design.jpg");
+        fd.append("meta", JSON.stringify({ name: cur.spec.name, product: cur.spec.product, club: club.trim(), n: idx + 1, total: designs.length }));
+        setTvSent("sending");
+        try { await axios.post(`${API_ROOT}/studio-tv/${tvCode}`, fd, { withCredentials: true, timeout: 60000 }); if (!gone) setTvSent("ok"); }
+        catch { if (!gone) setTvSent("failed"); }
+      }, "image/jpeg", 0.93);
+    }, 350);
+    return () => { gone = true; clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tvOn, tvCanvas, view, idx, designs.length, cur && cur.spec.name, cur && cur.spec.product]);
   const updateDesign = (u, patch) => setDesigns((p) => p.map((d) => (d.uid === u ? { ...d, ...patch } : d)));
   const toggleLock = (d) => d && updateDesign(d.uid, { locked: !d.locked });
   // low-memory devices: park the full-size pictures of designs that are off screen, unpack the ones coming on
@@ -2837,6 +2864,22 @@ function HeadcoverStudioInner() {
             </div>
           );
         })()}
+        <div className="tvwrap">
+          <button className={"head-btn" + (tvOn ? " tvon" : "")} onClick={() => setTvMenu((v) => !v)} title="Show the design on a TV, full quality">
+            {tvOn ? `● TV ${tvCode}` : "TV"}
+          </button>
+          {tvMenu && (
+            <div className="tvmenu" onMouseLeave={() => setTvMenu(false)}>
+              <b>Show on TV</b>
+              <div className="small">On the TV's browser, sign in and open</div>
+              <div className="tvlink">{window.location.host}/headcover-studio/tv</div>
+              <div className="small">then enter code</div>
+              <div className="tvcode">{tvCode}</div>
+              <div className="small">{tvOn ? (tvSent === "failed" ? "The last design didn't reach the TV: it tries again on the next change." : "The design on screen shows on the TV, sharp, and follows along as you go.") : "Turn it on and the design on screen shows on the TV."}</div>
+              <button className={tvOn ? "" : "primary"} onClick={() => { setTvOn((v) => !v); setTvSent(null); }}>{tvOn ? "Stop showing on TV" : "Start showing on TV"}</button>
+            </div>
+          )}
+        </div>
         <button className="head-btn" onClick={newSession}>+ New session</button>
         {!installed && <button className="head-btn" onClick={toggleFull} title={full ? "Exit full screen" : "Full screen"}>{full ? "✕ Exit full screen" : "⛶ Full screen"}</button>}
       </div>

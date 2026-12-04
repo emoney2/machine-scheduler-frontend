@@ -1,0 +1,114 @@
+/* The Headcover Studio on a TV: open /headcover-studio/tv on the TV's browser (signed in once), enter the 4-digit code
+   the Studio shows under TV, and the design on the Studio's screen appears here full screen at full quality,
+   following along within a second. Nothing is mirrored: the Studio sends the picture itself, so it stays sharp. */
+import React, { useEffect, useRef, useState } from "react";
+import axios from "axios";
+import { API_ROOT } from "./apiRoot";
+
+const box = { position: "fixed", inset: 0, background: "#000", color: "#fff", fontFamily: "Inter, system-ui, sans-serif", overflow: "hidden" };
+
+export default function StudioTv() {
+  const qs = new URLSearchParams(window.location.search);
+  const [code, setCode] = useState(() => {
+    const q = (qs.get("c") || "").trim();
+    if (/^\d{4}$/.test(q)) return q;
+    try { return localStorage.getItem("hcs-tv-watch") || ""; } catch { return ""; }
+  });
+  const [typed, setTyped] = useState("");
+  const [shown, setShown] = useState([]);   // up to two pictures, the newer fading in over the older
+  const [meta, setMeta] = useState(null);
+  const [full, setFull] = useState(!!document.fullscreenElement);
+  const [lost, setLost] = useState(false);
+  const last = useRef(0);
+
+  useEffect(() => { try { if (code) localStorage.setItem("hcs-tv-watch", code); } catch {} }, [code]);
+  useEffect(() => {
+    const on = () => setFull(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", on);
+    return () => document.removeEventListener("fullscreenchange", on);
+  }, []);
+
+  // follow the Studio: check about once a second, and load a new picture only when it changes
+  useEffect(() => {
+    if (!code) return undefined;
+    let stop = false, t = null, fails = 0;
+    const tick = async () => {
+      try {
+        const r = await axios.get(`${API_ROOT}/studio-tv/${code}/state`, { withCredentials: true, timeout: 8000, params: { t: Date.now() } });
+        fails = 0; setLost(false);
+        const st = r.data || {};
+        if (st.seq && st.seq !== last.current) {
+          last.current = st.seq;
+          const src = `${API_ROOT}/studio-tv/${code}/frame?s=${st.seq}`;
+          const img = new Image();
+          img.onload = () => { if (!stop) { setShown((p) => [...p.slice(-1), { src, key: st.seq }]); setMeta(st.meta || null); } };
+          img.src = src;
+        }
+      } catch { fails += 1; if (fails > 4) setLost(true); }
+      if (!stop) t = setTimeout(tick, 1000);
+    };
+    tick();
+    return () => { stop = true; clearTimeout(t); };
+  }, [code]);
+
+  const goFull = () => { const el = document.documentElement; if (el.requestFullscreen) el.requestFullscreen().catch(() => {}); };
+
+  if (!code) {
+    const add = (n) => setTyped((v) => (v + n).slice(0, 4));
+    const pad = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫"];
+    return (
+      <div style={{ ...box, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 28 }}>
+        <img src="/brand/jr-logo-white.png" alt="JR & Co." style={{ height: 64, opacity: 0.9 }} onError={(e) => { e.currentTarget.style.display = "none"; }} />
+        <div style={{ fontSize: 34, fontWeight: 600 }}>Enter the TV code from the Headcover Studio</div>
+        <input autoFocus inputMode="numeric" value={typed} onChange={(e) => setTyped(e.target.value.replace(/\D/g, "").slice(0, 4))}
+          onKeyDown={(e) => { if (e.key === "Enter" && /^\d{4}$/.test(typed)) setCode(typed); }}
+          style={{ width: 280, textAlign: "center", fontSize: 64, letterSpacing: 18, padding: "10px 0", borderRadius: 14, border: "2px solid #444", background: "#111", color: "#fff" }} />
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 96px)", gap: 12 }}>
+          {pad.map((k, i) => k ? (
+            <button key={i} onClick={() => (k === "⌫" ? setTyped((v) => v.slice(0, -1)) : add(k))}
+              style={{ height: 72, fontSize: 30, borderRadius: 14, border: "1px solid #333", background: "#161616", color: "#fff", cursor: "pointer" }}>{k}</button>
+          ) : <span key={i} />)}
+        </div>
+        <button disabled={!/^\d{4}$/.test(typed)} onClick={() => setCode(typed)}
+          style={{ padding: "16px 48px", fontSize: 24, fontWeight: 700, borderRadius: 14, border: 0, background: /^\d{4}$/.test(typed) ? "#d4a64a" : "#333", color: "#111", cursor: "pointer" }}>Show the Studio</button>
+      </div>
+    );
+  }
+
+  return (
+    <div style={box} onDoubleClick={goFull}>
+      {shown.map((s, i) => (
+        <img key={s.key} src={s.src} alt=""
+          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", padding: "2vh 2vw 9vh", boxSizing: "border-box",
+            opacity: i === shown.length - 1 ? 1 : 0, transition: "opacity .45s ease", animation: i === shown.length - 1 && shown.length > 1 ? "tvIn .45s ease" : "none" }} />
+      ))}
+      <style>{"@keyframes tvIn{from{opacity:0}to{opacity:1}}"}</style>
+      {!shown.length && (
+        <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, color: "#aaa" }}>
+          <div style={{ fontSize: 34, color: "#fff", fontWeight: 600 }}>Waiting for the Headcover Studio</div>
+          <div style={{ fontSize: 22 }}>In the Studio, tap TV and use code <b style={{ color: "#d4a64a", letterSpacing: 4 }}>{code}</b></div>
+        </div>
+      )}
+      {meta && (
+        <div style={{ position: "absolute", left: "2.5vw", right: "2.5vw", bottom: "2.5vh", display: "flex", alignItems: "baseline", gap: 18 }}>
+          <div style={{ fontSize: "3.2vh", fontWeight: 700 }}>{meta.name}</div>
+          {meta.product && <div style={{ fontSize: "2.4vh", color: "#bbb" }}>{meta.product}</div>}
+          <div style={{ flex: 1 }} />
+          {meta.club && <div style={{ fontSize: "2.2vh", color: "#999" }}>{meta.club}</div>}
+          {meta.total > 1 && <div style={{ fontSize: "2.2vh", color: "#777" }}>{meta.n} of {meta.total}</div>}
+        </div>
+      )}
+      {lost && <div style={{ position: "absolute", top: 16, right: 20, fontSize: 16, color: "#e0a050" }}>Reconnecting…</div>}
+      {!full && document.documentElement.requestFullscreen && (
+        <button autoFocus onClick={goFull}
+          style={{ position: "absolute", top: 18, left: "50%", transform: "translateX(-50%)", padding: "12px 28px", fontSize: 20, fontWeight: 700, borderRadius: 12, border: 0, background: "rgba(212,166,74,.92)", color: "#111", cursor: "pointer" }}>
+          Full screen
+        </button>
+      )}
+      <button onClick={() => { try { localStorage.removeItem("hcs-tv-watch"); } catch {} setCode(""); setTyped(""); setShown([]); setMeta(null); last.current = 0; }}
+        style={{ position: "absolute", top: 14, right: 14, padding: "6px 12px", fontSize: 13, borderRadius: 8, border: "1px solid #222", background: "transparent", color: "#444", cursor: "pointer" }}>
+        TV {code}
+      </button>
+    </div>
+  );
+}
