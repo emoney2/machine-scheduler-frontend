@@ -433,3 +433,15 @@
 .hcs .notify-people input{width:18px;height:18px;margin-top:2px;flex:none}
 .hcs .notify-people span{display:flex;flex-direction:column;gap:1px}
 .hcs .notify-people small{color:#666;font-size:12px}
+
+/* Headcovers or Needlepoint, picked first on the setup screen */
+.hcs .kindpick { display: flex; gap: 0; margin: 0 0 14px; border: 1px solid #d0d0d0; border-radius: 10px; overflow: hidden; }
+.hcs .kindpick button { flex: 1; border: 0; border-radius: 0; padding: 10px 0; font-weight: 600; background: #fff; }
+.hcs .kindpick button.on { background: #111; color: #fff; }
+/* the Needlepoint Studio, full screen over the Studio */
+.hcs .npover { position: fixed; inset: 0; z-index: 2050; display: flex; flex-direction: column; background: #0b0b0c; }
+.hcs .npover .npbar { display: flex; align-items: center; gap: 12px; padding: 8px 14px; background: #111; color: #fff; }
+.hcs .npover .npbar .small { color: #bbb; }
+.hcs .npover .npbar .npsaved { color: #9fe0a8; }
+.hcs .npover .npbar .sp { flex: 1; }
+.hcs .npover iframe { flex: 1; border: 0; width: 100%; background: #0b0b0c; }
