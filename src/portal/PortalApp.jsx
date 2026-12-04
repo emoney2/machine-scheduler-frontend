@@ -1283,6 +1283,7 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
         {R.flexible
           ? `At least ${R.product} of each product.`
           : R.product <= 1 && R.customProduct <= 1 ? `At least ${Math.min(R.design, R.customDesign)} of each design, any mix of products.`
+          : R.design <= R.product && R.customDesign <= R.customProduct && R.product === R.customProduct ? `At least ${R.product} of each product, on any design.`
           : `At least ${R.product} of each product and ${R.design} of a design. Custom designs: ${R.customDesign > R.customProduct ? `at least ${R.customProduct} of each product and ${R.customDesign} in total` : `at least ${R.customProduct}`}.`}{" "}
         Tap Look again on any design to change your answer.
       </p>
