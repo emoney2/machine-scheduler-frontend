@@ -807,6 +807,15 @@ function AutoText({ value, onChange, placeholder, inputRef, label }) {
 
 /* Pictures are fetched once and kept, so tapping a product or the next design shows it at once. */
 const loadedPics = new Map();   // url -> Promise that settles when the picture is ready to show
+// a picture that won't load was replaced by a newer save while this page was open: fetch the design list again
+// (new links) instead of leaving a broken picture up. At most once every 20 seconds.
+let staleAt = 0;
+function picFailed(url) {
+  loadedPics.delete(url);
+  if (Date.now() - staleAt < 20000) return;
+  staleAt = Date.now();
+  window.dispatchEvent(new Event("pt-stale-pictures"));
+}
 function preloadPic(url) {
   if (!url) return Promise.resolve();
   if (!loadedPics.has(url)) {
@@ -814,7 +823,7 @@ function preloadPic(url) {
       const im = new Image();
       im.decoding = "async";
       im.onload = () => (im.decode ? im.decode().catch(() => {}).then(done) : done());
-      im.onerror = done;
+      im.onerror = () => { picFailed(url); done(); };
       im.src = url;
     }));
   }
@@ -841,7 +850,7 @@ function SwapImg({ src, alt }) {
   }, [src, shown]);
   return (
     <div className="pt-swap">
-      <img src={shown} alt={alt} />
+      <img src={shown} alt={alt} onError={() => picFailed(shown)} />
       {waiting ? <span className="pt-spinner pt-swap-spin" aria-label="Loading" /> : null}
     </div>
   );
@@ -987,7 +996,9 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
       ...here.products.map((x) => x.url),
       ...near.map((pg) => (pic(pg, picked(pg)[picked(pg).length - 1]) || pg.products[0] || {}).url),
       ...near.flatMap((pg) => pg.products.map((x) => x.url)),
-      ...pages.flatMap((pg) => pg.products.map((x) => x.url)),
+      // the rest: only each design's first picture (the strip), not every product of every design (300+ pictures
+      // queued at once made the one on screen wait)
+      ...pages.map((pg) => (pg.products[0] || {}).url),
     ];
     let live = true;
     (async () => {   // a few at a time, in that order
@@ -1082,7 +1093,7 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
           <button type="button" key={x.letter} className={`pt-strip-item ${a || "none"}${step === "look" && k === i ? " here" : ""}`}
             aria-label={`${names[k]}, ${ANSWER_WORD[a] || "not answered"}`} aria-current={step === "look" && k === i ? "true" : undefined}
             onClick={() => { setStep("look"); go(k); }}>
-            {src ? <img src={src} alt="" loading="lazy" /> : <span className="pt-bone" />}
+            {src ? <img src={src} alt="" loading="lazy" onError={() => picFailed(src)} /> : <span className="pt-bone" />}
             <span className="pt-strip-name">{names[k]}</span>
             <span className="pt-strip-answer">{ANSWER_WORD[a] || "To do"}</span>
           </button>
@@ -1409,7 +1420,7 @@ function DesignReview({ d, onBack, onSaved }) {
                 return (
                   <div className={`pt-tile${c.reaction === "drop" ? " pt-tile-off" : ""}${c.reaction === "love" || (!c.reaction && Number(c.qty)) ? " pt-tile-on" : ""}`} key={c.product}>
                     <button type="button" className="pt-tile-pic" onClick={() => p && setZoom(p)} aria-label={`See ${c.product} larger`}>
-                      {p ? <img src={p.url} alt={`${pg.name} on a ${c.product}`} loading="lazy" /> : <span>We'll draw this one for you</span>}
+                      {p ? <img src={p.url} alt={`${pg.name} on a ${c.product}`} loading="lazy" onError={() => picFailed(p.url)} /> : <span>We'll draw this one for you</span>}
                     </button>
                     <div className="pt-tile-head">
                       <b>{c.product}</b>
@@ -1561,6 +1572,16 @@ function Designs({ me, onMe }) {
       setError(e.message);
     });
   }, [setError]);
+
+  // a page left open while a design was re-saved: new picture links when one fails, and when they come back to the tab
+  useEffect(() => {
+    let last = Date.now();
+    const again = () => api("designs").then((r) => setDesigns(r.designs)).catch(() => {});
+    const back = () => { if (document.visibilityState === "visible" && Date.now() - last > 60000) { last = Date.now(); again(); } };
+    window.addEventListener("pt-stale-pictures", again);
+    document.addEventListener("visibilitychange", back);
+    return () => { window.removeEventListener("pt-stale-pictures", again); document.removeEventListener("visibilitychange", back); };
+  }, []);
 
   // Log each open for JR & Co. (a preview of the portal doesn't count)
   useEffect(() => {
@@ -2205,7 +2226,7 @@ function QrLanding({ token, me, onSignedIn, onMe }) {
         <div className="pt-qr-pics">
           {view.pages.map((pg) => (
             <figure key={pg.letter} onClick={() => { const f = document.querySelector(".pt-qr-card input, .pt-qr-card .pt-btn"); if (f) { f.scrollIntoView({ behavior: "smooth", block: "center" }); f.focus({ preventScroll: true }); } }}>
-              <img src={pg.url} alt={`${pg.name || "Design " + pg.letter} on the ${pg.product}`} loading="lazy" />
+              <img src={pg.url} alt={`${pg.name || "Design " + pg.letter} on the ${pg.product}`} loading="lazy" onError={() => picFailed(pg.url)} />
               <figcaption>{pg.name || `Design ${pg.letter}`}</figcaption>
             </figure>
           ))}
