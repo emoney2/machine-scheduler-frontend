@@ -28,27 +28,42 @@ export default function StudioTv() {
     return () => document.removeEventListener("fullscreenchange", on);
   }, []);
 
-  // follow the Studio: check about once a second, and load a new picture only when it changes
+  // follow the Studio: the server answers the moment it shows a new design; pictures sent ahead are loaded early,
+  // so a swipe on the tablet flips the TV at once
+  const cache = useRef(new Map());
   useEffect(() => {
     if (!code) return undefined;
-    let stop = false, t = null, fails = 0;
-    const tick = async () => {
-      try {
-        const r = await axios.get(`${API_ROOT}/studio-tv/${code}/state`, { withCredentials: true, timeout: 8000, params: { t: Date.now() } });
-        fails = 0; setLost(false);
-        const st = r.data || {};
-        if (st.seq && st.seq !== last.current) {
-          last.current = st.seq;
-          const src = `${API_ROOT}/studio-tv/${code}/frame?s=${st.seq}`;
-          const img = new Image();
-          img.onload = () => { if (!stop) { setShown((p) => [...p.slice(-1), { src, key: st.seq }]); setMeta(st.meta || null); } };
-          img.src = src;
-        }
-      } catch { fails += 1; if (fails > 4) setLost(true); }
-      if (!stop) t = setTimeout(tick, 1000);
+    let stop = false, fails = 0;
+    const pic = (key) => {
+      const src = `${API_ROOT}/studio-tv/${code}/frame/${key}`;
+      let p = cache.current.get(key);
+      if (!p) {
+        p = new Promise((res) => { const img = new Image(); img.onload = () => res(src); img.onerror = () => { cache.current.delete(key); res(null); }; img.src = src; });
+        cache.current.set(key, p);
+        if (cache.current.size > 40) cache.current.delete(cache.current.keys().next().value);
+      }
+      return p;
     };
-    tick();
-    return () => { stop = true; clearTimeout(t); };
+    const loop = async () => {
+      while (!stop) {
+        try {
+          const r = await axios.get(`${API_ROOT}/studio-tv/${code}/state`, { withCredentials: true, timeout: 30000, params: { since: last.current, wait: 20 } });
+          fails = 0; setLost(false);
+          const st = r.data || {};
+          (st.near || []).forEach(pic);
+          if (st.seq && st.seq !== last.current && st.key) {
+            last.current = st.seq;
+            const src = await pic(st.key);
+            if (!stop && src && last.current === st.seq) { setShown((p) => [...p.slice(-1), { src, key: st.seq }]); setMeta(st.meta || null); }
+          }
+        } catch {
+          fails += 1; if (fails > 2) setLost(true);
+          await new Promise((res) => setTimeout(res, 1000));
+        }
+      }
+    };
+    loop();
+    return () => { stop = true; };
   }, [code]);
 
   const wide = !!(meta && meta.layout === "tv");   // the Studio sent a full TV screen: show it edge to edge
@@ -82,7 +97,7 @@ export default function StudioTv() {
       {shown.map((s, i) => (
         <img key={s.key} src={s.src} alt=""
           style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", padding: wide ? 0 : "2vh 2vw 9vh", boxSizing: "border-box",
-            opacity: i === shown.length - 1 ? 1 : 0, transition: "opacity .45s ease", animation: i === shown.length - 1 && shown.length > 1 ? "tvIn .45s ease" : "none" }} />
+            opacity: i === shown.length - 1 ? 1 : 0, transition: "opacity .12s linear", animation: i === shown.length - 1 && shown.length > 1 ? "tvIn .12s linear" : "none" }} />
       ))}
       <style>{"@keyframes tvIn{from{opacity:0}to{opacity:1}}"}</style>
       {!shown.length && (

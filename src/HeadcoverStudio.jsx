@@ -886,24 +886,72 @@ function HeadcoverStudioInner() {
 
   const cur = designs[idx] || null;
   const tvCanvas = cur ? (flatView && cur.flat ? cur.flat : cur.canvas) : null;
+  /* Instant on the TV: each design's TV picture is sent ahead (the one on screen first, then its neighbours), and a
+     swipe only says "show this one". A picture is known by a key that changes whenever what it shows changes. */
+  const tvSentKeys = useRef(new Set());
+  const tvBusy = useRef(false);
+  const tvWant = useRef(null);
+  const tvAbort = useRef(null);   // a picture sent ahead is dropped the moment you swipe, so "show" goes first
+  useEffect(() => { tvSentKeys.current = new Set(); }, [tvOn, tvCode]);
+  const tvPageOf = (d) => (d ? (flatView && d.flat ? d.flat : d.canvas) : null);
+  const tvKeyOf = (d, i) => {
+    const pg = tvPageOf(d);
+    if (!pg) return null;
+    if (!pg.__tvId) pg.__tvId = Math.random().toString(36).slice(2, 10);
+    let h = 0; const sig = designs.map((x) => x.uid + (x.thumb ? x.thumb.length : 0)).join("|") + club.trim();
+    for (let k = 0; k < sig.length; k++) h = (h * 31 + sig.charCodeAt(k)) | 0;
+    return `${pg.__tvId}-${i}-${(h >>> 0).toString(36)}`;
+  };
+  const tvMetaOf = (d, i) => ({ layout: "tv", name: d.spec.name, product: d.spec.product, club: club.trim(), n: i + 1, total: designs.length });
   useEffect(() => {
     if (!tvOn || !tvCanvas) return undefined;   // the current design goes to the TV from any screen of the Studio
-    let gone = false;
-    const t = setTimeout(async () => {
-      const frame = await tvFrame(tvCanvas, designs, idx, club.trim()).catch(() => tvCanvas);
-      if (gone) return;
-      frame.toBlob(async (blob) => {
-        if (!blob || gone) return;
-        const fd = new FormData();
-        fd.append("image", blob, "design.jpg");
-        fd.append("meta", JSON.stringify({ layout: frame === tvCanvas ? "page" : "tv", name: cur.spec.name, product: cur.spec.product, club: club.trim(), n: idx + 1, total: designs.length }));
-        setTvSent("sending");
-        try { await axios.post(`${API_ROOT}/studio-tv/${tvCode}`, fd, { withCredentials: true, timeout: 60000 }); if (!gone) setTvSent("ok"); }
-        catch { if (!gone) setTvSent("failed"); }
-      }, "image/jpeg", 0.93);
-    }, 350);
-    return () => { gone = true; clearTimeout(t); };
-  }, [tvOn, tvCanvas, view, idx, designs.length, cur && cur.spec.name, cur && cur.spec.product]);
+    const order = [idx, idx + 1, idx - 1, idx + 2, idx - 2].filter((i) => i >= 0 && i < designs.length && tvPageOf(designs[i]));
+    const jobs = order.map((i) => ({ i, d: designs[i], key: tvKeyOf(designs[i], i) })).filter((j) => j.key);
+    const near = jobs.slice(1).map((j) => j.key);
+    tvWant.current = { jobs, near, show: jobs[0] };
+    if (tvAbort.current) tvAbort.current.abort();
+    const post = (url, body, json) => axios.post(url, body, { withCredentials: true, timeout: 60000, ...(json ? {} : {}) });
+    const run = async () => {
+      if (tvBusy.current) return;   // the running pass picks up the newest wish when it finishes this picture
+      tvBusy.current = true;
+      try {
+        for (;;) {
+          const want = tvWant.current;
+          if (!want || !want.show) break;
+          const { show } = want;
+          if (tvSentKeys.current.has(show.key) && !want.shown) {
+            want.shown = true;
+            setTvSent("sending");
+            try { await post(`${API_ROOT}/studio-tv/${tvCode}/show`, { key: show.key, meta: tvMetaOf(show.d, show.i), near: want.near }); setTvSent("ok"); }
+            catch (e) { if (e && e.response && e.response.status === 409) { tvSentKeys.current.delete(show.key); want.shown = false; continue; } setTvSent("failed"); }
+          }
+          const next = !tvSentKeys.current.has(show.key) ? show : want.jobs.find((j) => !tvSentKeys.current.has(j.key));
+          if (!next) break;
+          const isShow = next === show;
+          const frame = await tvFrame(tvPageOf(next.d), designs, next.i, club.trim()).catch(() => null);
+          const blob = frame && await new Promise((res) => frame.toBlob(res, "image/jpeg", 0.88));
+          if (!blob) { tvSentKeys.current.add(next.key); continue; }
+          const fd = new FormData();
+          fd.append("image", blob, "design.jpg");
+          if (isShow && tvWant.current === want) { fd.append("show", "1"); fd.append("meta", JSON.stringify(tvMetaOf(next.d, next.i))); fd.append("near", JSON.stringify(want.near)); }
+          if (isShow) setTvSent("sending");
+          const ctl = isShow ? null : new AbortController();
+          tvAbort.current = ctl;
+          try {
+            await axios.post(`${API_ROOT}/studio-tv/${tvCode}/frame/${next.key}`, fd, { withCredentials: true, timeout: 60000, ...(ctl ? { signal: ctl.signal } : {}) });
+            tvSentKeys.current.add(next.key);
+            if (isShow) { want.shown = tvWant.current === want; setTvSent("ok"); }
+          } catch (e) {
+            if (ctl && ctl.signal.aborted) continue;   // swiped: go straight to the new design
+            if (isShow) setTvSent("failed");
+            break;
+          } finally { if (tvAbort.current === ctl) tvAbort.current = null; }
+        }
+      } finally { tvBusy.current = false; }
+    };
+    run();
+    return undefined;
+  }, [tvOn, tvCanvas, view, idx, designs, flatView, club]);
   const updateDesign = (u, patch) => setDesigns((p) => p.map((d) => (d.uid === u ? { ...d, ...patch } : d)));
   const toggleLock = (d) => d && updateDesign(d.uid, { locked: !d.locked });
   // low-memory devices: park the full-size pictures of designs that are off screen, unpack the ones coming on
