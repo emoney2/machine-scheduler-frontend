@@ -887,7 +887,7 @@ function HeadcoverStudioInner() {
   const cur = designs[idx] || null;
   const tvCanvas = cur ? (flatView && cur.flat ? cur.flat : cur.canvas) : null;
   useEffect(() => {
-    if (!tvOn || !tvCanvas || view !== "review") return undefined;
+    if (!tvOn || !tvCanvas) return undefined;   // the current design goes to the TV from any screen of the Studio
     let gone = false;
     const t = setTimeout(async () => {
       const frame = await tvFrame(tvCanvas, designs, idx, club.trim()).catch(() => tvCanvas);
@@ -2935,7 +2935,7 @@ function HeadcoverStudioInner() {
               <div className="tvlink">{window.location.host}/headcover-studio/tv?c={tvCode}</div>
               <div className="small">or open the address without ?c= and enter code</div>
               <div className="tvcode">{tvCode}</div>
-              <div className="small">{tvOn ? (tvSent === "failed" ? "The last design didn't reach the TV: it tries again on the next change." : "The design on screen shows on the TV, sharp, and follows along as you go.") : "Turn it on and the design on screen shows on the TV."}</div>
+              <div className="small">{tvOn && !tvCanvas ? "Open a design (or add one) and it shows on the TV." : tvOn ? (tvSent === "failed" ? "The last design didn't reach the TV: it tries again on the next change." : "The design on screen shows on the TV, sharp, and follows along as you go.") : "Turn it on and the design on screen shows on the TV."}</div>
               <button className={tvOn ? "" : "primary"} onClick={() => { setTvOn((v) => !v); setTvSent(null); }}>{tvOn ? "Stop showing on TV" : "Start showing on TV"}</button>
             </div>
           )}
