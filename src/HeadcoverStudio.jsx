@@ -1462,6 +1462,18 @@ function HeadcoverStudioInner() {
       showToast(e?.response?.data?.error || "Couldn't send the email. Try again.");
     }
   };
+  // the same email, sent by the portal to Justin only: nothing is saved, closed or sent to the club
+  const sendSample = async () => {
+    const n = notify;
+    try {
+      const r = await axios.post(`${API_ROOT}/portal/admin/notify-designs`, {
+        clubId: n.club.id, kind: n.kind, sample: true, designNo: lastSavedNo.current || designNo || "",
+      }, { withCredentials: true });
+      showToast(`Sample sent to ${r.data.sent.join(", ")}. Nothing went to ${n.club.name}.`, null, null, 7000);
+    } catch (e) {
+      showToast(e?.response?.data?.error || "Couldn't send the sample. Try again.");
+    }
+  };
   const [askDone, setAskDone] = useState({});   // letters ticked off in the changes list
   /* Redraw a sent design's portal pictures (?design=D1042&redraw=1): once every page is drawn, the pictures for all
      products go up again from the outbox. Nothing else about the design changes. */
@@ -3094,6 +3106,7 @@ function HeadcoverStudioInner() {
                   {notify.sending ? "Saving, then emailing…" : `Save and email ${notify.people.filter((x) => x.checked).length}`}
                 </button>
               ) : null}
+              {notify.club && !notify.sending ? <button onClick={sendSample}>Email me a sample</button> : null}
               {notify.people && !notify.sending ? (   // nobody to email, or nobody ticked: it still saves, so the portal gets the new version
                 <button className={notify.people.some((x) => x.checked) ? "" : "primary"} onClick={() => { setNotify(null); saveToFolder(); }}>
                   Save without emailing
