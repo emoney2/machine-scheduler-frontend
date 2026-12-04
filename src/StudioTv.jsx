@@ -120,6 +120,12 @@ export default function StudioTv() {
   }, [code]);
 
   const wide = !!(meta && meta.layout === "tv");   // the Studio sent a full TV screen: show it edge to edge
+  // any press of the remote's OK button goes full screen (hides the browser's bar)
+  useEffect(() => {
+    const k = (e) => { if ((e.key === "Enter" || e.key === " ") && !document.fullscreenElement && code) { const el = document.documentElement; if (el.requestFullscreen) el.requestFullscreen().catch(() => {}); } };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [code]);
   const goFull = () => { const el = document.documentElement; if (el.requestFullscreen) el.requestFullscreen().catch(() => {}); };
 
   if (!code) {
@@ -179,7 +185,7 @@ export default function StudioTv() {
       {lost && <div style={{ position: "absolute", top: 16, right: 20, fontSize: 16, color: "#e0a050" }}>Reconnecting…</div>}
       {!full && document.documentElement.requestFullscreen && (
         <button autoFocus onClick={goFull}
-          style={{ position: "absolute", top: 18, left: "50%", transform: "translateX(-50%)", padding: "12px 28px", fontSize: 20, fontWeight: 700, borderRadius: 12, border: 0, background: "rgba(212,166,74,.92)", color: "#111", cursor: "pointer" }}>
+          style={{ position: "absolute", zIndex: 20, top: 18, left: "50%", transform: "translateX(-50%)", padding: "12px 28px", fontSize: 20, fontWeight: 700, borderRadius: 12, border: 0, background: "rgba(212,166,74,.92)", color: "#111", cursor: "pointer" }}>
           Full screen
         </button>
       )}
