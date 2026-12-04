@@ -1,6 +1,7 @@
 /* The Headcover Studio on a TV: open /headcover-studio/tv on the TV's browser (signed in once), enter the 4-digit code
-   the Studio shows under TV, and the design on the Studio's screen appears here full screen at full quality,
-   following along within a second. Nothing is mirrored: the Studio sends the picture itself, so it stays sharp. */
+   the Studio shows under TV, and the whole Studio screen appears here, following along as you work. Not a video:
+   the Studio sends its screen itself (layout, text, buttons, and each picture once), and this page lays it out
+   again at the TV's own size and shape, so it's sharp and fills the screen. */
 import React, { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { API_ROOT } from "./apiRoot";
@@ -20,6 +21,10 @@ export default function StudioTv() {
   const [full, setFull] = useState(!!document.fullscreenElement);
   const [lost, setLost] = useState(false);
   const last = useRef(0);
+  const [mode, setMode] = useState("frame");   // "dom": the whole Studio screen; "frame": one design picture
+  const frames = [useRef(null), useRef(null)];
+  const front = useRef(0);
+  const [dot, setDot] = useState(null);         // where the tablet was just touched
 
   useEffect(() => { try { if (code) localStorage.setItem("hcs-tv-watch", code); } catch {} }, [code]);
   useEffect(() => {
@@ -44,14 +49,62 @@ export default function StudioTv() {
       }
       return p;
     };
+    // draw the Studio's screen into the hidden copy, wait for its pictures, then swap it in: no flicker
+    const prep = async (f) => {
+      if (f.__ready) return f.__ready;
+      f.__ready = (async () => {
+        const d = f.contentDocument;
+        const head = [...document.querySelectorAll('link[rel="stylesheet"], style')].map((n) => n.outerHTML).join("");
+        d.open();
+        d.write(`<!doctype html><html><head><meta charset="utf-8"><base href="${window.location.origin}/">${head}<style>
+          html,body{margin:0;padding:0;overflow:hidden;background:#fff}
+          .hcs{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;min-height:0!important;z-index:1!important}
+          *{caret-color:transparent}</style></head><body></body></html>`);
+        d.close();
+        await Promise.race([
+          Promise.all([...d.querySelectorAll('link[rel="stylesheet"]')].map((l) => new Promise((res) => { if (l.sheet) res(); else { l.onload = res; l.onerror = res; } }))),
+          new Promise((res) => setTimeout(res, 4000)),
+        ]);
+      })();
+      return f.__ready;
+    };
+    const drawDom = async (st) => {
+      const back = frames[1 - front.current].current, shownF = frames[front.current].current;
+      if (!back || !shownF) return;
+      await prep(back);
+      const vw = window.innerWidth, vh = window.innerHeight, W = Math.max(600, st.w || 1280), H = Math.round((W * vh) / vw), k = vw / W;
+      Object.assign(back.style, { width: `${W}px`, height: `${H}px`, transform: `scale(${k})` });
+      const d = back.contentDocument;
+      d.documentElement.className = st.htmlClass || "";
+      d.body.className = st.bodyClass || "";
+      d.body.innerHTML = st.html;
+      const scrollAll = () => d.querySelectorAll("[data-tvsy]").forEach((el) => { el.scrollTop = +el.getAttribute("data-tvsy"); el.scrollLeft = +el.getAttribute("data-tvsx"); });
+      scrollAll();
+      const imgs = [...d.images].filter((im) => !im.complete);
+      if (imgs.length) await Promise.race([Promise.all(imgs.map((im) => new Promise((res) => { im.onload = res; im.onerror = res; }))), new Promise((res) => setTimeout(res, 1500))]);
+      scrollAll();
+      if (stop || last.current !== st.seq) return;
+      back.style.visibility = "visible"; back.style.zIndex = "2";
+      shownF.style.visibility = "hidden"; shownF.style.zIndex = "1";
+      front.current = 1 - front.current;
+      const p = st.pointer;
+      if (p && Date.now() - p.t < 4000) setDot({ x: p.x * k, y: (p.y * k * H) / Math.max(1, st.h || H), t: p.t });
+    };
     const loop = async () => {
       while (!stop) {
         try {
           const r = await axios.get(`${API_ROOT}/studio-tv/${code}/state`, { withCredentials: true, timeout: 30000, params: { since: last.current, wait: 20 } });
           fails = 0; setLost(false);
           const st = r.data || {};
+          if (st.mode === "dom" && st.seq && st.seq !== last.current) {
+            last.current = st.seq;
+            setMode("dom");
+            await drawDom(st);
+            continue;
+          }
           (st.near || []).forEach(pic);
           if (st.seq && st.seq !== last.current && st.key) {
+            setMode("frame");
             last.current = st.seq;
             const src = await pic(st.key);
             if (!stop && src && last.current === st.seq) { setShown((p) => [...p.slice(-1), { src, key: st.seq }]); setMeta(st.meta || null); }
@@ -94,19 +147,27 @@ export default function StudioTv() {
 
   return (
     <div style={box} onDoubleClick={goFull}>
-      {shown.map((s, i) => (
+      {[0, 1].map((i) => (
+        <iframe key={i} ref={frames[i]} title="Headcover Studio" tabIndex={-1}
+          style={{ position: "absolute", left: 0, top: 0, border: 0, transformOrigin: "0 0", pointerEvents: "none", background: "#fff",
+            visibility: "hidden", display: mode === "dom" ? "block" : "none" }} />
+      ))}
+      {mode === "dom" && dot && <span key={dot.t} className="tvdot" style={{ position: "absolute", left: dot.x - 26, top: dot.y - 26, width: 52, height: 52, borderRadius: "50%",
+        border: "4px solid rgba(212,166,74,.95)", background: "rgba(212,166,74,.25)", zIndex: 5, pointerEvents: "none", animation: "tvTap 1.1s ease-out forwards" }} />}
+      <style>{"@keyframes tvTap{0%{transform:scale(.4);opacity:1}100%{transform:scale(1.6);opacity:0}}"}</style>
+      {mode === "frame" && shown.map((s, i) => (
         <img key={s.key} src={s.src} alt=""
           style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", padding: wide ? 0 : "2vh 2vw 9vh", boxSizing: "border-box",
             opacity: i === shown.length - 1 ? 1 : 0, transition: "opacity .12s linear", animation: i === shown.length - 1 && shown.length > 1 ? "tvIn .12s linear" : "none" }} />
       ))}
       <style>{"@keyframes tvIn{from{opacity:0}to{opacity:1}}"}</style>
-      {!shown.length && (
+      {mode === "frame" && !shown.length && (
         <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, color: "#aaa" }}>
           <div style={{ fontSize: 34, color: "#fff", fontWeight: 600 }}>Waiting for the Headcover Studio</div>
           <div style={{ fontSize: 22 }}>In the Studio, tap TV and use code <b style={{ color: "#d4a64a", letterSpacing: 4 }}>{code}</b></div>
         </div>
       )}
-      {meta && !wide && (
+      {mode === "frame" && meta && !wide && (
         <div style={{ position: "absolute", left: "2.5vw", right: "2.5vw", bottom: "2.5vh", display: "flex", alignItems: "baseline", gap: 18 }}>
           <div style={{ fontSize: "3.2vh", fontWeight: 700 }}>{meta.name}</div>
           {meta.product && <div style={{ fontSize: "2.4vh", color: "#bbb" }}>{meta.product}</div>}

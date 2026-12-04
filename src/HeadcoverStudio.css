@@ -453,3 +453,6 @@
 .hcs .tvmenu .tvlink { font-weight: 600; font-size: 14px; word-break: break-all; }
 .hcs .tvmenu .tvcode { font-size: 40px; font-weight: 800; letter-spacing: 10px; color: #111; }
 .hcs .tvmenu button { margin-top: 8px; }
+.hcs .tvmenu .tvpick { display: flex; border: 1px solid #d0d0d0; border-radius: 8px; overflow: hidden; margin-top: 6px; }
+.hcs .tvmenu .tvpick button { flex: 1; margin: 0; border: 0; border-radius: 0; padding: 7px 0; background: #fff; font-weight: 600; }
+.hcs .tvmenu .tvpick button.on { background: #111; color: #fff; }

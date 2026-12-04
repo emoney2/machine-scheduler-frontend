@@ -11,6 +11,7 @@ import { crumb, startCrashLog } from "./headcoverStudio/crashlog";
 import { useInRouterContext, useNavigate } from "react-router-dom";
 import { NAV_LINKS } from "./navLinks";
 import { matchInventory } from "./headcoverStudio/inventory";
+import { startTvMirror } from "./headcoverStudio/tvMirror";
 import { saveSession, getSession, deleteSession, listSessions, newId, packSpec, unpackSpec, thumbOf } from "./headcoverStudio/sessions";
 import { putJob, deleteJob, listJobs, shareToken as shareToken_, isOffline } from "./headcoverStudio/outbox";
 import { qrSvg } from "./headcoverStudio/qrcode";
@@ -488,6 +489,9 @@ function HeadcoverStudioInner() {
     catch { return String(1000 + Math.floor(Math.random() * 9000)); }
   });
   const [tvMenu, setTvMenu] = useState(false);
+  // what the TV shows: the whole Studio screen (default), or just the design, big
+  const [tvMode, setTvMode] = useState(() => { try { return localStorage.getItem("hcs-tv-mode") || "screen"; } catch { return "screen"; } });
+  useEffect(() => { try { localStorage.setItem("hcs-tv-mode", tvMode); } catch {} }, [tvMode]);
   const [tvSent, setTvSent] = useState(null);   // null, "sending", "ok" or "failed"
   useEffect(() => { try { localStorage.setItem("hcs-tv-on", tvOn ? "1" : "0"); } catch {} }, [tvOn]);
   const [editing, setEditing] = useState(false);
@@ -904,7 +908,7 @@ function HeadcoverStudioInner() {
   };
   const tvMetaOf = (d, i) => ({ layout: "tv", name: d.spec.name, product: d.spec.product, club: club.trim(), n: i + 1, total: designs.length });
   useEffect(() => {
-    if (!tvOn || !tvCanvas) return undefined;   // the current design goes to the TV from any screen of the Studio
+    if (!tvOn || tvMode !== "designs" || !tvCanvas) return undefined;   // the current design goes to the TV from any screen of the Studio
     const order = [idx, idx + 1, idx - 1, idx + 2, idx - 2].filter((i) => i >= 0 && i < designs.length && tvPageOf(designs[i]));
     const jobs = order.map((i) => ({ i, d: designs[i], key: tvKeyOf(designs[i], i) })).filter((j) => j.key);
     const near = jobs.slice(1).map((j) => j.key);
@@ -951,7 +955,12 @@ function HeadcoverStudioInner() {
     };
     run();
     return undefined;
-  }, [tvOn, tvCanvas, view, idx, designs, flatView, club]);
+  }, [tvOn, tvMode, tvCanvas, view, idx, designs, flatView, club]);
+  useEffect(() => {
+    if (!tvOn || tvMode !== "screen" || !ready || !rootRef.current) return undefined;
+    tvSentKeys.current = new Set();   // back to designs later: send them again
+    return startTvMirror({ root: rootRef.current, code: tvCode, apiRoot: API_ROOT, onState: setTvSent });
+  }, [tvOn, tvMode, tvCode, ready]);
   const updateDesign = (u, patch) => setDesigns((p) => p.map((d) => (d.uid === u ? { ...d, ...patch } : d)));
   const toggleLock = (d) => d && updateDesign(d.uid, { locked: !d.locked });
   // low-memory devices: park the full-size pictures of designs that are off screen, unpack the ones coming on
@@ -2983,7 +2992,11 @@ function HeadcoverStudioInner() {
               <div className="tvlink">{window.location.host}/headcover-studio/tv?c={tvCode}</div>
               <div className="small">or open the address without ?c= and enter code</div>
               <div className="tvcode">{tvCode}</div>
-              <div className="small">{tvOn && !tvCanvas ? "Open a design (or add one) and it shows on the TV." : tvOn ? (tvSent === "failed" ? "The last design didn't reach the TV: it tries again on the next change." : "The design on screen shows on the TV, sharp, and follows along as you go.") : "Turn it on and the design on screen shows on the TV."}</div>
+              <div className="small">{tvOn && tvMode === "designs" && !tvCanvas ? "Open a design (or add one) and it shows on the TV." : tvOn && tvMode === "screen" ? (tvSent === "failed" ? "The TV didn't get the last change: it tries again on the next one." : "The TV shows this whole screen, sharp, as you work.") : tvOn ? (tvSent === "failed" ? "The last design didn't reach the TV: it tries again on the next change." : "The design on screen shows on the TV, sharp, and follows along as you go.") : "Turn it on and the design on screen shows on the TV."}</div>
+              <div className="tvpick">
+                <button className={tvMode === "screen" ? "on" : ""} onClick={() => setTvMode("screen")}>Whole Studio</button>
+                <button className={tvMode === "designs" ? "on" : ""} onClick={() => setTvMode("designs")}>Designs only</button>
+              </div>
               <button className={tvOn ? "" : "primary"} onClick={() => { setTvOn((v) => !v); setTvSent(null); }}>{tvOn ? "Stop showing on TV" : "Start showing on TV"}</button>
             </div>
           )}
