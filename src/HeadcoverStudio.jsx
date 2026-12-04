@@ -667,6 +667,59 @@ function HeadcoverStudioInner() {
     catch (e) { showToast(e.message); }
   }, [runProcess, showToast, tol, inside]);
 
+  /* Logos from phones: the QR code on the back of the tablet opens a page where a customer picks their logo; it
+     lands here within a second (the server answers the moment one arrives), ready to tap into the design. */
+  const [drops, setDrops] = useState([]);
+  const [dropPics, setDropPics] = useState({});   // id -> picture address on this device
+  const [dropQr, setDropQr] = useState(false);
+  const dropUrl = `${window.location.origin}/drop/?t=${tvCode}`;
+  const useDrop = useCallback(async (it) => {
+    try {
+      const r = await axios.get(`${API_ROOT}/logo-drop/${tvCode}/file/${it.id}`, { responseType: "blob", withCredentials: true, timeout: 60000 });
+      setView("setup"); setStudioKind("headcovers");
+      if (it.name && !club.trim()) setClub(it.name);
+      await loadBlob(new File([r.data], it.file || "logo", { type: it.type }));
+    } catch { showToast("Couldn't open that logo. Try again."); }
+  }, [tvCode, club, loadBlob, showToast]);
+  const useDropRef = useRef(useDrop);
+  useDropRef.current = useDrop;
+  useEffect(() => {
+    if (!ready) return undefined;
+    let stop = false, seq = -1, first = true;
+    (async () => {
+      while (!stop) {
+        try {
+          const r = await axios.get(`${API_ROOT}/logo-drop/${tvCode}/list`, { withCredentials: true, timeout: 40000, params: { since: seq, wait: first ? 0 : 20 } });
+          if (stop) break;
+          const d = r.data || {}, items = (d.items || []).slice().reverse();
+          const fresh = first ? [] : items.filter((i) => i.seq > seq);
+          seq = d.seq || 0; first = false;
+          setDrops(items);
+          if (fresh.length) {
+            const it = fresh[0];
+            showToast(`📱 New logo${it.name ? ` from ${it.name}` : ""}`, () => useDropRef.current(it), "Use it", 15000);
+          }
+        } catch (e) {
+          if (e && e.response && e.response.status === 401) break;
+          await new Promise((res) => setTimeout(res, 3000));
+        }
+      }
+    })();
+    return () => { stop = true; };
+  }, [ready, tvCode, showToast]);
+  useEffect(() => {   // small pictures of the logos sent (they need the sign-in, so they're fetched, not linked)
+    let gone = false;
+    drops.slice(0, 8).forEach(async (it) => {
+      if (dropPics[it.id] || !/^image\//.test(it.type)) return;
+      try {
+        const r = await axios.get(`${API_ROOT}/logo-drop/${tvCode}/file/${it.id}`, { responseType: "blob", withCredentials: true, timeout: 60000 });
+        if (!gone) setDropPics((p) => ({ ...p, [it.id]: URL.createObjectURL(r.data) }));
+      } catch {}
+    });
+    return () => { gone = true; };
+    // eslint-disable-next-line
+  }, [drops, tvCode]);
+
   useEffect(() => {
     if (!ready) return undefined;
     async function onPaste(e) {
@@ -3054,7 +3107,21 @@ function HeadcoverStudioInner() {
           <div className="pasterow">
             <button className="pastebtn" onClick={pasteFromClipboard}>📋 Paste logo</button>
             <button onClick={() => fileRef.current?.click()}>Photo / file</button>
+            <button onClick={() => setDropQr(true)} title="Show the QR code customers scan to send their logo from their phone">📱 From a phone</button>
           </div>
+          {drops.length > 0 && (
+            <div className="drops">
+              <div className="small">Sent from phones · tap one to use it</div>
+              <div className="droprow">
+                {drops.slice(0, 8).map((it) => (
+                  <button key={it.id} className="drop1" onClick={() => useDrop(it)} title={`${it.file}${it.name ? ` · ${it.name}` : ""}`}>
+                    {dropPics[it.id] ? <img src={dropPics[it.id]} alt="" /> : <span className="droptype">{(it.file.split(".").pop() || "file").toUpperCase()}</span>}
+                    <span className="dropname">{it.name || new Date(it.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <div className={"pasterow pastehelp" + (pasteHelp ? "" : " hidden")}>
             <div ref={pasteBoxRef} className="pastebox" contentEditable suppressContentEditableWarning
               onInput={() => {   // some browsers drop the pasted picture straight into the box instead of a paste event
@@ -3385,6 +3452,19 @@ function HeadcoverStudioInner() {
             <div className="row" style={{ gap: 8 }}>
               <button className="primary" disabled={!addProd.sel.length} onClick={confirmAddProducts}>Add {addProd.sel.length ? addProd.sel.length : ""} page{addProd.sel.length === 1 ? "" : "s"}</button>
               <button onClick={() => setAddProd(null)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {dropQr && (
+        <div className="modal" onClick={() => setDropQr(false)}>
+          <div className="box dropqr" onClick={(e) => e.stopPropagation()}>
+            <h3>Send us your logo</h3>
+            <div className="small">The customer scans this with their phone camera and picks their logo. It shows up here under the logo box, and as a message on screen.</div>
+            <div className="qr" dangerouslySetInnerHTML={{ __html: qrSvg(dropUrl, 260) }} />
+            <div className="small droplink">{dropUrl}</div>
+            <div className="row" style={{ gap: 8, justifyContent: "center" }}>
+              <button className="primary" onClick={() => setDropQr(false)}>Done</button>
             </div>
           </div>
         </div>

@@ -456,3 +456,12 @@
 .hcs .tvmenu .tvpick { display: flex; border: 1px solid #d0d0d0; border-radius: 8px; overflow: hidden; margin-top: 6px; }
 .hcs .tvmenu .tvpick button { flex: 1; margin: 0; border: 0; border-radius: 0; padding: 7px 0; background: #fff; font-weight: 600; }
 .hcs .tvmenu .tvpick button.on { background: #111; color: #fff; }
+/* Logos from phones */
+.hcs .drops { margin-top: 10px; }
+.hcs .droprow { display: flex; gap: 8px; overflow-x: auto; padding: 6px 0 2px; }
+.hcs .drop1 { flex: none; width: 84px; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 5px; border-radius: 10px; background: #fff; border: 1px solid #ddd; cursor: pointer; }
+.hcs .drop1 img, .hcs .drop1 .droptype { width: 72px; height: 56px; object-fit: contain; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; color: #666; background: repeating-conic-gradient(#f2f2f2 0 25%, #fff 0 50%) 0 0 / 12px 12px; border-radius: 6px; }
+.hcs .drop1 .dropname { font-size: 11px; color: #444; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hcs .dropqr { text-align: center; max-width: 380px; }
+.hcs .dropqr .qr { display: flex; justify-content: center; margin: 14px 0 8px; }
+.hcs .dropqr .droplink { word-break: break-all; margin-bottom: 14px; }

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Send us your logo · JR &amp; Co.</title>
+<link rel="icon" href="/brand/jr-logo-black-128.png">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #f6f4ef; color: #111; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Arial, sans-serif; }
+  main { max-width: 440px; margin: 0 auto; padding: 36px 22px 48px; min-height: 100vh; display: flex; flex-direction: column; gap: 18px; }
+  .logo { height: 58px; align-self: center; margin-bottom: 6px; }
+  h1 { font-size: 28px; line-height: 1.15; margin: 0; text-align: center; letter-spacing: -0.01em; }
+  p.sub { margin: 0; text-align: center; color: #555; font-size: 16px; line-height: 1.45; }
+  label.name { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; color: #333; margin-top: 6px; }
+  label.name input { font-size: 17px; padding: 14px 14px; border-radius: 12px; border: 1px solid #d6d2c8; background: #fff; outline: none; }
+  label.name input:focus { border-color: #111; }
+  .pick { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; padding: 20px; border-radius: 14px; border: 0; background: #111; color: #fff; font-size: 19px; font-weight: 700; cursor: pointer; }
+  .pick:disabled { opacity: .5; }
+  input[type=file] { display: none; }
+  .bar { height: 10px; border-radius: 6px; background: #e4e0d6; overflow: hidden; display: none; }
+  .bar i { display: block; height: 100%; width: 0; background: #b8914a; transition: width .15s; }
+  .msg { text-align: center; font-size: 16px; min-height: 22px; color: #555; }
+  .msg.err { color: #b3261e; }
+  .done { display: none; flex-direction: column; align-items: center; gap: 12px; text-align: center; padding: 18px 0; }
+  .done .tick { width: 74px; height: 74px; border-radius: 50%; background: #2e7d4f; color: #fff; font-size: 40px; display: flex; align-items: center; justify-content: center; }
+  .done b { font-size: 22px; }
+  .again { margin-top: 6px; padding: 14px 22px; border-radius: 12px; border: 1px solid #111; background: transparent; font-size: 16px; font-weight: 600; color: #111; cursor: pointer; }
+  .tips { font-size: 13px; color: #777; text-align: center; line-height: 1.5; margin-top: auto; }
+</style>
+</head>
+<body>
+<main>
+  <img class="logo" src="/brand/jr-logo-black.png" alt="JR &amp; Co.">
+  <h1>Send us your logo</h1>
+  <p class="sub">Pick it from your photos or files. It shows up on our screen right away, so we can put it on your headcovers.</p>
+  <div id="form">
+    <label class="name">Your name or club (optional)
+      <input id="name" autocomplete="organization" placeholder="Pine Valley Golf Club">
+    </label>
+  </div>
+  <button class="pick" id="pick">Choose your logo</button>
+  <input type="file" id="file" accept="image/*,.pdf,.svg,.ai,.eps" multiple>
+  <div class="bar" id="bar"><i></i></div>
+  <div class="msg" id="msg"></div>
+  <div class="done" id="done">
+    <div class="tick">✓</div>
+    <b>Got it!</b>
+    <div class="sub" id="doneText">Look up at our screen.</div>
+    <button class="again" id="again">Send another</button>
+  </div>
+  <div class="tips">A screenshot works fine. The bigger and clearer the logo, the better it looks stitched.</div>
+</main>
+<script>
+(function () {
+  var API = "https://machine-scheduler-backend.onrender.com/api";
+  var key = (new URLSearchParams(location.search).get("t") || "").trim();
+  var $ = function (id) { return document.getElementById(id); };
+  var pick = $("pick"), file = $("file"), bar = $("bar"), msg = $("msg"), done = $("done");
+  try { $("name").value = localStorage.getItem("jr-drop-name") || ""; } catch (e) {}
+  if (!/^\d{4}$|^[A-Za-z0-9]{6,24}$/.test(key)) { pick.disabled = true; msg.className = "msg err"; msg.textContent = "This link is missing its code. Please scan the QR code again."; }
+  pick.onclick = function () { file.click(); };
+  $("again").onclick = function () { done.style.display = "none"; pick.style.display = ""; $("form").style.display = ""; msg.textContent = ""; file.click(); };
+  file.onchange = function () {
+    var files = Array.prototype.slice.call(file.files || []);
+    file.value = "";
+    if (!files.length) return;
+    var name = $("name").value.trim();
+    try { localStorage.setItem("jr-drop-name", name); } catch (e) {}
+    var fd = new FormData();
+    files.slice(0, 10).forEach(function (f) { fd.append("logo", f, f.name); });
+    fd.append("name", name);
+    var x = new XMLHttpRequest();
+    x.open("POST", API + "/logo-drop/" + encodeURIComponent(key));
+    pick.disabled = true; msg.className = "msg"; msg.textContent = "Sending…"; bar.style.display = "block"; bar.firstChild.style.width = "4%";
+    x.upload.onprogress = function (e) { if (e.lengthComputable) bar.firstChild.style.width = Math.max(4, Math.round((e.loaded / e.total) * 100)) + "%"; };
+    x.onload = function () {
+      pick.disabled = false; bar.style.display = "none";
+      var r = {}; try { r = JSON.parse(x.responseText); } catch (e) {}
+      if (x.status >= 200 && x.status < 300) {
+        msg.textContent = ""; pick.style.display = "none"; $("form").style.display = "none"; done.style.display = "flex";
+        $("doneText").textContent = (files.length > 1 ? "Your " + files.length + " logos are" : "Your logo is") + " on our screen now.";
+      } else { msg.className = "msg err"; msg.textContent = r.error || "That didn't send. Please try again."; }
+    };
+    x.onerror = function () { pick.disabled = false; bar.style.display = "none"; msg.className = "msg err"; msg.textContent = "That didn't send. Check your signal and try again."; };
+    x.send(fd);
+  };
+})();
+</script>
+</body>
+</html>
