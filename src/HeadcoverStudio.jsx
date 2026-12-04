@@ -2932,8 +2932,8 @@ function HeadcoverStudioInner() {
             <div className="tvmenu" onMouseLeave={() => setTvMenu(false)}>
               <b>Show on TV</b>
               <div className="small">On the TV's browser, sign in and open</div>
-              <div className="tvlink">{window.location.host}/headcover-studio/tv</div>
-              <div className="small">then enter code</div>
+              <div className="tvlink">{window.location.host}/headcover-studio/tv?c={tvCode}</div>
+              <div className="small">or open the address without ?c= and enter code</div>
               <div className="tvcode">{tvCode}</div>
               <div className="small">{tvOn ? (tvSent === "failed" ? "The last design didn't reach the TV: it tries again on the next change." : "The design on screen shows on the TV, sharp, and follows along as you go.") : "Turn it on and the design on screen shows on the TV."}</div>
               <button className={tvOn ? "" : "primary"} onClick={() => { setTvOn((v) => !v); setTvSent(null); }}>{tvOn ? "Stop showing on TV" : "Start showing on TV"}</button>

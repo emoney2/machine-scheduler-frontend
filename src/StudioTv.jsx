@@ -55,18 +55,19 @@ export default function StudioTv() {
   const goFull = () => { const el = document.documentElement; if (el.requestFullscreen) el.requestFullscreen().catch(() => {}); };
 
   if (!code) {
-    const add = (n) => setTyped((v) => (v + n).slice(0, 4));
+    // a TV remote can't always reach an Enter key: four digits go straight in
+    const add = (n) => { const v = (typed + n).slice(0, 4); setTyped(v); if (v.length === 4) setCode(v); };
     const pad = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫"];
     return (
       <div style={{ ...box, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 28 }}>
         <img src="/brand/jr-logo-white.png" alt="JR & Co." style={{ height: 64, opacity: 0.9 }} onError={(e) => { e.currentTarget.style.display = "none"; }} />
         <div style={{ fontSize: 34, fontWeight: 600 }}>Enter the TV code from the Headcover Studio</div>
-        <input autoFocus inputMode="numeric" value={typed} onChange={(e) => setTyped(e.target.value.replace(/\D/g, "").slice(0, 4))}
+        <input inputMode="numeric" value={typed} onChange={(e) => { const v = e.target.value.replace(/\D/g, "").slice(0, 4); setTyped(v); if (v.length === 4) { e.target.blur(); setCode(v); } }}
           onKeyDown={(e) => { if (e.key === "Enter" && /^\d{4}$/.test(typed)) setCode(typed); }}
           style={{ width: 280, textAlign: "center", fontSize: 64, letterSpacing: 18, padding: "10px 0", borderRadius: 14, border: "2px solid #444", background: "#111", color: "#fff" }} />
         <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 96px)", gap: 12 }}>
           {pad.map((k, i) => k ? (
-            <button key={i} onClick={() => (k === "⌫" ? setTyped((v) => v.slice(0, -1)) : add(k))}
+            <button key={i} autoFocus={k === "1"} onClick={() => (k === "⌫" ? setTyped((v) => v.slice(0, -1)) : add(k))}
               style={{ height: 72, fontSize: 30, borderRadius: 14, border: "1px solid #333", background: "#161616", color: "#fff", cursor: "pointer" }}>{k}</button>
           ) : <span key={i} />)}
         </div>
