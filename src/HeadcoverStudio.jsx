@@ -672,11 +672,20 @@ function HeadcoverStudioInner() {
   const [drops, setDrops] = useState([]);
   const [dropPics, setDropPics] = useState({});   // id -> picture address on this device
   const [dropQr, setDropQr] = useState(false);
+  const [dropOpen, setDropOpen] = useState(false);   // the Phone logos drawer
+  const [dropUsed, setDropUsed] = useState(() => { try { return JSON.parse(localStorage.getItem("hcs-drop-used") || "[]"); } catch { return []; } });
+  useEffect(() => { try { localStorage.setItem("hcs-drop-used", JSON.stringify(dropUsed.slice(-200))); } catch {} }, [dropUsed]);
+  const dropNew = drops.filter((d) => !dropUsed.includes(d.id)).length;
+  const dropDelete = async (it) => {
+    try { await axios.delete(`${API_ROOT}/logo-drop/${tvCode}/file/${it.id}`, { withCredentials: true }); setDrops((p) => p.filter((x) => x.id !== it.id)); }
+    catch { showToast("Couldn't remove that logo. Try again."); }
+  };
   const dropUrl = `${window.location.origin}/drop/?t=${tvCode}`;
   const useDrop = useCallback(async (it) => {
     try {
       const r = await axios.get(`${API_ROOT}/logo-drop/${tvCode}/file/${it.id}`, { responseType: "blob", withCredentials: true, timeout: 60000 });
-      setView("setup"); setStudioKind("headcovers");
+      setView("setup"); setStudioKind("headcovers"); setDropOpen(false);
+      setDropUsed((p) => (p.includes(it.id) ? p : [...p, it.id]));
       if (it.name && !club.trim()) setClub(it.name);
       await loadBlob(new File([r.data], it.file || "logo", { type: it.type }));
     } catch { showToast("Couldn't open that logo. Try again."); }
@@ -709,7 +718,7 @@ function HeadcoverStudioInner() {
   }, [ready, tvCode, showToast]);
   useEffect(() => {   // small pictures of the logos sent (they need the sign-in, so they're fetched, not linked)
     let gone = false;
-    drops.slice(0, 8).forEach(async (it) => {
+    drops.slice(0, 40).forEach(async (it) => {
       if (dropPics[it.id] || !/^image\//.test(it.type)) return;
       try {
         const r = await axios.get(`${API_ROOT}/logo-drop/${tvCode}/file/${it.id}`, { responseType: "blob", withCredentials: true, timeout: 60000 });
@@ -3034,6 +3043,9 @@ function HeadcoverStudioInner() {
             </div>
           );
         })()}
+        <button className={"head-btn" + (dropNew ? " dropnew" : "")} onClick={() => setDropOpen(true)} title="Logos customers sent from their phones">
+          📱 Phone logos{dropNew ? ` · ${dropNew} new` : drops.length ? ` (${drops.length})` : ""}
+        </button>
         <div className="tvwrap">
           <button className={"head-btn" + (tvOn ? " tvon" : "")} onClick={() => setTvMenu((v) => !v)} title="Show the design on a TV, full quality">
             {tvOn ? `● TV ${tvCode}` : "TV"}
@@ -3454,6 +3466,41 @@ function HeadcoverStudioInner() {
               <button onClick={() => setAddProd(null)}>Cancel</button>
             </div>
           </div>
+        </div>
+      )}
+      {dropOpen && (
+        <div className="dropdrawer-back" onClick={() => setDropOpen(false)}>
+          <aside className="dropdrawer" onClick={(e) => e.stopPropagation()}>
+            <div className="ddhead">
+              <b>Phone logos</b>
+              <span className="small">{drops.length ? `${drops.length} sent · newest first` : "None yet"}</span>
+              <div style={{ flex: 1 }} />
+              <button onClick={() => { setDropOpen(false); setDropQr(true); }}>Show QR code</button>
+              <button onClick={() => setDropOpen(false)}>Close</button>
+            </div>
+            {!drops.length && <div className="small ddempty">When a customer scans the QR code and sends their logo, it lands here with their name and the time it came in. Nothing goes into a design until you tap Use.</div>}
+            <div className="ddlist">
+              {drops.map((it) => {
+                const at = new Date(it.at), mins = Math.max(0, Math.round((Date.now() - it.at) / 60000));
+                const ago = mins < 1 ? "just now" : mins < 60 ? `${mins} min ago` : mins < 1440 ? `${Math.round(mins / 60)} hr ago` : at.toLocaleDateString([], { month: "short", day: "numeric" });
+                const used = dropUsed.includes(it.id);
+                return (
+                  <div key={it.id} className={"dditem" + (used ? " used" : "")}>
+                    <div className="ddpic">{dropPics[it.id] ? <img src={dropPics[it.id]} alt="" /> : <span>{(it.file.split(".").pop() || "file").toUpperCase()}</span>}</div>
+                    <div className="ddtext">
+                      <b>{it.name || "No name given"}</b>
+                      <span className="small">{at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · {ago}{used ? " · used" : ""}</span>
+                      <span className="small ddfile">{it.file}</span>
+                    </div>
+                    <div className="ddbtns">
+                      <button className="primary" onClick={() => useDrop(it)}>Use</button>
+                      <button onClick={() => dropDelete(it)}>Remove</button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </aside>
         </div>
       )}
       {dropQr && (
