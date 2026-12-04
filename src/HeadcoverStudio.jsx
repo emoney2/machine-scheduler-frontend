@@ -842,7 +842,6 @@ function HeadcoverStudioInner() {
       }, "image/jpeg", 0.93);
     }, 350);
     return () => { gone = true; clearTimeout(t); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tvOn, tvCanvas, view, idx, designs.length, cur && cur.spec.name, cur && cur.spec.product]);
   const updateDesign = (u, patch) => setDesigns((p) => p.map((d) => (d.uid === u ? { ...d, ...patch } : d)));
   const toggleLock = (d) => d && updateDesign(d.uid, { locked: !d.locked });
