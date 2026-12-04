@@ -246,18 +246,19 @@ function VerifyLink({ onSignedIn }) {
   const loc = useLocation();
   const navigate = useNavigate();
   const [error, setError] = useState("");
-  const done = useRef(false);
-  useEffect(() => {
-    if (done.current) return;
-    done.current = true;
+  const [busy, setBusy] = useState(false);
+  // signs in only when the person taps the button: email virus scanners open every link in an email, and
+  // signing in on page load let them use up the sign in before the customer ever saw it
+  const go = () => {
+    setBusy(true);
     const t = new URLSearchParams(loc.search).get("t") || "";
     api("auth/verify", { method: "POST", body: { token: t } })
       .then((r) => {
         onSignedIn(r);
         navigate(BASE || "/", { replace: true });
       })
-      .catch((e) => setError(e.message));
-  }, [loc.search, navigate, onSignedIn]);
+      .catch((e) => { setError(e.message); setBusy(false); });
+  };
   return (
     <div className="pt-page pt-home" data-theme={THEME}>
       <header className="pt-bar">
@@ -275,7 +276,14 @@ function VerifyLink({ onSignedIn }) {
             </div>
           </>
         ) : (
-          <p className="pt-home-sub">Signing you in</p>
+          <>
+            <h1 className="pt-home-title">Welcome to the JR &amp; Co. Client Portal</h1>
+            <div className="pt-home-card">
+              <button className="pt-btn" disabled={busy} onClick={go}>
+                {busy ? "Signing you in" : "Sign in"}
+              </button>
+            </div>
+          </>
         )}
       </main>
     </div>
