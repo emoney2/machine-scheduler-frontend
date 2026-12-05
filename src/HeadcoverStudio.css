@@ -482,3 +482,7 @@
 .hcs .dropdrawer .ddfile { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .7; }
 .hcs .dropdrawer .ddbtns { display: flex; flex-direction: column; gap: 6px; }
 .hcs .dropdrawer .ddbtns button { padding: 6px 14px; }
+.hcs .scatlogos { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 8px; }
+.hcs .scatlogos .scat1 { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px; border: 1px solid #ddd; border-radius: 8px; background: #fff; font-size: 12px; }
+.hcs .scatlogos .scat1 img { width: 28px; height: 28px; object-fit: contain; }
+.hcs .scatlogos .scat1 button { padding: 0 4px; border: 0; }

@@ -78,6 +78,10 @@ export function howItsMade(spec, fur, extra = {}) {
       push(leatherRow("Leather", R(/background|front leather|back leather/i)));
       push({ title: "Logo pattern", line: "All-over embroidery", sub: "the logo repeated in thread", icon: "needle", dots: dots(R(/logo colour/i)) });
       break;
+    case "logoscatter":
+      push(leatherRow("Leather", all));
+      push({ title: "Scattered logos", line: "Embroidered", sub: "the logo scattered over the front, each turned its own way", icon: "needle" });
+      break;
     case "camotext":
     case "flagtext":
       push(leatherRow("Leather", R(/background/i)));

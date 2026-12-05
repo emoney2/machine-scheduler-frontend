@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import axios from "axios";
 import { API_ROOT } from "./apiRoot";
 import {
-  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, COLORBLOCK_DEFAULT, PERF_DEFAULT, PLATE_DEFAULT, PATCH_LINE, roleLine, roleAllowsPatchLeather, PAINT_DEFAULT, CAMOTEXT_DEFAULT, PATCH_DEFAULT, PATCH_ENGRAVE_DEFAULT, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
+  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, COLORBLOCK_DEFAULT, PERF_DEFAULT, PLATE_DEFAULT, PATCH_LINE, roleLine, roleAllowsPatchLeather, PAINT_DEFAULT, CAMOTEXT_DEFAULT, SCATTER_DEFAULT, PATCH_DEFAULT, PATCH_ENGRAVE_DEFAULT, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
 } from "./headcoverStudio/engine";
 import { studioDataBase, picturesVersion } from "./headcoverStudio/dataBase";
 import { howItsMade, drawHowMade } from "./headcoverStudio/howmade";
@@ -1557,6 +1557,35 @@ function HeadcoverStudioInner() {
   }, [club]);
   const setPatch = (p) => cur && liveSpec({ ...cur.spec, patch: { ...PATCH_DEFAULT, ...(cur.spec.patch || {}), ...p } });
   const setCamoText = (patch) => cur && liveSpec({ ...cur.spec, camotext: { ...CAMOTEXT_DEFAULT, ...(cur.spec.camotext || {}), ...patch } });
+  const setScatter = (patch) => cur && liveSpec({ ...cur.spec, scatter: { ...SCATTER_DEFAULT, ...(cur.spec.scatter || {}), ...patch } });
+  const scatterPick = useRef(null);
+  const addScatterLogo = async (file) => {   // a second or third logo for a scattered design: kept with the design, as a PNG
+    if (!file || !cur) return;
+    try {
+      const img = await new Promise((res, rej) => { const u = URL.createObjectURL(file); const im = new Image(); im.onload = () => { URL.revokeObjectURL(u); res(im); }; im.onerror = () => rej(new Error("x")); im.src = u; });
+      const k = Math.min(1, 1200 / Math.max(img.width, img.height)), c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+      const g = c.getContext("2d");
+      g.drawImage(img, 0, 0, c.width, c.height);
+      // a JPG or screenshot's plain background goes clear: the colour around the edge, flood-filled in from the edges
+      const W = c.width, H = c.height, id = g.getImageData(0, 0, W, H), d = id.data;
+      let opaqueEdge = 0, er = 0, eg = 0, eb = 0, n = 0;
+      for (let x = 0; x < W; x++) for (const y of [0, H - 1]) { const i = (y * W + x) * 4; if (d[i + 3] > 200) { opaqueEdge++; er += d[i]; eg += d[i + 1]; eb += d[i + 2]; } n++; }
+      for (let y = 0; y < H; y++) for (const x of [0, W - 1]) { const i = (y * W + x) * 4; if (d[i + 3] > 200) { opaqueEdge++; er += d[i]; eg += d[i + 1]; eb += d[i + 2]; } n++; }
+      if (opaqueEdge > n * 0.6) {
+        er /= opaqueEdge; eg /= opaqueEdge; eb /= opaqueEdge;
+        const near = (i) => Math.abs(d[i] - er) + Math.abs(d[i + 1] - eg) + Math.abs(d[i + 2] - eb) < 60;
+        const seen = new Uint8Array(W * H), st = [];
+        for (let x = 0; x < W; x++) st.push(x, (H - 1) * W + x);
+        for (let y = 0; y < H; y++) st.push(y * W, y * W + W - 1);
+        while (st.length) { const p = st.pop(); if (seen[p]) continue; seen[p] = 1; const i = p * 4; if (!near(i)) continue; d[i + 3] = 0;
+          const x = p % W, y = (p / W) | 0; if (x > 0) st.push(p - 1); if (x < W - 1) st.push(p + 1); if (y > 0) st.push(p - W); if (y < H - 1) st.push(p + W); }
+        g.putImageData(id, 0, 0);
+      }
+      const C = { ...SCATTER_DEFAULT, ...(cur.spec.scatter || {}) };
+      setScatter({ logos: [...(C.logos || []), { id: Math.random().toString(36).slice(2, 10), png: c.toDataURL("image/png"), name: file.name }].slice(0, 2) });
+    } catch { showToast("That picture couldn't be read. Try a PNG or JPG."); }
+  };
 
   /* ---------- session save / open ---------- */
   const saveTimer = useRef(null);
@@ -2793,6 +2822,35 @@ function HeadcoverStudioInner() {
                             </div></div>
                           </>);
                         })()}
+                      </div>
+                    );
+                  })()}
+                  {cur.spec.kind === "logoscatter" && (() => {
+                    const C = { ...SCATTER_DEFAULT, ...(cur.spec.scatter || {}) }, extra = C.logos || [];
+                    const sl = (label, k, min, max, step, fmt) => (
+                      <label className="patrow" key={k}>
+                        <span>{label}<b>{fmt(C[k])}</b></span>
+                        <input type="range" min={min} max={max} step={step} value={C[k]} onChange={(e) => setScatter({ [k]: +e.target.value })} />
+                      </label>
+                    );
+                    return (
+                      <div className="patctl">
+                        <div className="small">Scattered logos{extra.length ? ` · ${extra.length + 1} logos, mixed in turn` : ""}</div>
+                        <div className="scatlogos">
+                          <span className="scat1">Main logo</span>
+                          {extra.map((l, i) => (
+                            <span key={l.id} className="scat1"><img src={l.png} alt="" />{i === 0 ? "Second" : "Third"}<button className="ghost" title="Remove" onClick={() => setScatter({ logos: extra.filter((x) => x.id !== l.id) })}>✕</button></span>
+                          ))}
+                          {extra.length < 2 && <button onClick={() => scatterPick.current && scatterPick.current.click()}>+ Add a {extra.length ? "third" : "second"} logo</button>}
+                          <input ref={scatterPick} type="file" accept="image/*" hidden onChange={(e) => { addScatterLogo(e.target.files[0]); e.target.value = ""; }} />
+                        </div>
+                        {sl("Logo size", "size", 1, 3.6, 0.05, (v) => `${v.toFixed(2)}"`)}
+                        {sl("Spacing", "spacing", 0.8, 1.6, 0.02, (v) => `${Math.round(v * 100)}%`)}
+                        {sl("Tilt", "tilt", 0, 60, 1, (v) => `±${v}°`)}
+                        <div className="lines" style={{ marginTop: 4 }}>
+                          <button className="ghost" onClick={() => setScatter({ seed: (C.seed || 0) + 1 })}>Shuffle</button>
+                          <button className={C.flip ? "on" : ""} onClick={() => setScatter({ flip: !C.flip })} title="Some logos face the other way, like the Ansley rocking chairs (not for logos with words)">Face both ways</button>
+                        </div>
                       </div>
                     );
                   })()}

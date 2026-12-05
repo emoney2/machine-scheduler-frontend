@@ -671,6 +671,9 @@ export function camoTextFits(text) { return camoLines(text).every((l) => l.lengt
 export const NUMBER_DEFAULTS = { text: "", size: 1, outline: 0.18, band: true, font: "oldenglish" };   // Old School Number
 // number fonts (all SIL Open Font License): [id, name, font family, file]
 export const NUMBER_FONTS = [["oldenglish", "Old English", null, null], ["vintage", "Vintage Serif", "JRVintage", "VintageNumber.ttf"]];
+/* Scattered logos (Ansley's Ostrich Dancing driver): the logo, and up to two more, scattered loose over the front, each
+   turned its own way, never touching; the back left plain. size: a mark's width in inches; spacing: room between marks. */
+export const SCATTER_DEFAULT = { size: 2.2, spacing: 1, tilt: 35, flip: false, seed: 0, logos: [] };
 export const CAMOTEXT_DEFAULT = { text: "", size: 1, spacing: 0.128, camoScale: 1, outlineW: 0.06, seed: 0, wide: 1 };
 // Circle Patch: a leather patch zigzag-stitched on, with a smaller laser-engraved leather patch zigzag-stitched on top;
 // the club logo in the middle and the club name around it (2 words: top / bottom, 3: two on top, 4: two and two)
@@ -1562,6 +1565,102 @@ export function createStudio({ materials, furs, templates, proofs }) {
     leatherPiece(ctx, T, (x) => draw(x, 0), numMat, ppi, front);
   }
   const WORD_GAP = 0.22;   // extra space between words, x the letter height (on top of the two letter gaps)
+  /* Where the scattered marks go on a product's front: worked out in inches on a 0.1" grid of the front panel, so the
+     preview and the 300 dpi flat agree. */
+  const SCATTER_SPOTS = new Map(), SCATTER_REF = 100;
+  function scatterSpots(T, cfg, nLogos) {
+    const P0 = proofs.find((q) => q.name === T.product), maps = !!(P0 && P0.views && P0.views.some((v) => v.uvArr));
+    const ppi = T.pxPerInch || 60, cell = 0.1, key = `${T.product}|${maps}|${cfg.size}|${cfg.spacing}|${cfg.tilt}|${cfg.seed}|${nLogos}`;
+    if (SCATTER_SPOTS.has(key)) return SCATTER_SPOTS.get(key);
+    const gw = Math.max(1, Math.round(T.w / (ppi * cell))), gh = Math.max(1, Math.round(T.h / (ppi * cell)));
+    const c = makeCanvas(gw, gh), x = c.getContext("2d");
+    x.drawImage(T.camoMaskImg, 0, 0, gw, gh);
+    const a = x.getImageData(0, 0, gw, gh).data, inside = new Uint8Array(gw * gh);
+    for (let i = 0; i < gw * gh; i++) inside[i] = a[i * 4 + 3] > 140 ? 1 : 0;
+    // only what shows on the finished cover: the parts of the front the 3D views see (not the seam allowance, the
+    // zip tape or the drawstring channel), read off the proof's 3D maps
+    if (maps) {
+      const seen = new Uint8Array(gw * gh), k = T.w / P0.contentW / (ppi * cell), kv = T.h / P0.contentH / (ppi * cell);
+      P0.views.forEach((v) => {
+        if (!v.uvArr || !v.basePx) return;
+        const uv = v.uvArr, b = v.basePx, n = v.bbox[2] * v.bbox[3];
+        for (let i = 0; i < n; i++) {
+          if (!b[i * 4 + 3] || uv[i * 2] === 65535) continue;
+          const gx = Math.floor(uv[i * 2] * k), gy = Math.floor(uv[i * 2 + 1] * kv);
+          if (gx >= 0 && gy >= 0 && gx < gw && gy < gh) seen[gy * gw + gx] = 1;
+        }
+      });
+      const fill = new Uint8Array(seen);   // close the tiny gaps between sampled cells
+      for (let yy = 1; yy < gh - 1; yy++) for (let xx = 1; xx < gw - 1; xx++) { const i = yy * gw + xx; if (!seen[i] && seen[i - 1] + seen[i + 1] + seen[i - gw] + seen[i + gw] >= 2) fill[i] = 1; }
+      for (let i = 0; i < gw * gh; i++) if (inside[i] && !fill[i]) inside[i] = 0;
+    }
+    // distance (in cells) from each inside cell to the panel's edge
+    const D = new Float32Array(gw * gh).fill(0);
+    for (let i = 0; i < gw * gh; i++) D[i] = inside[i] ? 1e9 : 0;
+    for (let pass = 0; pass < 2; pass++) for (let yy = 0; yy < gh; yy++) for (let xx = 0; xx < gw; xx++) {
+      const X = pass ? gw - 1 - xx : xx, Y = pass ? gh - 1 - yy : yy, i = Y * gw + X; if (!D[i]) continue;
+      const nb = pass ? [[1, 0], [0, 1], [1, 1], [-1, 1]] : [[-1, 0], [0, -1], [-1, -1], [1, -1]];
+      for (const [dx, dy] of nb) { const X2 = X + dx, Y2 = Y + dy; const v = X2 < 0 || Y2 < 0 || X2 >= gw || Y2 >= gh ? 0 : D[Y2 * gw + X2]; D[i] = Math.min(D[i], v + Math.hypot(dx, dy)); }
+    }
+    let maxD = 0; for (let i = 0; i < D.length; i++) if (D[i] > maxD) maxD = D[i];
+    // Ansley's layout, measured off its proof: a staggered lattice (rows alternate a centre mark and a pair either side),
+    // marks about 1.27 widths apart in a row and one width between rows, each turned its own way
+    let area = 0; for (let i = 0; i < gw * gh; i++) area += inside[i];
+    area *= cell * cell;
+    // smaller products get smaller marks, in proportion (the driver's front, ~SCATTER_REF sq in, takes the full size)
+    const byArea = Math.max(0.5, Math.min(1, Math.sqrt(area / SCATTER_REF)));
+    const size = Math.min(cfg.size * byArea, Math.max(0.5, (maxD * cell - 0.2) * 2 * 0.98)), sp = cfg.spacing || 1;
+    const dx = size * 1.27 * sp, dy = size * 1.0 * sp, keep = size * 0.5 + 0.2;   // keep: every mark whole, a little clear of the seams
+    let seed = 1234567 + (cfg.seed || 0) * 7919; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    let sx = 0, sy = 0, sn = 0;   // the panel's middle
+    for (let i = 0; i < gw * gh; i++) if (inside[i]) { sx += i % gw; sy += (i / gw) | 0; sn++; }
+    const cx = (sx / Math.max(1, sn)) * cell, cy = (sy / Math.max(1, sn)) * cell;
+    const at = (X, Y) => { const gx = Math.floor(X / cell), gy = Math.floor(Y / cell); return gx < 0 || gy < 0 || gx >= gw || gy >= gh ? 0 : D[gy * gw + gx] * cell; };
+    // the lattice is tried at four placings (which rows hold the centre mark, half a row up or down): the one that fits
+    // the most whole marks wins, so a driver's dome ends in a single centred mark like Ansley's
+    const rows = Math.ceil((gh * cell) / dy) + 2, cols = Math.ceil((gw * cell) / dx) + 2;
+    let best = []; best.score = -1;
+    for (const par of [0, 1]) for (const oy of [0, 0.5]) {
+      const got = [];
+      for (let r = -rows; r <= rows; r++) for (let c = -cols; c <= cols; c++) {
+        const X = cx + c * dx + ((r + par) % 2 ? dx / 2 : 0), Y = cy + (r + oy) * dy;
+        if (at(X, Y) >= keep) got.push([X, Y]);
+      }
+      // equal counts: the placing whose top row is a single mark (Ansley: one chair at the top of the dome)
+      const top = got.length ? Math.min(...got.map((g) => g[1])) : 0, single = got.filter((g) => Math.abs(g[1] - top) < dy / 2).length === 1;
+      const score = got.length + (single ? 100 : 0);   // a single top mark comes first, then the most marks
+      if (!best.length || score > best.score) { best = got; best.score = score; }
+    }
+    const spots = best.map(([X, Y]) => {
+      const jx = (rnd() * 2 - 1) * size * 0.05, jy = (rnd() * 2 - 1) * size * 0.05;
+      return { x: X + jx, y: Y + jy, rot: (rnd() * 2 - 1) * (cfg.tilt || 0), flip: !!cfg.flip && rnd() < 0.5 };
+    });
+    // alternate the logos: each spot takes the logo its nearest neighbours use least
+    spots.sort((p, q) => p.y - q.y || p.x - q.x);
+    spots.forEach((p, k) => {
+      if (nLogos < 2) { p.logo = 0; return; }
+      const near = spots.slice(0, k).filter((q) => Math.hypot(q.x - p.x, q.y - p.y) < dx * 1.1).map((q) => q.logo);
+      const counts = Array.from({ length: nLogos }, (_, j) => near.filter((v) => v === j).length * 10 + spots.slice(0, k).filter((q) => q.logo === j).length);
+      p.logo = counts.indexOf(Math.min(...counts));
+    });
+    const out = { size, spots };
+    SCATTER_SPOTS.set(key, out);
+    if (SCATTER_SPOTS.size > 200) SCATTER_SPOTS.delete(SCATTER_SPOTS.keys().next().value);
+    return out;
+  }
+  function drawLogoScatter(ctx, T, S, mats, opts, ppi) {
+    const logos = [null, ...S.extras], { size, spots } = scatterSpots(T, S.cfg, logos.length);
+    const saved = { ...LOGO }, savedActive = ACTIVE, w = size * ppi;   // the marks' own size (Logo size in Edit), not the session's logo size
+    const c = { body: mats[0], accent: mats[1], trim: mats[2], extra: mats[3] };
+    const tint = opts.oneColor ? pickThread(c) : null;
+    try {
+      spots.forEach((p) => {
+        const st = logos[p.logo % logos.length];
+        if (st) { Object.assign(LOGO, st); ACTIVE = null; } else { Object.assign(LOGO, saved); ACTIVE = savedActive; }
+        drawLogo(ctx, p.x * ppi, p.y * ppi, w, w, mats[0], { tint, rot: p.rot, m: p.flip ? [-1, 0, 0, 1] : null });
+      });
+    } finally { Object.assign(LOGO, saved); ACTIVE = savedActive; }
+  }
   function drawCamoText(ctx, T, C, ppi) {
     if (T.camotext.spots) { T.camotext.spots.forEach((sp) => drawCamoText(ctx, { ...T, camotext: { ...T.camotext, ...sp, spots: null } }, C, ppi)); return; }   // e.g. blade: one word on each side
     if (T.camotext.taper) return drawCamoTaper(ctx, T, C, ppi);
@@ -2136,6 +2235,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     if (T.slotImgs.length && !T.printed && (!T.design || T.design === "flag") && opts.camoStitch !== false) drawCamoStitches(ctx, T, mats, ppi);   // sewn camo and the flag: zigzag round every shape
     if (T.patternImgs && opts.pattern && LOGO.canvas) drawLogoPattern(ctx, T, opts.pattern, ppi);
     if (T.camotext && opts.camotext && T.camoTile) drawCamoText(ctx, T, opts.camotext, ppi);
+    if (T.camotext && opts.logoscatter && T.camoMaskImg) drawLogoScatter(ctx, T, opts.logoscatter, mats, opts, ppi);
     if (T.patternImgs && opts.number) drawNumber(ctx, T, opts.number, ppi);
     if (T.paintImgs && opts.paint && opts.paint.img) drawPainting(ctx, T, opts.paint, { img: opts.paint.img, sx: 0, sy: 0, sw: 1, sh: 1 });
     if (T.stripeMaskImg && opts.stripes) {   // Silver Britches-style stripes through the logo spot, zigzag-stitched
@@ -2429,6 +2529,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
   const KIND_ROLES = {
     camo: (T) => ["Back panel", ...T.slots.map((x, i) => `Camo ${i + 1}`)],
     solid: () => ["Body"],
+    logoscatter: () => ["Body"],
     quilted: () => ["Leather", "Quilt thread"],
     pinstripe: () => ["Leather", "Pinstripe"],
     argyle: () => ["Leather", "Diamonds", "Overcheck"],
@@ -2616,6 +2717,10 @@ export function createStudio({ materials, furs, templates, proofs }) {
       if (kind === "camotext") {   // Flag Text: the same word layout filled with the stars and stripes
         const w = special.scatter.A, extra = [];
         const fl = special.flag.A; extra.push(["flagtext", "Flag Text", [w.body, fl.blue], "flag"]);
+        // Scattered: on exotic leather, like the Ansley ostrich (the leather can be changed in Edit)
+        const dark = picks.map(smoothFor).reduce((b, x) => (lum(x.rgb) < lum(b.rgb) ? x : b), smoothFor(picks[0]));
+        [["A", exoticFor(dark) || dark]].forEach(([c2, body]) => specs.push({ tpl: T.id, product: T.product, name: "Scattered", design: `${T.product} · Scattered`, cw: c2, kind: "logoscatter",
+          roles: [{ label: "Body", mat: body }], scatter: { ...SCATTER_DEFAULT } }));
         extra.forEach(([k, nm, rr, fill]) => specs.push({ tpl: T.id, product: T.product, name: nm, design: `${T.product} · ${nm}`, cw, kind: k,
           roles: KIND_ROLES[k](T).map((label, i) => ({ label, mat: rr[i] || rr[0] })), camotext: { ...CAMOTEXT_DEFAULT, fill } }));
       }
@@ -3031,7 +3136,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     // circle patch: the handles are always the bottom patch's leather (designs saved earlier kept the second pick)
     const stripeRole = spec.kind === "number" && spec.roles.some((x) => x.label === "Handles") ? spec.roles.find((x) => x.label === "Stripe") : null;   // Old School: handles always match the stripe
     const handleRole = spec.kind === "patch" && r[1] && spec.roles.some((x) => x.label === "Handles") ? { label: "Handles", mat: r[1] } : stripeRole ? { label: "Handles", mat: stripeRole.mat } : spec.roles.find((x) => x.label === "Handles");
-    await Promise.all([ensureTiles([...r, fur, WHITE, BLACK, NAVY, ...(handleRole ? [handleRole.mat] : [])]), loadTemplateAssets(T), P && !flatDpi ? loadProofAssets(P) : null]);
+    await Promise.all([ensureTiles([...r, fur, WHITE, BLACK, NAVY, ...(handleRole ? [handleRole.mat] : [])]), loadTemplateAssets(T), P && (!flatDpi || spec.kind === "logoscatter") ? loadProofAssets(P) : null]);   // scattered: the 3D maps say what shows
     if (spec.kind === "custom") return renderCustom(T, P, spec, fur, flatDpi);
     if (flatDpi) T = await hiTemplate(T60, flatDpi);
     CUR = { mats: r };
@@ -3057,6 +3162,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
         C.outline = r[r.length - 1].hex; C.colors = [r[0].hex, r[0].hex, r[0].hex];
         camotext = C; break;
       }
+      case "logoscatter": mats = [r[0], r[0], r[0], r[0]]; break;
       case "patch": mats = [r[0], r[0], r[0], r[0]]; patch = { ...PATCH_DEFAULT, ...(spec.patch || {}), bottom: r[1], top: r[2], engrave: (spec.patch && spec.patch.engrave) || PATCH_ENGRAVE }; break;
       case "camotext": mats = [r[0], r[0], r[0], r[0]]; camotext = { ...CAMOTEXT_DEFAULT, ...(spec.camotext || {}), colors: [r[1].hex, r[2].hex, r[0].hex], outline: r[3].hex }; break;
       case "painted": mats = [r[0], r[0], r[0], r[0]];
@@ -3076,8 +3182,15 @@ export function createStudio({ materials, furs, templates, proofs }) {
     ACTIVE = map ? { map, canvas: recolor(map) } : null;
     STROKE = spec.logoStroke && spec.logoStroke.width > 0 ? spec.logoStroke : null; PPI = T.pxPerInch || 60;
     let flat;
+    let logoscatter = null;
+    if (spec.kind === "logoscatter") {   // the extra logos, read once each
+      const cfg = { ...SCATTER_DEFAULT, ...(spec.scatter || {}) };
+      const extras = [];
+      for (const a of (cfg.logos || []).filter((x) => x && x.png).slice(0, 2)) { try { extras.push(await altLogoState(a)); } catch {} }
+      logoscatter = { cfg, extras };
+    }
     PXK = (T.pxPerInch || 60) / 60;
-    try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, logoAt: spec.logoAt, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, stockPrint, number, backMat, colorblock, perf, plate, handles: handleRole && handleRole.mat }); }
+    try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, logoAt: spec.logoAt, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, stockPrint, number, backMat, colorblock, perf, plate, logoscatter, noLogo: !!logoscatter, handles: handleRole && handleRole.mat }); }
     finally { ACTIVE = null; STROKE = null; PXK = 1; if (mainLogo) Object.assign(LOGO, mainLogo); }
     if (flatDpi) return { flat, dpi: T.pxPerInch };
     const canvas = P ? renderProof(P, flat, fur, handleRole && handleRole.mat, furMaskOf(T, flat)) : flat;
