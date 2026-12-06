@@ -2398,6 +2398,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const furK = linF && linF.rgb && furSat < 0.15 ? Math.min(1, 158 / furMx) : 1;
     // coloured furs on the flat: lift the grey shading so the colour reads true instead of muddy
     const furLift = furSat < 0.15 ? 1 : 1 + 0.35 * Math.min(1, furSat / 0.25);
+    const furColored = !(furSat < 0.15 && furMx >= 60);
     const drawFur = () => {
       const lin = linF;   // the 3D lining shows even with no fur chosen, instead of the bare 3D shading
       if (!(P.fur && P.furPx && lin)) return;
@@ -2406,7 +2407,8 @@ export function createStudio({ materials, furs, templates, proofs }) {
       for (let i = 0; i < w * h; i++) {
         const a = src[i * 4 + 3];
         if (!a) continue;
-        const l = (src[i * 4] + src[i * 4 + 1] + src[i * 4 + 2]) / 3, k = l / 174, e = (l - 174) * 0.3;
+        // coloured furs: keep the strands' texture but lift the dark ones, so the lining reads clean (no dark patches)
+        const l0 = (src[i * 4] + src[i * 4 + 1] + src[i * 4 + 2]) / 3, l = furColored ? 174 * (0.55 + 0.45 * Math.min(1.15, l0 / 174)) : l0, k = l / 174, e = (l - 174) * 0.3;
         const r0 = tex ? tex[i * 4] : c[0], g0 = tex ? tex[i * 4 + 1] : c[1], b0 = tex ? tex[i * 4 + 2] : c[2];
         o[i * 4] = Math.max(0, Math.min(255, r0 * k + e)); o[i * 4 + 1] = Math.max(0, Math.min(255, g0 * k + e)); o[i * 4 + 2] = Math.max(0, Math.min(255, b0 * k + e)); o[i * 4 + 3] = a;
       }
@@ -2437,6 +2439,10 @@ export function createStudio({ materials, furs, templates, proofs }) {
         const isFur = furMask && furMask[j >> 2] > 127, fk = isFur ? furK * furLift : 1;
         const mn = Math.min(fr, fgc, fb), kw = isFur ? 0 : mn > 170 ? Math.min(1, (mn - 170) / 70) * 0.5 : 0;
         const s0 = b[i * 4] + (255 - b[i * 4]) * kw, s1 = b[i * 4 + 1] + (255 - b[i * 4 + 1]) * kw, s2 = b[i * 4 + 2] + (255 - b[i * 4 + 2]) * kw;
+        if (isFur && furColored) {   // same lift for the fur on the flat views
+          const lf = (b[i * 4] + b[i * 4 + 1] + b[i * 4 + 2]) / 3, t = 255 * (0.55 + 0.45 * Math.min(1, lf / 235)) / Math.max(1, lf);
+          o[i * 4] = Math.min(255, b[i * 4] * t * fr * fk / 255); o[i * 4 + 1] = Math.min(255, b[i * 4 + 1] * t * fgc * fk / 255); o[i * 4 + 2] = Math.min(255, b[i * 4 + 2] * t * fb * fk / 255); o[i * 4 + 3] = a; continue;
+        }
         o[i * 4] = (s0 * fr * fk) / 255; o[i * 4 + 1] = (s1 * fgc * fk) / 255; o[i * 4 + 2] = (s2 * fb * fk) / 255; o[i * 4 + 3] = a;
       }
       if (blk) {   // fill the blocked strip from the leather just below it, keeping the view's own shading
