@@ -2354,6 +2354,33 @@ export function createStudio({ materials, furs, templates, proofs }) {
     for (let i = 0; i < m.length; i++) m[i] = d[i * 4 + 3];
     return (T._furMasks[key] = m);
   }
+  // Mid Mallet: the side panel's 3D map overlaps the top strip of the front and back views, so whatever is on the
+  // side panel (a logo, a pattern) also showed on those strips. The side panel keeps its own area of the flat; the
+  // front and back views fill that strip from the leather just below it instead.
+  function ownBlock(P) {
+    if (P._own !== undefined) return P._own;
+    P._own = null;
+    if (!/mid mallet/i.test(P.name || "") || !P.views || P.views.length < 3 || !P.views.every((v) => v.uvArr)) return null;
+    let si = 0; P.views.forEach((v, i) => { if (v.bbox[0] > P.views[si].bbox[0]) si = i; });
+    const G = 40, cw = Math.ceil(P.contentW / G) + 1, ch = Math.ceil(P.contentH / G) + 1, own = new Uint8Array(cw * ch);
+    const S = P.views[si], sn = S.bbox[2] * S.bbox[3];
+    for (let i = 0; i < sn; i++) { const u = S.uvArr[i * 2]; if (u === 65535 || !S.basePx[i * 4 + 3]) continue; own[((S.uvArr[i * 2 + 1] / G) | 0) * cw + ((u / G) | 0)] = 1; }
+    const core = new Uint8Array(cw * ch), R = 2;
+    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+      if (!own[y * cw + x]) continue;
+      let all = 1;
+      for (let dy = -R; dy <= R && all; dy++) for (let dx = -R; dx <= R; dx++) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= cw || Y >= ch || !own[Y * cw + X]) { all = 0; break; } }
+      core[y * cw + x] = all;
+    }
+    P._own = P.views.map((v, vi) => {
+      if (vi === si) return null;
+      const n = v.bbox[2] * v.bbox[3], m = new Uint8Array(n);
+      let any = 0;
+      for (let i = 0; i < n; i++) { const u = v.uvArr[i * 2]; if (u === 65535) continue; if (core[((v.uvArr[i * 2 + 1] / G) | 0) * cw + ((u / G) | 0)]) { m[i] = 1; any = 1; } }
+      return any ? m : null;
+    });
+    return P._own;
+  }
   function renderProof(P, flat, fur, handleMat, furMask, under) {
     const cv = makeCanvas(P.w, P.h), ctx = cv.getContext("2d");
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, P.w, P.h);
@@ -2365,7 +2392,12 @@ export function createStudio({ materials, furs, templates, proofs }) {
     // a very light fur (Light Grey's swatch is ~#d7d7d6) comes out white on the lit 3D opening: cap its brightness so it
     // reads as the grey it is next to white leather (applies to the fur on the flat and to the 3Draw's fur layer)
     const linF = fur || furs.find((f) => /light grey/i.test(f.name)) || furs[0];   // no fur chosen (pouches): the light grey lining
-    const furK = linF && linF.rgb ? Math.min(1, 158 / Math.max(1, ...linF.rgb)) : 1;
+    // only light neutral furs need the cap; applying it to bright colours (yellow) turned them olive
+    const furMx = linF && linF.rgb ? Math.max(1, ...linF.rgb) : 1, furMn = linF && linF.rgb ? Math.min(...linF.rgb) : 0;
+    const furSat = (furMx - furMn) / furMx;
+    const furK = linF && linF.rgb && furSat < 0.15 ? Math.min(1, 158 / furMx) : 1;
+    // coloured furs on the flat: lift the grey shading so the colour reads true instead of muddy
+    const furLift = furSat < 0.15 ? 1 : 1 + 0.35 * Math.min(1, furSat / 0.25);
     const drawFur = () => {
       const lin = linF;   // the 3D lining shows even with no fur chosen, instead of the bare 3D shading
       if (!(P.fur && P.furPx && lin)) return;
@@ -2384,10 +2416,12 @@ export function createStudio({ materials, furs, templates, proofs }) {
       if (vi === furAt) drawFur();
       if (v.draft) return;
       const [x, y, w, h] = v.bbox, out = new ImageData(w, h), o = out.data, b = v.basePx, uv = v.uvArr;
+      const blk = (ownBlock(P) || [])[vi] || null;
       for (let i = 0, n = w * h; i < n; i++) {
         const a = b[i * 4 + 3];
         if (!a) continue;
         const u = uv[i * 2];
+        if (blk && blk[i]) continue;
         if (u === 65535) { o[i * 4] = b[i * 4]; o[i * 4 + 1] = b[i * 4 + 1]; o[i * 4 + 2] = b[i * 4 + 2]; o[i * 4 + 3] = a; continue; }
         // bilinear: the flat is ~60 px per inch and the 3D view is drawn larger, so nearest-pixel sampling turned fine
         // detail (patch lettering, grain) into speckle
@@ -2400,10 +2434,23 @@ export function createStudio({ materials, furs, templates, proofs }) {
         const fr = fd[j] * w0 + fd[j1] * w1 + fd[j2] * w2 + fd[j3] * w3, fgc = fd[j + 1] * w0 + fd[j1 + 1] * w1 + fd[j2 + 1] * w2 + fd[j3 + 1] * w3, fb = fd[j + 2] * w0 + fd[j1 + 2] * w1 + fd[j2 + 2] * w2 + fd[j3 + 2] * w3;
         // whites / near-whites: soften the grey shading by half so white reads white, not light grey (colours unchanged)
         // (not the fur lining: a light grey fur would otherwise come out white)
-        const isFur = furMask && furMask[j >> 2] > 127, fk = isFur ? furK : 1;
+        const isFur = furMask && furMask[j >> 2] > 127, fk = isFur ? furK * furLift : 1;
         const mn = Math.min(fr, fgc, fb), kw = isFur ? 0 : mn > 170 ? Math.min(1, (mn - 170) / 70) * 0.5 : 0;
         const s0 = b[i * 4] + (255 - b[i * 4]) * kw, s1 = b[i * 4 + 1] + (255 - b[i * 4 + 1]) * kw, s2 = b[i * 4 + 2] + (255 - b[i * 4 + 2]) * kw;
         o[i * 4] = (s0 * fr * fk) / 255; o[i * 4 + 1] = (s1 * fgc * fk) / 255; o[i * 4 + 2] = (s2 * fb * fk) / 255; o[i * 4 + 3] = a;
+      }
+      if (blk) {   // fill the blocked strip from the leather just below it, keeping the view's own shading
+        for (let cx = 0; cx < w; cx++) {
+          let last = -1;
+          for (let cy = h - 1; cy >= 0; cy--) {
+            const i = cy * w + cx;
+            if (!b[i * 4 + 3]) continue;
+            if (!blk[i]) { if (o[i * 4 + 3]) last = i; continue; }
+            if (last < 0) continue;
+            const lb = (b[last * 4] + b[last * 4 + 1] + b[last * 4 + 2]) / 3 || 1, cb = (b[i * 4] + b[i * 4 + 1] + b[i * 4 + 2]) / 3, k = cb / lb;
+            o[i * 4] = o[last * 4] * k; o[i * 4 + 1] = o[last * 4 + 1] * k; o[i * 4 + 2] = o[last * 4 + 2] * k; o[i * 4 + 3] = b[i * 4 + 3];
+          }
+        }
       }
       tmp.width = w; tmp.height = h; tx.putImageData(out, 0, 0); ctx.drawImage(tmp, x, y);
     });
