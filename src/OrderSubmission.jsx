@@ -380,8 +380,10 @@ function buildPresentationAutofill(design, materialNames, productNames) {
   if (dueDate) bits.push(`Due ${dueDate}`);
   // Headcover Studio custom art that goes past the standard pattern: priced as a custom build
   const shape = String(design?.customShape || "");
-  const orderNotes = shape === "addon" ? `CUSTOM SHAPE: ${design?.customShapeNote || "add-on pieces sewn into the seam"}. Price with the custom-shape up-charge.`
+  const shapeNote = shape === "addon" ? `CUSTOM SHAPE: ${design?.customShapeNote || "add-on pieces sewn into the seam"}. Price with the custom-shape up-charge.`
     : shape === "custom" ? "CUSTOM PATTERN: new cover shape. Quote as a custom build." : "";
+  // an order started from a Client Portal approval: the customer's own notes go along
+  const orderNotes = [shapeNote, String(design?.approvalNote || "").trim()].filter(Boolean).join(" ");
   if (orderNotes) bits.push(shape === "addon" ? "custom shape (add-on pieces): up-charge" : "custom pattern: quote");
   let note = `${pageLabel}: ${bits.join("; ")}.`;
   if (materials.length) note += " Enter the material % before submit.";
@@ -1941,6 +1943,122 @@ const companyNames = companies.map((opt) => opt.value);
   const productNames = products;
 
 
+  /* ---------- Start orders from a Client Portal approval (/order?approval=<alert id>) ----------
+     Each approved product is its own order: pick a line and the form fills in (company, design, product, quantity,
+     due date, their notes, materials, fur, the 300 dpi artwork for that product). Justin checks it and submits;
+     nothing is entered on its own. */
+  const approvalId = new URLSearchParams(location.search).get("approval") || "";
+  const [approval, setApproval] = useState(null);
+  const [approvalErr, setApprovalErr] = useState("");
+  const [approvalBusy, setApprovalBusy] = useState("");
+  const [approvalDone, setApprovalDone] = useState({});   // "A|Driver" -> order #
+  const [approvalLine, setApprovalLine] = useState("");
+  const approvalRef = useRef({ pdf: null, settings: null, line: null });
+  const jrInfoRef = useRef(null);
+  const applyJrRef = useRef(null);
+  applyJrRef.current = applyJrPresentationDesign;   // the latest one, so it sees the design just added
+  useEffect(() => { jrInfoRef.current = jrPresentationInfo; }, [jrPresentationInfo]);
+  const approvalKey = (l) => `${l.letter}|${l.product}`;
+  const approvalStore = `jr-approval-done-${approvalId}`;
+  const productSlug = (p) => String(p || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+  useEffect(() => {
+    if (!approvalId) return undefined;
+    let off = false;
+    try { setApprovalDone(JSON.parse(localStorage.getItem(approvalStore) || "{}") || {}); } catch (_) {}
+    (async () => {
+      try {
+        const k = (await axios.get(`${API_ROOT}/portal/admin/approval/${encodeURIComponent(approvalId)}`, { withCredentials: true })).data;
+        if (off) return;
+        setApproval(k);
+        setApprovalBusy("Getting the designs ready…");
+        const res = await axios.get(`${API_ROOT}/headcover-studio/presentation-pdf/${encodeURIComponent(k.designNo)}`, {
+          params: { club: k.studioClub || k.club }, responseType: "blob", withCredentials: true, validateStatus: (st) => st < 500 });
+        if (res.status !== 200) {
+          let msg = "Couldn't find the presentation PDF for this design. Drop it in by hand.";
+          try { msg = JSON.parse(await res.data.text()).error || msg; } catch (_) {}
+          throw new Error(msg);
+        }
+        approvalRef.current.pdf = new File([res.data], res.headers["x-file-name"] || `${k.designNo}.pdf`, { type: "application/pdf" });
+        try {   // the club's colours, to draw a design on a product it wasn't designed on
+          const ses = await axios.get(`${API_ROOT}/headcover-studio/studio-session/${encodeURIComponent(k.designNo)}`, { withCredentials: true });
+          approvalRef.current.settings = (ses.data && ses.data.settings) || null;
+        } catch (_) {}
+        if (!off) setApprovalBusy("");
+      } catch (e) {
+        if (!off) { setApprovalBusy(""); setApprovalErr(e?.response?.data?.error || e?.message || "Couldn't load the approval."); }
+      }
+    })();
+    return () => { off = true; };
+  }, [approvalId, approvalStore]);
+
+  const waitFor = async (test, ms) => {
+    const end = Date.now() + ms;
+    while (!test() && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
+    return test();
+  };
+  const startApprovalLine = async (line) => {
+    const A = approval, R = approvalRef.current;
+    if (!A || !R.pdf) return;
+    setApprovalErr("");
+    setApprovalLine(approvalKey(line));
+    R.line = line;
+    try {
+      // the presentation PDF goes in like a dropped file (and again after each submit clears the form)
+      if (!jrInfoRef.current || String(jrInfoRef.current.designNumber || "") !== String(A.designNo)) {
+        setApprovalBusy("Opening the design…");
+        const dt = new DataTransfer();
+        dt.items.add(R.pdf);
+        await handleFileChange({ target: { files: dt.files } }, setProdFiles, setProdPreviews, prodPreviewUrlsRef);
+        if (!(await waitFor(() => jrInfoRef.current && jrInfoRef.current.designs, 15000))) throw new Error("The presentation PDF didn't open.");
+      }
+      const info = jrInfoRef.current;
+      const slug = productSlug(line.product);
+      const ofLetter = info.designs.filter((d) => String(d.designLetter || "") === String(line.letter));
+      if (!ofLetter.length) throw new Error(`Design ${line.letter} isn't in the presentation PDF. Pick it by hand.`);
+      let design = ofLetter.find((d) => String(d.productType || "") === slug);
+      if (!design) {   // they want it on another product: draw this design on that product
+        setApprovalBusy(`Drawing ${line.letter} on a ${line.product}…`);
+        const src = ofLetter[0];
+        const { recipeForProduct } = await import("./headcoverStudio/rebuild");
+        const recipe = await recipeForProduct(info.studio, src.studio, line.product, R.settings);
+        if (!recipe) throw new Error(`${line.design || "This design"} doesn't have a ${line.product} version. Enter that one by hand.`);
+        design = { ...src, designId: `${src.designId}-${slug}`, productType: slug, product: line.product, studio: recipe,
+          flatPngDriveFileId: "", idKind: "studio", suggestedFilename: "" };
+      }
+      design = { ...design, quantity: line.qty, dueDate: A.neededBy || design.dueDate || "",
+        approvalNote: [line.note ? `${line.product}: ${line.note}` : "", A.note ? `Customer note: ${A.note}` : "",
+          A.reason ? `For ${A.reason}.` : ""].filter(Boolean).join(" ") };
+      const id = String(design.designId);
+      setJrPresentationInfo((prev) => (prev ? { ...prev, designs: [...prev.designs.filter((d) => String(d.designId) !== id), design] } : prev));
+      await waitFor(() => (jrInfoRef.current?.designs || []).some((d) => String(d.designId) === id), 5000);
+      await new Promise((r) => setTimeout(r, 0));
+      setApprovalBusy("Building the artwork…");
+      await applyJrRef.current(design);
+      setJrTilePickerOpen(false);
+      setForm((prev) => ({ ...prev, company: A.company || prev.company }));
+      setApprovalBusy("");
+    } catch (e) {
+      setApprovalBusy("");
+      setApprovalErr(e?.message || "That line couldn't be filled in.");
+    }
+  };
+  const markApprovalDone = (orderNo) => {
+    const line = approvalRef.current.line;
+    if (!approvalId || !line || !approval) return;
+    approvalRef.current.line = null;
+    setApprovalLine("");
+    setApprovalDone((prev) => {
+      const next = { ...prev, [approvalKey(line)]: String(orderNo) };
+      try { localStorage.setItem(approvalStore, JSON.stringify(next)); } catch (_) {}
+      if (approval.lines.every((l) => next[approvalKey(l)]) && approval.status === "open") {   // every order in: off the inbox
+        axios.post(`${API_ROOT}/portal/admin/decide`, { alertId: approvalId, action: "dismiss" }, { withCredentials: true })
+          .then(() => setApproval((a) => (a ? { ...a, status: "done" } : a)))
+          .catch((err) => console.warn("Approval not cleared from the inbox:", err));
+      }
+      return next;
+    });
+  };
+
   // remove the production file + its preview at index i
   const removeProdFile = (i) => {
     // Revoke blob URLs only (Studio package previews use data: URLs — do not revoke).
@@ -2690,6 +2808,7 @@ const submitForm = async () => {
       };
       setLastAcceptedCustomerJob(snap);
       saveLastAcceptedCustomerJob(snap);
+      if (approvalId && !editingOrderNumber) markApprovalDone(savedOrder);   // Start orders: tick that product off
       // Headcover Studio: note on the design (not the order) which order it became, e.g. D1042-C -> #1234
       try {
         const dno = String(jrPresentationInfo?.designNumber || "").trim();
@@ -4335,6 +4454,49 @@ const handleSaveNewCompany = async () => {
           🔄 Loading previous order files...
         </div>
       )}
+
+      {approvalId ? (
+        <div style={{ border: "2px solid #2f6b3a", borderRadius: 8, padding: 12, margin: "0 0 12px", background: "#f4faf5" }}>
+          <div style={{ fontWeight: 700, fontSize: "1.05rem" }}>
+            Approved order{approval ? `: ${approval.company}, ${approval.designNo}` : ""}
+          </div>
+          {!approval && !approvalErr ? <div style={{ fontSize: "0.9rem", color: "#4b5563" }}>Loading the approval…</div> : null}
+          {approval ? (
+            <>
+              <div style={{ fontSize: "0.9rem", color: "#4b5563", marginTop: 2 }}>
+                {approval.approvedBy ? `Approved by ${approval.approvedBy}. ` : ""}
+                {approval.neededBy ? `Needed by ${approval.neededBy}${approval.reason ? ` for ${approval.reason}` : ""}. ` : ""}
+                Each product is its own order: pick one, check the form, then submit.
+              </div>
+              {approval.note ? <div style={{ fontSize: "0.9rem", marginTop: 4 }}>Their note: "{approval.note}"</div> : null}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
+                {approval.lines.map((l) => {
+                  const k = approvalKey(l), done = approvalDone[k];
+                  return (
+                    <button type="button" key={k} disabled={!!approvalBusy} onClick={() => startApprovalLine(l)}
+                      style={{ padding: "8px 12px", borderRadius: 6, cursor: "pointer", textAlign: "left", lineHeight: 1.35,
+                        border: k === approvalLine ? "2px solid #111" : "1px solid #b9c7bb", background: done ? "#dfeee2" : "#fff" }}>
+                      <b>{done ? "✓ " : ""}{l.letter} {l.design}</b>
+                      <br />
+                      {l.product}, {l.qty}{done ? ` (order ${done})` : ""}
+                    </button>
+                  );
+                })}
+              </div>
+              {approval.notOrdered && approval.notOrdered.length ? (
+                <div style={{ fontSize: "0.85rem", color: "#7a4a1f", marginTop: 8 }}>
+                  Not ordered yet, they asked for changes: {approval.notOrdered.map((x) => `${x.letter} ${x.product}${x.note ? ` ("${x.note}")` : ""}`).join(", ")}
+                </div>
+              ) : null}
+              {approval.lines.length && approval.lines.every((l) => approvalDone[approvalKey(l)]) ? (
+                <div style={{ marginTop: 8, fontWeight: 600, color: "#2f6b3a" }}>All {approval.lines.length} orders are in. It's cleared from your portal inbox.</div>
+              ) : null}
+            </>
+          ) : null}
+          {approvalBusy ? <div style={{ fontSize: "0.9rem", marginTop: 8 }}>{approvalBusy}</div> : null}
+          {approvalErr ? <div style={{ fontSize: "0.9rem", marginTop: 8, color: "#a13a2a" }}>{approvalErr}</div> : null}
+        </div>
+      ) : null}
 
       <form
         ref={formRef}

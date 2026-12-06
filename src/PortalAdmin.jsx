@@ -125,6 +125,11 @@ function Alert({ a, onDecide, busy }) {
             Open in the Studio
           </a>
         ) : null}
+        {a.kind === "design_approved" ? (   // the order form with this approval's products ready to enter, one order each
+          <a style={{ ...S.yes, textDecoration: "none", display: "inline-block" }} href={`/order?approval=${encodeURIComponent(a.id)}`}>
+            Start orders
+          </a>
+        ) : null}
         <button style={S.yes} disabled={busy} onClick={() => onDecide(a.id, k.yesAction || "approve")}>
           {k.yes}
         </button>

@@ -2,7 +2,7 @@
 // so print-size flats are only ever made for designs that get ordered, on the computer that submits the order.
 import { loadStudioData, createStudio, canvasToBlob, pngWithDpi } from "./engine";
 import { studioDataBase } from "./dataBase";
-import { unpackSpec } from "./sessions";
+import { unpackSpec, packSpec } from "./sessions";
 import { API_ROOT } from "../apiRoot";
 
 let studioP = null;
@@ -42,4 +42,41 @@ export async function rebuildFlat(common, recipe, dpi = 300) {
   const blob = await canvasToBlob(r.flat);
   r.flat.width = r.flat.height = 0;   // free the big canvas
   return pngWithDpi(blob, r.dpi);
+}
+
+// The same design on another product (a customer approved the Driver design on a Fairway too): what the Studio's
+// "Add products" does (sameDesignFor / sameDesignOn in HeadcoverStudio.jsx; keep the two in step).
+const SAME_KEYS_SKIP = new Set(["tpl", "product", "design", "name", "roles", "kind", "cw", "numberSlot", "custom", "logoAt"]);
+/**
+ * @param {object} common    manifest "studio" block (logo, logoMap, club)
+ * @param {object} recipe    the design's "studio" block from the PDF
+ * @param {string} product   e.g. "Fairway"
+ * @param {object} settings  the saved session's settings ({ slots: [material ids], swapped })
+ * @returns {Promise<object|null>} a recipe for that product ({ ...recipe, spec }), or null when the design doesn't go on it
+ */
+export async function recipeForProduct(common, recipe, product, settings) {
+  if (!recipe || !recipe.spec) return null;
+  if (recipe.spec.product === product) return recipe;
+  if (recipe.spec.kind === "custom") return null;   // custom art is drawn for one product
+  const S = await studio();
+  if (common.logoDataUrl) await S.restoreLogo(await dataUrlToBlob(common.logoDataUrl));
+  S.setLogoColors(common.logoMap || []);
+  await S.setCourse(common.courseDataUrl ? await dataUrlToBlob(common.courseDataUrl) : null);
+  S.setClubName(common.club || "");
+  const src = unpackSpec(recipe.spec, S.matById);
+  if (!src) return null;
+  const slots = ((settings && settings.slots) || [null, null, null, null]).map((id) => (id ? S.matById(id) || null : null));
+  const plan = await S.plan({ slots, swapped: !!(settings && settings.swapped), products: [product], variant: 0 });
+  const same = (x) => x.kind === src.kind && (src.kind !== "quilted" || (x.quilt && src.quilt && x.quilt.pattern === src.quilt.pattern))
+    && (!["stockcamo", "camotext"].includes(src.kind) || x.name === src.name);
+  const cands = plan.filter(same), cand = cands.find((x) => x.cw === src.cw) || cands[0];
+  if (!cand) return null;
+  const roles = cand.roles.map((r, i) => { const m = src.roles.find((q) => q.label === r.label) || src.roles[i]; return m && m.mat ? { ...r, mat: m.mat } : r; });
+  const sp = { ...cand, roles };
+  Object.keys(src).forEach((k) => { if (!SAME_KEYS_SKIP.has(k) && src[k] !== undefined) sp[k] = src[k]; });
+  if (src.kind === "number" && cand.number) {
+    const t = String((src.number && src.number.text) || "").trim();
+    sp.number = { ...src.number, text: /^[0-9X]$/i.test(t) || !t ? cand.number.text : t };
+  }
+  return { ...recipe, spec: packSpec(sp) };
 }
