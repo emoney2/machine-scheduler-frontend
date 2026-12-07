@@ -5275,7 +5275,9 @@ const handleSaveNewCompany = async () => {
             {...(isNeedlepoint
               ? { accept: "image/*,.pdf,.json,.jrneedlepoint.json,application/json" }
               : { accept: "image/*,.pdf,application/pdf" })}
-            required={!form.isReorder && !editingOrderNumber}
+            // the browser only knows about files picked in this box; artwork built by the form (Studio flats,
+            // Start orders) is already attached, so the box is only required while nothing is
+            required={!form.isReorder && !editingOrderNumber && prodFiles.length === 0}
             onChange={(e) => handleFileChange(e, setProdFiles, setProdPreviews, prodPreviewUrlsRef)}
             style={{ marginBottom: "0.5rem" }}
           />
