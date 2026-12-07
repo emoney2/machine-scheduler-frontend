@@ -6,13 +6,13 @@ import axios from "axios";
    as a logo layer on a new belt or key fob, ready to touch up. */
 
 const BACKGROUNDS = [
-  { code: "939", name: "Navy Blue Very Dark", hex: "#1B2853" },
-  { code: "310", name: "Black", hex: "#000000" },
-  { code: "890", name: "Pistachio Grn Ultra Very Dark", hex: "#174923" },
-  { code: "902", name: "Garnet Very Dark", hex: "#822637" },
-  { code: "3782", name: "Mocha Brown Light", hex: "#D2BCA6" },
-  { code: "Ecru", name: "Ecru", hex: "#F0EADA" },
-  { code: "B5200", name: "Snow White", hex: "#FFFFFF" },
+  { code: "939", name: "Navy Blue Very Dark", hex: "#130E19" },
+  { code: "310", name: "Black", hex: "#17161A" },
+  { code: "890", name: "Pistachio Grn Ultra Very Dark", hex: "#111C12" },
+  { code: "902", name: "Garnet Very Dark", hex: "#57212A" },
+  { code: "3782", name: "Mocha Brown Light", hex: "#BFA588" },
+  { code: "Ecru", name: "Ecru", hex: "#F4E3C9" },
+  { code: "B5200", name: "Snow White", hex: "#F6F7F6" },
 ];
 const SIZES = { belt: { rows: 24, cols: 704, calibration: { stitches: 24, approximateInches: 1.25 } },
   "key-fob": { rows: 51, cols: 21, calibration: { stitches: 19, approximateInches: 1.125 } } };
