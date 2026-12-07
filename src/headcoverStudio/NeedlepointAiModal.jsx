@@ -93,9 +93,10 @@ function Draft({ opt, bg, onPick }) {
   );
 }
 
-export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, onLayer, onClose }) {
+export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, onLayer, onHeadcover, onClose }) {
+  const forHeadcover = !!onHeadcover;   // a needlepoint logo for headcovers: 38 stitches wide, no background
   const asLayer = !!onLayer;   // opened from inside the Needlepoint Studio: the draft goes into the open design
-  const [product, setProduct] = useState("belt");
+  const [product, setProduct] = useState(onHeadcover ? "headcover" : "belt");
   const [bg, setBg] = useState(BACKGROUNDS[0]);
   const [file, setFile] = useState(null);            // an uploaded logo; else the session's logo
   const [preview, setPreview] = useState(null);
@@ -128,13 +129,15 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
     } finally { setBusy(false); }
   };
 
-  const pick = (opt) => (asLayer ? onLayer(npAiLayerClip(opt, drafts.product, club)) : onOpen(npAiPackage(opt, drafts.product, bg, club)));
+  const pick = (opt) => (forHeadcover ? onHeadcover(opt) : asLayer ? onLayer(npAiLayerClip(opt, drafts.product, club)) : onOpen(npAiPackage(opt, drafts.product, bg, club)));
 
   return (
     <div className="modal">
       <div className="box npai">
-        <h3>Logo to needlepoint</h3>
-        <div className="small" style={{ marginBottom: 10 }}>{asLayer
+        <h3>{forHeadcover ? "Needlepoint logo for headcovers" : "Logo to needlepoint"}</h3>
+        <div className="small" style={{ marginBottom: 10 }}>{forHeadcover
+          ? "The AI charts the logo three ways, 38 stitches wide (2\"), in DMC threads. Pick one to touch up, then put it on the headcovers."
+          : asLayer
           ? "The AI charts the logo three ways on the stitch grid, in DMC threads. Pick one and it's added to the design you have open as a new logo layer."
           : "The AI charts the logo three ways on the stitch grid, in DMC threads. Pick one and it opens in the Needlepoint Studio to touch up."}</div>
         <div className="row" style={{ gap: 12, alignItems: "center", flexWrap: "wrap" }}>
@@ -147,21 +150,21 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
             {file && logoCanvas && <button className="ghost" style={{ marginLeft: 6 }} onClick={() => { setFile(null); setDrafts(null); }}>Use the session's logo</button>}
           </div>
         </div>
-        <div className="lines" style={{ margin: "12px 0 6px" }}>
+        {!forHeadcover && <div className="lines" style={{ margin: "12px 0 6px" }}>
           {[["belt", "Belt"], ["key-fob", "Key fob"]].map(([k, l]) => (
             <button key={k} className={product === k ? "on" : ""} disabled={busy} onClick={() => { setProduct(k); setDrafts(null); }}>{l}</button>
           ))}
-        </div>
-        <div className="lines" style={{ margin: "6px 0 12px", flexWrap: "wrap" }}>
+        </div>}
+        {!forHeadcover && <div className="lines" style={{ margin: "6px 0 12px", flexWrap: "wrap" }}>
           <span className="small" style={{ marginRight: 6 }}>Background</span>
           {BACKGROUNDS.map((b) => (
             <button key={b.code} className={"npai-chip" + (bg.code === b.code ? " on" : "")} title={`DMC ${b.code} ${b.name}`}
               style={{ background: b.hex }} onClick={() => setBg(b)} />
           ))}
-        </div>
+        </div>}
         {drafts && (
           <div className="npai-drafts">
-            {drafts.options.map((o, i) => <Draft key={i} opt={o} bg={bg} onPick={() => pick(o)} />)}
+            {drafts.options.map((o, i) => <Draft key={i} opt={o} bg={forHeadcover ? { hex: "#E9E6E0" } : bg} onPick={() => pick(o)} />)}
           </div>
         )}
         {err && <div className="small" style={{ color: "#b91c1c", margin: "8px 0" }}>{err}</div>}

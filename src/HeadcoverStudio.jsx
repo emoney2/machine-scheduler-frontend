@@ -17,6 +17,7 @@ import { putJob, deleteJob, listJobs, shareToken as shareToken_, isOffline } fro
 import { qrSvg } from "./headcoverStudio/qrcode";
 import NeedlepointAiModal, { NP_LAYER_CLIPBOARD } from "./headcoverStudio/NeedlepointAiModal";
 import NeedlepointLibraryModal from "./headcoverStudio/NeedlepointLibraryModal";
+import NeedlepointLogoEditor, { toHeadcoverGrid, stitchedPng, chartPng } from "./headcoverStudio/NeedlepointLogoEditor";
 import "./HeadcoverStudio.css";
 
 // Studio data (swatches, design templates, 3D proofs) is served as static files from
@@ -513,6 +514,9 @@ function HeadcoverStudioInner() {
   const [npEd, setNpEd] = useState(null);   // the Needlepoint Studio open over the Studio: { key, seed, saved, picking }
   const [npAi, setNpAi] = useState(false);   // Logo to needlepoint (AI drafts) pop-up: "new" (a new design) or "layer" (into the open one)
   const [npLib, setNpLib] = useState(false);   // the logo library (every customer's needlepoint logos)
+  const [npHcEdit, setNpHcEdit] = useState(null);   // the headcover needlepoint logo being touched up: { start, title }
+  const [npHcLogo, setNpHcLogo] = useState(null);   // the needlepoint logo now on the headcovers: { cells, palette }
+  const npHcOrig = useRef(null);                    // the club's own logo (canvas) from before it was swapped for stitches
   const designsLive = useRef([]);
   const [pickRole, setPickRole] = useState(null);     // role index being changed in the editor
   useEffect(() => {   // the material list opens right under the part: bring the part to the top of the panel
@@ -1276,6 +1280,35 @@ function HeadcoverStudioInner() {
     finally { setCustomBusy(null); }
   };
   const npFrame = useRef(null);
+  /* headcover needlepoint logo: the AI's draft (38 stitches wide) -> touch up -> drawn as stitches and put on every
+     cover as the logo; "Back to the logo" puts the club's own logo back */
+  const swapLogo = async (blob) => {   // a new logo picture, keeping the leather colours already picked
+    const st = studioRef.current; if (!st || !blob) return;
+    try { await st.loadBlob(blob); runProcess(false, tol, inside); } catch (e) { showToast(e.message); }
+  };
+  const npHcTitle = () => `${club.trim() || "Logo"} needlepoint logo`;
+  const openNpHcDraft = (opt) => { setNpAi(false); setNpHcEdit({ start: toHeadcoverGrid(opt.cells, opt.palette), title: npHcTitle() }); };
+  const useNpHcLogo = async (grid) => {
+    if (!npHcOrig.current && logoView) npHcOrig.current = copyCanvas(logoView);
+    const c = stitchedPng(grid.cells, grid.palette);
+    const blob = await new Promise((res) => c.toBlob(res, "image/png"));
+    setNpHcEdit(null); setNpHcLogo(grid);
+    await swapLogo(blob);
+    showToast("Needlepoint logo is on the headcovers");
+  };
+  const npHcBack = async () => {
+    const c = npHcOrig.current; if (!c) return;
+    const blob = await new Promise((res) => c.toBlob(res, "image/png"));
+    npHcOrig.current = null; setNpHcLogo(null);
+    await swapLogo(blob);
+  };
+  const npHcChart = () => {
+    if (!npHcLogo) return;
+    chartPng(npHcLogo.cells, npHcLogo.palette, npHcTitle()).toBlob((b) => {
+      const u = URL.createObjectURL(b), a = document.createElement("a"); a.href = u; a.download = `${npHcTitle().replace(/[\\/:*?"<>|]+/g, " ")} stitch chart.png`;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 30000);
+    });
+  };
   /* inside the Needlepoint Studio: its old AI tab (desktop only) is hidden, and its Library tab opens the logo library
      here, which has every customer's logos instead of only the ones made in this browser */
   useEffect(() => {
@@ -3250,6 +3283,18 @@ function HeadcoverStudioInner() {
               <span className="small" style={{ flex: 1 }}>Erase, clean up the background, change colours{logoMap.length ? ` · ${logoMap.length} colour change${logoMap.length > 1 ? "s" : ""}` : ""}</span>
             </div>
           )}
+          {logoView && (
+            <div className="row npai-row">
+              {!npHcLogo ? (
+                <button className="npai-btn" onClick={() => setNpAi("headcover")} title="The AI charts the logo as a needlepoint logo, 38 stitches wide (2 inches), to sew on the headcovers">✦ Needlepoint logo</button>
+              ) : (<>
+                <span className="small" style={{ fontWeight: 700 }}>Needlepoint logo on · {npHcLogo.cells[0].length} × {npHcLogo.cells.length} stitches</span>
+                <button onClick={() => setNpHcEdit({ start: npHcLogo, title: npHcTitle() })}>Edit stitches</button>
+                <button onClick={npHcChart}>Stitch chart</button>
+                <button onClick={npHcBack}>Back to the logo</button>
+              </>)}
+            </div>
+          )}
           <div className="row" style={{ marginTop: 12 }}>
             <CustomerInput value={club} onChange={setClub} placeholder="Customer: start typing to pick their account, or type a new one" />
           </div>
@@ -3650,10 +3695,16 @@ function HeadcoverStudioInner() {
           )}
         </div>
       )}
+      {npAi === "headcover" && (
+        <NeedlepointAiModal apiRoot={API_ROOT} logoCanvas={npHcOrig.current || logoView} club={club} onHeadcover={openNpHcDraft} onClose={() => setNpAi(false)} />
+      )}
+      {npHcEdit && (
+        <NeedlepointLogoEditor apiRoot={API_ROOT} start={npHcEdit.start} title={npHcEdit.title} onUse={useNpHcLogo} onClose={() => setNpHcEdit(null)} />
+      )}
       {npLib && npEd && (
         <NeedlepointLibraryModal apiRoot={API_ROOT} club={club} onLayer={(clip) => { setNpLib(false); addNpAiLayer(clip); }} onClose={() => setNpLib(false)} />
       )}
-      {npAi && (
+      {npAi && npAi !== "headcover" && (
         <NeedlepointAiModal apiRoot={API_ROOT} logoCanvas={logoView} club={club} onOpen={openNpAiDraft}
           onLayer={npAi === "layer" && npEd ? addNpAiLayer : null} onClose={() => setNpAi(false)} />
       )}
