@@ -4,6 +4,7 @@ import { loadStudioData, createStudio, canvasToBlob, pngWithDpi } from "./engine
 import { studioDataBase } from "./dataBase";
 import { unpackSpec, packSpec } from "./sessions";
 import { API_ROOT } from "../apiRoot";
+import { matchInventory } from "./inventory";
 
 let studioP = null;
 const studio = () => (studioP = studioP || studioDataBase().then(loadStudioData).then(createStudio).catch((e) => { studioP = null; throw e; }));
@@ -79,4 +80,62 @@ export async function recipeForProduct(common, recipe, product, settings) {
     sp.number = { ...src.number, text: /^[0-9X]$/i.test(t) || !t ? cand.number.text : t };
   }
   return { ...recipe, spec: packSpec(sp) };
+}
+
+/* ---------- Start orders from a Client Portal approval, straight from the saved Studio session ----------
+   The session (saved under the design number) has every design, the logo and the club's colours, so this works
+   whatever the customer folder is called and for products that were never in the PDF. */
+const slugOf = (p) => String(p || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+const titleOf = (spec) => String(spec.design || "").replace(new RegExp(`^${String(spec.product).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*·\\s*`), "");
+async function inventoryMaps(S) {
+  try {
+    const base = await studioDataBase();
+    const [inv, over] = await Promise.all([
+      fetch(`${API_ROOT}/headcover-studio/materials`, { credentials: "include" }).then((r) => (r.ok ? r.json() : null)),
+      fetch(`${base}/swatches/inventory-map.json`, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
+    ]);
+    if (!inv) return { mat: {}, fur: {} };
+    return { mat: matchInventory(S.materials, inv.materials || [], over || {}, "material") || {},
+      fur: matchInventory(S.furs, (inv.furs || []).map((n) => ({ name: n })), over || {}, "fur") || {} };
+  } catch (_) { return { mat: {}, fur: {} }; }
+}
+/**
+ * @param {object} session  GET /headcover-studio/studio-session/<no> (name, logo, course, settings, designs[{spec, letter}])
+ * @param {Array}  lines    [{letter, product, qty}] from the approval
+ * @returns {Promise<{info: object, missing: string[]}>} info has the order form's presentation shape (studio + designs)
+ */
+export async function orderInfoFromSession(session, lines, designNo) {
+  const S = await studio();
+  const st = session.settings || {};
+  const common = { club: session.name || "", logoMap: st.logoMap || [], logoDataUrl: session.logo || null, courseDataUrl: session.course || null };
+  const maps = await inventoryMaps(S);
+  const designs = [], missing = [];
+  for (const [i, line] of lines.entries()) {
+    const saved = (session.designs || []).filter((d) => String(d.letter || "") === String(line.letter));
+    const exact = saved.find((d) => d.spec && d.spec.product === line.product) || saved[0];
+    if (!exact) { missing.push(`${line.letter} ${line.product}`); continue; }
+    const base = { spec: exact.spec, oneColor: !!st.oneColor, logoScale: exact.spec.logoScale || (st.logoSize ? st.logoSize / 100 : 1),
+      furId: exact.spec.furId || st.furId || null };
+    const recipe = await recipeForProduct(common, base, line.product, st);
+    const spec = recipe && unpackSpec(recipe.spec, S.matById);
+    if (!spec) { missing.push(`${line.letter} ${line.product}`); continue; }
+    const fur = (recipe.furId && S.furs.find((f) => f.id === recipe.furId)) || S.furs.find((f) => f.name === "Light Grey") || S.furs[0] || null;
+    const seen = new Set(), materials = [];
+    if (!(spec.kind === "custom" && !(spec.custom && spec.custom.leatherSet))) spec.roles.forEach((r) => {
+      const m = r.mat;
+      if (!m || m.line === "Printed colour" || seen.has(m.id)) return;
+      seen.add(m.id); materials.push({ category: m.line || "", colorName: m.name || "", name: m.inventoryName || maps.mat[m.id] || "", part: r.label });
+    });
+    const slug = slugOf(line.product);
+    designs.push({
+      page: i + 1, designId: `${designNo}-${line.letter}-${slug}`, designLetter: line.letter, idKind: "studio",
+      productType: slug, product: line.product, designName: titleOf(spec), colorway: spec.cw || "",
+      materials: materials.slice(0, 5),
+      furColorName: fur ? (fur.inventoryName || maps.fur[fur.id] || `${fur.name} Fur`) : "",
+      suggestedFilename: `${designNo}-${line.letter}-${slug}-flat.png`,
+      studio: { ...recipe, furId: fur ? fur.id : null },
+      flatPngDriveFileId: "", error: null,
+    });
+  }
+  return { info: { designNumber: designNo, club: common.club, studio: common, designs, filename: "" }, missing };
 }

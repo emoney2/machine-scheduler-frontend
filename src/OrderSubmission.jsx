@@ -1953,14 +1953,13 @@ const companyNames = companies.map((opt) => opt.value);
   const [approvalBusy, setApprovalBusy] = useState("");
   const [approvalDone, setApprovalDone] = useState({});   // "A|Driver" -> order #
   const [approvalLine, setApprovalLine] = useState("");
-  const approvalRef = useRef({ pdf: null, settings: null, line: null });
+  const approvalRef = useRef({ info: null, line: null });
   const jrInfoRef = useRef(null);
   const applyJrRef = useRef(null);
   applyJrRef.current = applyJrPresentationDesign;   // the latest one, so it sees the design just added
   useEffect(() => { jrInfoRef.current = jrPresentationInfo; }, [jrPresentationInfo]);
   const approvalKey = (l) => `${l.letter}|${l.product}`;
   const approvalStore = `jr-approval-done-${approvalId}`;
-  const productSlug = (p) => String(p || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
   useEffect(() => {
     if (!approvalId) return undefined;
     let off = false;
@@ -1971,18 +1970,14 @@ const companyNames = companies.map((opt) => opt.value);
         if (off) return;
         setApproval(k);
         setApprovalBusy("Getting the designs ready…");
-        const res = await axios.get(`${API_ROOT}/headcover-studio/presentation-pdf/${encodeURIComponent(k.designNo)}`, {
-          params: { club: k.studioClub || k.club }, responseType: "blob", withCredentials: true, validateStatus: (st) => st < 500 });
-        if (res.status !== 200) {
-          let msg = "Couldn't find the presentation PDF for this design. Drop it in by hand.";
-          try { msg = JSON.parse(await res.data.text()).error || msg; } catch (_) {}
-          throw new Error(msg);
-        }
-        approvalRef.current.pdf = new File([res.data], res.headers["x-file-name"] || `${k.designNo}.pdf`, { type: "application/pdf" });
-        try {   // the club's colours, to draw a design on a product it wasn't designed on
-          const ses = await axios.get(`${API_ROOT}/headcover-studio/studio-session/${encodeURIComponent(k.designNo)}`, { withCredentials: true });
-          approvalRef.current.settings = (ses.data && ses.data.settings) || null;
-        } catch (_) {}
+        // everything comes from the Studio session saved under the design number: every design, the logo and the
+        // club's colours. No PDF to find, whatever the customer folder is called, and any product they picked.
+        const ses = await axios.get(`${API_ROOT}/headcover-studio/studio-session/${encodeURIComponent(k.designNo)}`, { withCredentials: true });
+        const { orderInfoFromSession } = await import("./headcoverStudio/rebuild");
+        const { info, missing } = await orderInfoFromSession(ses.data, k.lines, k.designNo);
+        if (off) return;
+        approvalRef.current.info = info;
+        if (missing.length) setApprovalErr(`Couldn't draw ${missing.join(", ")} from the Studio session. Enter ${missing.length === 1 ? "that one" : "those"} by hand.`);
         if (!off) setApprovalBusy("");
       } catch (e) {
         if (!off) { setApprovalBusy(""); setApprovalErr(e?.response?.data?.error || e?.message || "Couldn't load the approval."); }
@@ -1998,33 +1993,20 @@ const companyNames = companies.map((opt) => opt.value);
   };
   const startApprovalLine = async (line) => {
     const A = approval, R = approvalRef.current;
-    if (!A || !R.pdf) return;
+    if (!A || !R.info) return;
     setApprovalErr("");
     setApprovalLine(approvalKey(line));
     R.line = line;
     try {
-      // the presentation PDF goes in like a dropped file (and again after each submit clears the form)
+      const built = R.info;
+      const design0 = built && built.designs.find((d) => d.designLetter === line.letter && d.product === line.product);
+      if (!design0) throw new Error(`${line.letter} ${line.product} couldn't be drawn from the Studio session. Enter it by hand.`);
+      // the session's designs go in like a presentation PDF would (and again after each submit clears the form)
       if (!jrInfoRef.current || String(jrInfoRef.current.designNumber || "") !== String(A.designNo)) {
-        setApprovalBusy("Opening the design…");
-        const dt = new DataTransfer();
-        dt.items.add(R.pdf);
-        await handleFileChange({ target: { files: dt.files } }, setProdFiles, setProdPreviews, prodPreviewUrlsRef);
-        if (!(await waitFor(() => jrInfoRef.current && jrInfoRef.current.designs, 15000))) throw new Error("The presentation PDF didn't open.");
+        setJrPresentationInfo({ ...built, designs: [...built.designs] });
+        if (!(await waitFor(() => jrInfoRef.current && String(jrInfoRef.current.designNumber || "") === String(A.designNo), 5000))) throw new Error("The design didn't open.");
       }
-      const info = jrInfoRef.current;
-      const slug = productSlug(line.product);
-      const ofLetter = info.designs.filter((d) => String(d.designLetter || "") === String(line.letter));
-      if (!ofLetter.length) throw new Error(`Design ${line.letter} isn't in the presentation PDF. Pick it by hand.`);
-      let design = ofLetter.find((d) => String(d.productType || "") === slug);
-      if (!design) {   // they want it on another product: draw this design on that product
-        setApprovalBusy(`Drawing ${line.letter} on a ${line.product}…`);
-        const src = ofLetter[0];
-        const { recipeForProduct } = await import("./headcoverStudio/rebuild");
-        const recipe = await recipeForProduct(info.studio, src.studio, line.product, R.settings);
-        if (!recipe) throw new Error(`${line.design || "This design"} doesn't have a ${line.product} version. Enter that one by hand.`);
-        design = { ...src, designId: `${src.designId}-${slug}`, productType: slug, product: line.product, studio: recipe,
-          flatPngDriveFileId: "", idKind: "studio", suggestedFilename: "" };
-      }
+      let design = design0;
       design = { ...design, quantity: line.qty, dueDate: A.neededBy || design.dueDate || "",
         approvalNote: [line.note ? `${line.product}: ${line.note}` : "", A.note ? `Customer note: ${A.note}` : "",
           A.reason ? `For ${A.reason}.` : ""].filter(Boolean).join(" ") };
@@ -2035,7 +2017,10 @@ const companyNames = companies.map((opt) => opt.value);
       setApprovalBusy("Building the artwork…");
       await applyJrRef.current(design);
       setJrTilePickerOpen(false);
-      setForm((prev) => ({ ...prev, company: A.company || prev.company }));
+      await new Promise((r) => setTimeout(r, 0));
+      // what they approved, filled in straight (on top of the design's own autofill)
+      setForm((prev) => ({ ...prev, company: A.company || prev.company, quantity: String(line.qty || prev.quantity || ""),
+        dueDate: A.neededBy || prev.dueDate, notes: design.approvalNote || prev.notes }));
       setApprovalBusy("");
     } catch (e) {
       setApprovalBusy("");
@@ -4476,6 +4461,7 @@ const handleSaveNewCompany = async () => {
                     <button type="button" key={k} disabled={!!approvalBusy} onClick={() => startApprovalLine(l)}
                       style={{ padding: "8px 12px", borderRadius: 6, cursor: "pointer", textAlign: "left", lineHeight: 1.35,
                         border: k === approvalLine ? "2px solid #111" : "1px solid #b9c7bb", background: done ? "#dfeee2" : "#fff" }}>
+                      {l.picUrl ? <img src={l.picUrl} alt="" style={{ display: "block", width: 150, height: 100, objectFit: "contain", background: "#fff", marginBottom: 4 }} /> : null}
                       <b>{done ? "✓ " : ""}{l.letter} {l.design}</b>
                       <br />
                       {l.product}, {l.qty}{done ? ` (order ${done})` : ""}
@@ -4483,6 +4469,14 @@ const handleSaveNewCompany = async () => {
                   );
                 })}
               </div>
+              {(() => {   // what they approved, big, while that order is being entered
+                const l = approval.lines.find((x) => approvalKey(x) === approvalLine);
+                return l && l.picUrl ? (
+                  <a href={l.picUrl} target="_blank" rel="noreferrer" title="Open full size" style={{ display: "block", marginTop: 10 }}>
+                    <img src={l.picUrl} alt={`${l.design} on a ${l.product}, as approved`} style={{ width: "100%", maxWidth: 640, background: "#fff", border: "1px solid #dfe6e0", borderRadius: 6 }} />
+                  </a>
+                ) : null;
+              })()}
               {approval.notOrdered && approval.notOrdered.length ? (
                 <div style={{ fontSize: "0.85rem", color: "#7a4a1f", marginTop: 8 }}>
                   Not ordered yet, they asked for changes: {approval.notOrdered.map((x) => `${x.letter} ${x.product}${x.note ? ` ("${x.note}")` : ""}`).join(", ")}
