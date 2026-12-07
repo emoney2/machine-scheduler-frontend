@@ -384,7 +384,7 @@ function buildPresentationAutofill(design, materialNames, productNames) {
     : shape === "custom" ? "CUSTOM PATTERN: new cover shape. Quote as a custom build." : "";
   // an order started from a Client Portal approval: the customer's own notes go along
   const orderNotes = [shapeNote, String(design?.approvalNote || "").trim()].filter(Boolean).join(" ");
-  if (orderNotes) bits.push(shape === "addon" ? "custom shape (add-on pieces): up-charge" : "custom pattern: quote");
+  if (shapeNote) bits.push(shape === "addon" ? "custom shape (add-on pieces): up-charge" : "custom pattern: quote");
   let note = `${pageLabel}: ${bits.join("; ")}.`;
   if (materials.length) note += " Enter the material % before submit.";
   if (unmatched.length) note += ` Not in inventory yet: ${unmatched.join(", ")}.`;
