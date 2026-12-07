@@ -433,6 +433,7 @@ function AddPerson({ clubId, onAdded }) {
 
 function OpenDesigns() {
   const [data, setData] = useState(null);
+  const [remind, setRemind] = useState(null);   // { design } while the reminder email is open
   const [err, setErr] = useState("");
   const [show, setShow] = useState("all");
   const reload = () =>
@@ -446,7 +447,7 @@ function OpenDesigns() {
   if (err) return <p style={{ ...S.meta, color: "#a13a2a" }}>{err}</p>;
   if (!data) return <p style={S.empty}>Loading designs</p>;
 
-  const shown = data.filter((d) => show === "all" || (show === "none" ? !d.club : show === "unopened" ? d.club && !d.opensSinceSaved : show === "approved" ? d.status === "approved" || d.status === "account" : d.status === show));
+  const shown = data.filter((d) => show === "all" || (show === "none" ? !d.club : show === "remind" ? !!d.remind : show === "unopened" ? d.club && !d.opensSinceSaved : show === "approved" ? d.status === "approved" || d.status === "account" : d.status === show));
   const pick = (key, label) => (
     <button style={{ ...S.tab(show === key), padding: "4px 10px", fontSize: 13 }} onClick={() => setShow(key)}>
       {label}
@@ -462,6 +463,7 @@ function OpenDesigns() {
         {pick("approved", "Approved")}
         {pick("changes", "Changes asked")}
         {pick("unopened", "Not opened since saved")}
+        {pick("remind", "Needs a reminder")}
       </div>
       {!shown.length ? <p style={S.empty}>Nothing here.</p> : null}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", gap: 10 }}>
@@ -496,6 +498,16 @@ function OpenDesigns() {
                       {d.opens !== d.opensSinceSaved ? `, ${d.opens} ${d.opens === 1 ? "time" : "times"} in all` : ""}
                     </div>
                   ) : null}
+                  {d.remind ? (
+                    <div style={{ marginTop: 6 }}>
+                      <div style={{ ...S.meta, color: "#9a5a00", fontWeight: 600 }}>
+                        {d.remind === "unopened" ? "Not opened in a week" : "No answer in a week"}
+                      </div>
+                      <button style={{ ...S.yes, padding: "5px 10px", fontSize: 13, marginTop: 4 }} onClick={() => setRemind(d)}>
+                        Send reminder
+                      </button>
+                    </div>
+                  ) : d.lastReminded ? <div style={S.meta}>Reminder sent {whenTime(d.lastReminded)}</div> : null}
                   {!d.club.people ? <div style={{ ...S.meta, color: "#7a6a1f" }}>No one has signed in yet.</div> : null}
                   {d.club.needsAccount && d.status !== "account" ? <div style={S.meta}>New customer. They fill in shipping, billing and tax when they approve.</div> : null}
                 </>
@@ -506,7 +518,82 @@ function OpenDesigns() {
           );
         })}
       </div>
+      {remind ? <ReminderEmail design={remind} onClose={(sent) => { setRemind(null); if (sent) reload(); }} /> : null}
     </>
+  );
+}
+
+/* The reminder email for a design they haven't opened or answered: the right draft (never opened, or opened and
+   quiet), editable, to whoever is ticked. {first} becomes each person's first name. Goes from the portal, signed by Justin. */
+function ReminderEmail({ design, onClose }) {
+  const [draft, setDraft] = useState(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState("");
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    axios
+      .get(`${API_ROOT}/portal/admin/reminder-draft`, { params: { clubId: design.club.id, designNo: design.number, kind: design.remind } })
+      .then((r) => setDraft(r.data))
+      .catch((e) => setErr((e.response && e.response.data && e.response.data.error) || "Couldn't load the email."));
+  }, [design]);
+  const send = async (sample) => {
+    setBusy(sample ? "Sending you a sample" : "Sending"); setErr(""); setNote("");
+    try {
+      const r = await axios.post(`${API_ROOT}/portal/admin/send-reminder`, {
+        clubId: design.club.id, designNo: design.number, kind: draft.kind, sample,
+        memberIds: draft.people.filter((x) => x.checked).map((x) => x.id), subject: draft.subject, body: draft.body,
+      });
+      if (sample) { setNote(`Sample sent to ${r.data.sent.join(", ")}.`); setBusy(""); }
+      else onClose(true);
+    } catch (e) {
+      setBusy("");
+      setErr((e.response && e.response.data && e.response.data.error) || "That didn't send. Try again.");
+    }
+  };
+  const box = { position: "fixed", inset: 0, background: "rgba(0,0,0,.35)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: 16 };
+  const card = { background: "#fff", borderRadius: 10, padding: 18, width: "min(620px, 100%)", maxHeight: "90vh", overflow: "auto" };
+  const input = { width: "100%", boxSizing: "border-box", padding: 8, border: "1px solid #ccc", borderRadius: 6, fontSize: 14, fontFamily: "inherit" };
+  return (
+    <div style={box} onClick={(e) => { if (e.target === e.currentTarget && !busy) onClose(false); }}>
+      <div style={card}>
+        <h3 style={{ margin: "0 0 4px" }}>{design.remind === "unopened" ? "They haven't opened it" : "They haven't answered"}</h3>
+        <div style={S.meta}>{design.club.name}, {design.number}</div>
+        {!draft && !err ? <p style={S.meta}>Loading the email</p> : null}
+        {draft ? (
+          <>
+            {!draft.people.length ? <p style={{ ...S.meta, color: "#a13a2a" }}>Nobody at {draft.club.name} has a login yet, so there's no one to email.</p> : (
+              <div style={{ margin: "12px 0" }}>
+                <div style={{ ...S.meta, fontWeight: 600 }}>Send to</div>
+                {draft.people.map((x) => (
+                  <label key={x.id} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 14, margin: "4px 0" }}>
+                    <input type="checkbox" checked={x.checked} disabled={!!busy}
+                      onChange={(e) => setDraft((d) => ({ ...d, people: d.people.map((q) => (q.id === x.id ? { ...q, checked: e.target.checked } : q)) }))} />
+                    <span><b>{x.name || x.email}</b>{x.name ? ` ${x.email}` : ""}{!x.signedIn ? " (hasn't signed in yet)" : ""}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+            <div style={{ ...S.meta, fontWeight: 600 }}>Subject</div>
+            <input style={input} value={draft.subject} disabled={!!busy} onChange={(e) => setDraft((d) => ({ ...d, subject: e.target.value }))} />
+            <div style={{ ...S.meta, fontWeight: 600, marginTop: 10 }}>Message</div>
+            <textarea style={{ ...input, minHeight: 220, lineHeight: 1.45 }} value={draft.body} disabled={!!busy}
+              onChange={(e) => setDraft((d) => ({ ...d, body: e.target.value }))} />
+            <div style={S.meta}>{"{first}"} becomes each person's first name. A "See your designs" button and your name go under it.</div>
+          </>
+        ) : null}
+        {err ? <p style={{ ...S.meta, color: "#a13a2a" }}>{err}</p> : null}
+        {note ? <p style={{ ...S.meta, color: "#2f6b3a" }}>{note}</p> : null}
+        <div style={{ ...S.row, marginTop: 12 }}>
+          {draft && draft.people.some((x) => x.checked) ? (
+            <button style={S.yes} disabled={!!busy} onClick={() => send(false)}>
+              {busy === "Sending" ? "Sending" : `Send to ${draft.people.filter((x) => x.checked).length}`}
+            </button>
+          ) : null}
+          {draft ? <button style={{ ...S.no, borderColor: "#1f3a2e", color: "#1f3a2e" }} disabled={!!busy} onClick={() => send(true)}>Email me a sample</button> : null}
+          <button style={{ ...S.no, borderColor: "#bbb", color: "#444" }} disabled={!!busy} onClick={() => onClose(false)}>Cancel</button>
+        </div>
+      </div>
+    </div>
   );
 }
 
