@@ -2027,6 +2027,16 @@ const companyNames = companies.map((opt) => opt.value);
       setApprovalErr(e?.message || "That line couldn't be filled in.");
     }
   };
+  // "All jobs entered": done with this approval, take it off the portal inbox (whether or not every line went through here)
+  const clearApproval = async () => {
+    if (!approvalId) return;
+    try {
+      await axios.post(`${API_ROOT}/portal/admin/decide`, { alertId: approvalId, action: "dismiss" }, { withCredentials: true });
+      setApproval((a) => (a ? { ...a, status: "done" } : a));
+    } catch (e) {
+      setApprovalErr(e?.response?.data?.error || "Couldn't clear it from the inbox. Try again.");
+    }
+  };
   const markApprovalDone = (orderNo) => {
     const line = approvalRef.current.line;
     if (!approvalId || !line || !approval) return;
@@ -4468,6 +4478,16 @@ const handleSaveNewCompany = async () => {
                     </button>
                   );
                 })}
+                <div style={{ marginLeft: "auto", alignSelf: "center", textAlign: "right" }}>
+                  {approval.status === "open" ? (
+                    <button type="button" onClick={clearApproval}
+                      style={{ padding: "10px 16px", borderRadius: 6, border: "none", background: "#2f6b3a", color: "#fff", fontWeight: 700, cursor: "pointer" }}>
+                      All jobs entered
+                    </button>
+                  ) : (
+                    <div style={{ fontWeight: 600, color: "#2f6b3a" }}>Cleared from your portal inbox</div>
+                  )}
+                </div>
               </div>
               {(() => {   // what they approved, big, while that order is being entered
                 const l = approval.lines.find((x) => approvalKey(x) === approvalLine);
