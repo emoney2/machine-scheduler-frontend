@@ -496,3 +496,14 @@
 .hcs .npai-drafts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:8px 0}
 .hcs .npai-draft{display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer}
 .hcs .npai-draft:hover{border-color:var(--ink)}
+
+.hcs .npover .npbar .npai-btn{background:linear-gradient(135deg,#f5c84c,#e0a21f);color:#111;border:0;font-weight:800;font-size:15px;padding:9px 18px;border-radius:10px;box-shadow:0 0 0 2px rgba(245,200,76,.35),0 4px 14px rgba(224,162,31,.45);cursor:pointer}
+.hcs .npover .npbar .npai-btn:hover{filter:brightness(1.07)}
+.hcs .npover .npbar .nplib-btn{background:#fff;color:#111;border:0;font-weight:700;padding:8px 14px;border-radius:10px;cursor:pointer}
+.hcs .modal .box.nplib{width:min(920px,95vw);max-height:92vh;display:flex;flex-direction:column}
+.hcs .nplib-list{overflow:auto;flex:1;min-height:200px}
+.hcs .nplib-cust{font-weight:800;font-size:13px;margin:12px 0 6px;border-bottom:1px solid var(--line);padding-bottom:4px}
+.hcs .nplib-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+.hcs .nplib-item{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer}
+.hcs .nplib-item:hover{border-color:var(--ink)}
+.hcs .nplib-pic{width:100%;height:90px;display:grid;place-items:center;background:repeating-conic-gradient(#eee 0 25%,#fafafa 0 50%) 50%/16px 16px;border-radius:6px}
