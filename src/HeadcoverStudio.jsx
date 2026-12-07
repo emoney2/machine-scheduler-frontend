@@ -15,7 +15,7 @@ import { startTvMirror } from "./headcoverStudio/tvMirror";
 import { saveSession, getSession, deleteSession, listSessions, newId, packSpec, unpackSpec, thumbOf } from "./headcoverStudio/sessions";
 import { putJob, deleteJob, listJobs, shareToken as shareToken_, isOffline } from "./headcoverStudio/outbox";
 import { qrSvg } from "./headcoverStudio/qrcode";
-import NeedlepointAiModal from "./headcoverStudio/NeedlepointAiModal";
+import NeedlepointAiModal, { NP_LAYER_CLIPBOARD } from "./headcoverStudio/NeedlepointAiModal";
 import "./HeadcoverStudio.css";
 
 // Studio data (swatches, design templates, 3D proofs) is served as static files from
@@ -510,7 +510,7 @@ function HeadcoverStudioInner() {
   const [studioKind, setStudioKind] = useState(() => { try { return localStorage.getItem("hcs-kind") || "headcovers"; } catch { return "headcovers"; } });
   useEffect(() => { try { localStorage.setItem("hcs-kind", studioKind); } catch {} }, [studioKind]);
   const [npEd, setNpEd] = useState(null);   // the Needlepoint Studio open over the Studio: { key, seed, saved, picking }
-  const [npAi, setNpAi] = useState(false);   // Logo to needlepoint (AI drafts) pop-up
+  const [npAi, setNpAi] = useState(false);   // Logo to needlepoint (AI drafts) pop-up: "new" (a new design) or "layer" (into the open one)
   const designsLive = useRef([]);
   const [pickRole, setPickRole] = useState(null);     // role index being changed in the editor
   useEffect(() => {   // the material list opens right under the part: bring the part to the top of the panel
@@ -1274,6 +1274,19 @@ function HeadcoverStudioInner() {
     finally { setCustomBusy(null); }
   };
   const npFrame = useRef(null);
+  const addNpAiLayer = (clip) => {   // the picked AI draft goes on the Studio's layer clipboard and is pasted into the open design
+    try { localStorage.setItem(NP_LAYER_CLIPBOARD, JSON.stringify(clip)); } catch { showToast("That draft couldn't be handed to the Needlepoint Studio."); return; }
+    setNpAi(false);
+    setNpEd((p) => p && { ...p, saved: "AI logo ready: if it isn't on the belt yet, click Paste layer (Ctrl+V)" });
+    const f = npFrame.current, w = f && f.contentWindow;
+    if (w) {
+      try {
+        f.focus(); w.focus();
+        const ev = { key: "v", code: "KeyV", ctrlKey: true, bubbles: true, cancelable: true };
+        (w.document.activeElement || w.document.body).dispatchEvent(new w.KeyboardEvent("keydown", ev));
+      } catch { /* the Paste layer button does the same */ }
+    }
+  };
   const openNpAiDraft = (pkg) => {   // the picked AI draft opens in the Needlepoint Studio as a new, unsaved design
     const name = `${pkg.document.name}.jrneedlepoint.json`;
     setNpAi(false);
@@ -2473,7 +2486,7 @@ function HeadcoverStudioInner() {
             </button>
             <button onClick={() => setCustomOpen(true)} title="Add a design from finished art laid out on the pattern: course drawing, hole map, mascot (PNG, JPG, PDF or PSD)">+ Custom design</button>
             <button onClick={() => openNeedlepoint(null)} title="Design a needlepoint belt or key fob in the Needlepoint Studio; its Save adds the design here">+ Needlepoint</button>
-            <button onClick={() => setNpAi(true)} title="The AI charts the club's logo as needlepoint: 3 drafts in DMC threads, pick one to touch up">+ Needlepoint from logo</button>
+            <button onClick={() => setNpAi("new")} title="The AI charts the club's logo as needlepoint: 3 drafts in DMC threads, pick one to touch up">+ Needlepoint from logo</button>
             <button onClick={dlLocked}>Download locked</button>
             <button onClick={dlSheet}>Download all</button>
             {shareToken && <button onClick={() => setSave({ state: "qr", url: shareUrl(shareToken), shared: true, designNo })} title="Show the customer's QR code again">QR code</button>}
@@ -3150,7 +3163,7 @@ function HeadcoverStudioInner() {
           <h2><span className="n">2</span>Belts and key fobs</h2>
           <div className="small" style={{ marginBottom: 10 }}>Design in the Needlepoint Studio: Save there adds the design to this session, next to any headcovers. Or add finished belt PDFs (a design per page) and Needlepoint Studio files.</div>
           <button className="primary" disabled={!S} onClick={() => openNeedlepoint(null)}>Open Needlepoint Studio</button>
-          <button className="primary" style={{ marginLeft: 8 }} disabled={!S} onClick={() => setNpAi(true)} title="The AI charts the club's logo as needlepoint: 3 drafts in DMC threads, pick one to touch up">Logo to needlepoint</button>
+          <button className="primary" style={{ marginLeft: 8 }} disabled={!S} onClick={() => setNpAi("new")} title="The AI charts the club's logo as needlepoint: 3 drafts in DMC threads, pick one to touch up">Logo to needlepoint</button>
           <button className="ghost" style={{ marginLeft: 8 }} disabled={!S} onClick={() => { setCustomProduct("Needlepoint Belt"); setCustomOpen(true); }}>Add PDFs or Studio files</button>
           {designs.length > 0 && <div style={{ marginTop: 10 }}><button className="primary ghost" onClick={() => setView("review")}>Back to designs ({designs.length}) →</button></div>}
           </>) : (<>
@@ -3590,6 +3603,7 @@ function HeadcoverStudioInner() {
             <span className="small">{club.trim() || "No customer yet"}</span>
             <span className={"small" + (npEd.saved ? " npsaved" : "")}>{npEd.saved || "Save (Ctrl+S) adds the design to this session"}</span>
             <div className="sp" />
+            <button onClick={() => setNpAi("layer")} title="The AI charts a logo as needlepoint and adds the draft you pick to this design as a new logo layer">+ AI logo</button>
             <button onClick={() => { setNpEd(null); if (designs.length) setView("review"); }}>Done</button>
           </div>
           <iframe ref={npFrame} key={npEd.key} name={npEd.seed} title="Needlepoint Studio"
@@ -3615,7 +3629,8 @@ function HeadcoverStudioInner() {
         </div>
       )}
       {npAi && (
-        <NeedlepointAiModal apiRoot={API_ROOT} logoCanvas={logoView} club={club} onOpen={openNpAiDraft} onClose={() => setNpAi(false)} />
+        <NeedlepointAiModal apiRoot={API_ROOT} logoCanvas={logoView} club={club} onOpen={openNpAiDraft}
+          onLayer={npAi === "layer" && npEd ? addNpAiLayer : null} onClose={() => setNpAi(false)} />
       )}
       {customOpen && (
         <div className="modal">

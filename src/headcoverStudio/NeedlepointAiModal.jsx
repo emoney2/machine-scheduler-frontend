@@ -56,6 +56,21 @@ export function npAiPackage(opt, product, bg, club) {
   };
 }
 
+/** The Needlepoint Studio's own layer clipboard: the draft as a logo layer for "Paste layer" in the open design. */
+export const NP_LAYER_CLIPBOARD = "jr-needlepoint-layer-clipboard";
+export function npAiLayerClip(opt, product, club) {
+  const belt = product !== "key-fob", name = "Logo (AI draft)";
+  return {
+    kind: NP_LAYER_CLIPBOARD, version: 1, copiedAt: new Date().toISOString(), sourceProjectId: "ai-draft",
+    sourceName: `${(club || "").trim() || "Logo"} AI draft`,
+    colors: opt.palette.map((c) => ({ id: uid(), code: c.code, name: c.name, hex: c.hex, provenance: "DMC floss chart", resolved: true })),
+    layers: [{ id: uid(), name, kind: "logo", visible: true, locked: false,
+      logo: { name, sourceCells: opt.cells.map((r) => [...r]), x: belt ? GAP : 0, y: 0, height: opt.rows, mirror: false, rotation: 0,
+        borderEnabled: false, borderColor: 0, borderWidth: 1 },
+      repeatAcrossBelt: false, repeatGap: GAP }],
+  };
+}
+
 function Draft({ opt, bg, onPick }) {
   const ref = useRef(null);
   useEffect(() => {
@@ -78,7 +93,8 @@ function Draft({ opt, bg, onPick }) {
   );
 }
 
-export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, onClose }) {
+export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, onLayer, onClose }) {
+  const asLayer = !!onLayer;   // opened from inside the Needlepoint Studio: the draft goes into the open design
   const [product, setProduct] = useState("belt");
   const [bg, setBg] = useState(BACKGROUNDS[0]);
   const [file, setFile] = useState(null);            // an uploaded logo; else the session's logo
@@ -112,13 +128,15 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
     } finally { setBusy(false); }
   };
 
-  const pick = (opt) => onOpen(npAiPackage(opt, drafts.product, bg, club));
+  const pick = (opt) => (asLayer ? onLayer(npAiLayerClip(opt, drafts.product, club)) : onOpen(npAiPackage(opt, drafts.product, bg, club)));
 
   return (
     <div className="modal">
       <div className="box npai">
         <h3>Logo to needlepoint</h3>
-        <div className="small" style={{ marginBottom: 10 }}>The AI charts the logo three ways on the stitch grid, in DMC threads. Pick one and it opens in the Needlepoint Studio to touch up.</div>
+        <div className="small" style={{ marginBottom: 10 }}>{asLayer
+          ? "The AI charts the logo three ways on the stitch grid, in DMC threads. Pick one and it's added to the design you have open as a new logo layer."
+          : "The AI charts the logo three ways on the stitch grid, in DMC threads. Pick one and it opens in the Needlepoint Studio to touch up."}</div>
         <div className="row" style={{ gap: 12, alignItems: "center", flexWrap: "wrap" }}>
           <div className="npai-logo">{preview ? <img src={preview} alt="" /> : <span className="small">No logo yet</span>}</div>
           <div>
