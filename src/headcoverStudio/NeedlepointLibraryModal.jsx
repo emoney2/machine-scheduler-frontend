@@ -68,7 +68,7 @@ export default function NeedlepointLibraryModal({ apiRoot, club, onLayer, onClos
     if (who !== null || !data) return;
     const mine = customers.find((c) => c.customer.trim().toLowerCase() === (club || "").trim().toLowerCase());
     setWho(mine ? mine.customer : "");
-  }, [data]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [data]);
 
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();

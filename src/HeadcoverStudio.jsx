@@ -1296,7 +1296,7 @@ function HeadcoverStudioInner() {
     };
     const t = setInterval(tidy, 700);
     return () => clearInterval(t);
-  }, [npEd && npEd.key]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [npEd && npEd.key]);
   const addNpAiLayer = (clip) => {   // the picked AI draft goes on the Studio's layer clipboard and is pasted into the open design
     try { localStorage.setItem(NP_LAYER_CLIPBOARD, JSON.stringify(clip)); } catch { showToast("That draft couldn't be handed to the Needlepoint Studio."); return; }
     setNpAi(false);
