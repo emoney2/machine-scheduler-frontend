@@ -524,7 +524,7 @@ function OpenDesigns() {
 }
 
 /* The reminder email for a design they haven't opened or answered: the right draft (never opened, or opened and
-   quiet), editable, to whoever is ticked. {first} becomes each person's first name. Goes from the portal, signed by Justin. */
+   quiet), editable, to whoever is ticked. {first} becomes each person's first name. Goes from the portal, signed to match the sending address. */
 function ReminderEmail({ design, onClose }) {
   const [draft, setDraft] = useState(null);
   const [err, setErr] = useState("");
@@ -578,7 +578,14 @@ function ReminderEmail({ design, onClose }) {
             <div style={{ ...S.meta, fontWeight: 600, marginTop: 10 }}>Message</div>
             <textarea style={{ ...input, minHeight: 220, lineHeight: 1.45 }} value={draft.body} disabled={!!busy}
               onChange={(e) => setDraft((d) => ({ ...d, body: e.target.value }))} />
-            <div style={S.meta}>{"{first}"} becomes each person's first name. A "See your designs" button and your name go under it.</div>
+            <div style={S.meta}>{"{first}"} becomes each person's first name. A "See your designs" button goes under it, then this signature{draft.from ? ` (sent from ${draft.from})` : ""}:</div>
+            {draft.signature ? (
+              <div style={{ whiteSpace: "pre-wrap", fontSize: 13, lineHeight: 1.45, color: "#444", background: "#f6f6f4", border: "1px solid #e2e2de", borderRadius: 6, padding: 10, marginTop: 6 }}>
+                {draft.signature.split("\n\n")[0]}
+                {"\n\n"}
+                {draft.signature.split("\n\n").slice(1).join("\n\n").split("\n").map((l) => l.split(": ")[0]).join("\n")}
+              </div>
+            ) : null}
           </>
         ) : null}
         {err ? <p style={{ ...S.meta, color: "#a13a2a" }}>{err}</p> : null}
