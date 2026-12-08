@@ -6,10 +6,10 @@ import axios from "axios";
    as a logo layer on a new belt or key fob, ready to touch up. */
 
 const BACKGROUNDS = [
-  { code: "939", name: "Navy Blue Very Dark", hex: "#130E19" },
-  { code: "310", name: "Black", hex: "#17161A" },
-  { code: "890", name: "Pistachio Grn Ultra Very Dark", hex: "#111C12" },
-  { code: "902", name: "Garnet Very Dark", hex: "#57212A" },
+  { code: "939", name: "Navy Blue Very Dark", hex: "#1B2853" },
+  { code: "310", name: "Black", hex: "#000000" },
+  { code: "890", name: "Pistachio Grn Ultra Very Dark", hex: "#174923" },
+  { code: "902", name: "Garnet Very Dark", hex: "#7F2636" },
   { code: "3782", name: "Mocha Brown Light", hex: "#BFA588" },
   { code: "Ecru", name: "Ecru", hex: "#F4E3C9" },
   { code: "B5200", name: "Snow White", hex: "#F6F7F6" },
@@ -124,6 +124,15 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
       fd.append("product", product);
       const r = await axios.post(`${apiRoot}/needlepoint/ai-logo`, fd, { withCredentials: true, timeout: 240000 });
       setDrafts(r.data);
+      // a background the logo would disappear into (a black logo on navy): switch to the chip it stands out most on
+      const lum = (h) => { const n = parseInt(String(h).slice(1), 16); return 0.3 * (n >> 16 & 255) + 0.59 * (n >> 8 & 255) + 0.11 * (n & 255); };
+      const o = (r.data.options || [])[0];
+      if (o) {
+        const cnt = {}; o.cells.forEach((row) => row.forEach((v) => { if (v >= 0) cnt[v] = (cnt[v] || 0) + 1; }));
+        const main = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+        const L = main != null ? lum(o.palette[main].hex) : 128;
+        if (Math.abs(lum(bg.hex) - L) < 70) setBg(BACKGROUNDS.reduce((a, b) => (Math.abs(lum(b.hex) - L) > Math.abs(lum(a.hex) - L) ? b : a)));
+      }
     } catch (e) {
       setErr((e.response && e.response.data && e.response.data.error) || "The drafts didn't come back. Try again.");
     } finally { setBusy(false); }
