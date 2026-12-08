@@ -71,6 +71,43 @@ export function npAiLayerClip(opt, product, club) {
   };
 }
 
+/* Splitting a logo into its pieces (the mark, the year, a name underneath): ink is found on the logo, and rows (then
+   columns) with no ink between them separate the pieces. The AI charts only the pieces that are ticked. */
+const isInk = (p, i) => p[i + 3] > 40 && !(p[i] > 235 && p[i + 1] > 235 && p[i + 2] > 235);
+function bands(has, len, minGap) {   // runs of lines with ink, split where at least minGap empty lines sit between
+  const out = []; let gap = Infinity;
+  for (let i = 0; i < len; i++) {
+    if (has(i)) {
+      if (gap >= minGap || !out.length) out.push([i, i]); else out[out.length - 1][1] = i;
+      gap = 0;
+    } else gap++;
+  }
+  return out;
+}
+function splitLogo(canvas) {
+  const w = canvas.width, h = canvas.height, p = canvas.getContext("2d").getImageData(0, 0, w, h).data;
+  const ink = (x, y) => isInk(p, (y * w + x) * 4);
+  const parts = [];
+  for (const [y0, y1] of bands((y) => { for (let x = 0; x < w; x++) if (ink(x, y)) return true; return false; }, h, Math.max(2, Math.round(h * 0.03)))) {
+    const cols = bands((x) => { for (let y = y0; y <= y1; y++) if (ink(x, y)) return true; return false; }, w, Math.max(3, Math.round((y1 - y0 + 1) * 0.6)));   // letters of one word stay together
+    for (const [x0, x1] of cols) parts.push({ x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 });
+  }
+  const big = Math.max(1, ...parts.map((q) => q.w * q.h));
+  const kept = parts.filter((q) => q.w * q.h >= big * 0.01);   // specks are not pieces
+  return kept.length > 1 && kept.length <= 6 ? kept : [];
+}
+const crop = (src, q, pad = 0) => {
+  const c = document.createElement("canvas"); c.width = q.w + pad * 2; c.height = q.h + pad * 2;
+  c.getContext("2d").drawImage(src, q.x, q.y, q.w, q.h, pad, pad, q.w, q.h); return c;
+};
+const loadCanvas = (blob) => new Promise((res) => {
+  const u = URL.createObjectURL(blob), im = new Image();
+  im.onload = () => { const c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight;
+    c.getContext("2d").drawImage(im, 0, 0); URL.revokeObjectURL(u); res(c); };
+  im.onerror = () => { URL.revokeObjectURL(u); res(null); };
+  im.src = u;
+});
+
 function Draft({ opt, bg, onPick }) {
   const ref = useRef(null);
   useEffect(() => {
@@ -103,6 +140,9 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [drafts, setDrafts] = useState(null);
+  const [src, setSrc] = useState(null);       // the logo as a canvas
+  const [parts, setParts] = useState([]);     // its separate pieces, when it has more than one
+  const [use, setUse] = useState([]);         // which pieces the AI charts
 
   useEffect(() => {
     if (file) { const u = URL.createObjectURL(file); setPreview(u); return () => URL.revokeObjectURL(u); }
@@ -110,13 +150,37 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
     return undefined;
   }, [file, logoCanvas]);
 
-  const logoBlob = () => (file ? Promise.resolve(file)
-    : new Promise((res) => (logoCanvas ? logoCanvas.toBlob(res, "image/png") : res(null))));
+  useEffect(() => {
+    let live = true;
+    (file ? loadCanvas(file) : Promise.resolve(logoCanvas || null)).then((c) => {
+      if (!live) return;
+      setSrc(c);
+      const ps = c ? splitLogo(c) : [];
+      setParts(ps.map((q) => ({ ...q, url: crop(c, q, 4).toDataURL("image/png") })));
+      setUse(ps.map(() => true));
+    });
+    return () => { live = false; };
+  }, [file, logoCanvas]);
+
+  const logoBlob = () => {
+    if (!src) return Promise.resolve(null);
+    const on = parts.filter((_, i) => use[i]);
+    if (!parts.length || on.length === parts.length) return new Promise((res) => src.toBlob(res, "image/png"));
+    if (!on.length) return Promise.resolve(null);
+    // only the ticked pieces, kept where they sit in the logo, cropped to them
+    const x0 = Math.min(...on.map((q) => q.x)), y0 = Math.min(...on.map((q) => q.y));
+    const x1 = Math.max(...on.map((q) => q.x + q.w)), y1 = Math.max(...on.map((q) => q.y + q.h));
+    const c = document.createElement("canvas"); c.width = x1 - x0; c.height = y1 - y0;
+    const x = c.getContext("2d");
+    on.forEach((q) => x.drawImage(src, q.x, q.y, q.w, q.h, q.x - x0, q.y - y0, q.w, q.h));
+    return new Promise((res) => c.toBlob(res, "image/png"));
+  };
+  const toggle = (i) => { setUse((u) => u.map((v, k) => (k === i ? !v : v))); setDrafts(null); };
 
   const make = async () => {
     setErr(""); setDrafts(null);
     const blob = await logoBlob();
-    if (!blob) { setErr("Add the club's logo first."); return; }
+    if (!blob) { setErr(parts.length ? "Tick at least one part of the logo." : "Add the club's logo first."); return; }
     setBusy(true);
     try {
       const fd = new FormData();
@@ -159,6 +223,19 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
             {file && logoCanvas && <button className="ghost" style={{ marginLeft: 6 }} onClick={() => { setFile(null); setDrafts(null); }}>Use the session's logo</button>}
           </div>
         </div>
+        {parts.length > 0 && (
+          <div style={{ margin: "12px 0 4px" }}>
+            <div className="small" style={{ marginBottom: 6 }}>Parts of the logo · tick the ones to chart (untick the year to chart the mark on its own, then run the year by itself as its own layer)</div>
+            <div className="npai-parts">
+              {parts.map((q, i) => (
+                <button key={i} className={"npai-part" + (use[i] ? " on" : "")} disabled={busy} onClick={() => toggle(i)} title={use[i] ? "Charted: click to leave it out" : "Left out: click to chart it"}>
+                  <img src={q.url} alt="" />
+                  <span className="small">{use[i] ? "✓ Chart" : "Leave out"}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {!forHeadcover && <div className="lines" style={{ margin: "12px 0 6px" }}>
           {[["belt", "Belt"], ["key-fob", "Key fob"]].map(([k, l]) => (
             <button key={k} className={product === k ? "on" : ""} disabled={busy} onClick={() => { setProduct(k); setDrafts(null); }}>{l}</button>
