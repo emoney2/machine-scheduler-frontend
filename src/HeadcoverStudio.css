@@ -490,7 +490,7 @@
 /* Logo to needlepoint (AI drafts) */
 .hcs .modal .box.npai{width:min(760px,94vw);max-height:94vh;overflow:auto}
 .hcs .npai-logo{width:120px;height:80px;border:1px solid var(--line);border-radius:8px;display:grid;place-items:center;background:#fafafa;overflow:hidden}
-.hcs .npai-logo img{max-width:100%;max-height:100%;object-fit:contain}
+.hcs .npai-logo img{width:100%;height:100%;object-fit:contain;display:block}
 .hcs .npai-chip{width:28px;height:28px;border-radius:50%;border:2px solid #ddd;padding:0;cursor:pointer}
 .hcs .npai-chip.on{border-color:var(--ink);box-shadow:0 0 0 2px #fff inset}
 .hcs .npai-drafts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:8px 0}
