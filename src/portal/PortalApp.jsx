@@ -1063,12 +1063,10 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
       ...loveLines.filter((x) => x.n > 0).map((x) => (pic(x.pg, x.product)
         ? { letter: x.pg.letter, product: x.product, reaction: "love", qty: x.n, note: "" }
         : { letter: x.pg.letter, product: x.product, reaction: "change", qty: x.n, note: `Please draw it on a ${x.product}`, asked: true })),
-      ...group("change").map((pg) => {   // one line per design they want changed, with any quantities they gave
-        const xs = changeLines.filter((x) => x.pg === pg);
-        const counted = xs.filter((x) => x.n > 0);
-        return (counted.length ? counted : xs.slice(0, 1)).map((x) => ({ letter: pg.letter, product: x.product, reaction: "change", qty: x.n,
-          note: (notes[pg.letter] || "").trim(), asked: !pic(pg, x.product) }));
-      }).flat(),
+      // a design they want changed: every product they picked goes to JR & Co., with or without a quantity (only the
+      // first one used to go when no quantities were typed, so "smaller logo on the blade" arrived on the Driver alone)
+      ...group("change").map((pg) => changeLines.filter((x) => x.pg === pg).map((x) => ({ letter: pg.letter, product: x.product, reaction: "change", qty: x.n,
+        note: (notes[pg.letter] || "").trim(), asked: !pic(pg, x.product) }))).flat(),
       ...group("no").map((pg) => ({ letter: pg.letter, product: baseOf(pg), reaction: "drop", qty: 0, note: "" })),
     ];
     const maybes = group("maybe").map((pg) => names[pages.indexOf(pg)]);
