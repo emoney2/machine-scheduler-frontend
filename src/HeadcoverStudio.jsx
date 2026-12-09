@@ -199,6 +199,12 @@ async function shrinkPhoto(b) {
 // custom art designs: where the art is in its life
 const ART_STATUS = { sketch: "Sketch", progress: "Art in progress", final: "Final art" };
 const loadImage = (src) => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error("That picture couldn't be opened.")); im.src = src; });
+// everything a design's picture depends on (a product's own change shows up here; the flat/3D page toggle doesn't)
+const specSig = (sp) => {
+  const skip = (k, v) => (k === "pageView" ? undefined : v && typeof v === "object" && (v instanceof Blob || (typeof HTMLCanvasElement !== "undefined" && v instanceof HTMLCanvasElement)
+    || (typeof ImageBitmap !== "undefined" && v instanceof ImageBitmap) || (typeof HTMLImageElement !== "undefined" && v instanceof HTMLImageElement)) ? undefined : v);
+  try { return JSON.stringify(packSpec(sp), skip); } catch (e) { return ""; }
+};
 const specKey = (sp) => `${sp.tpl}|${sp.kind}|${(sp.quilt && sp.quilt.pattern) || sp.numberSlot || ""}|${sp.roles.map((r) => r.mat && r.mat.id).join(",")}`;
 const ago = (t) => {
   const m = Math.round((Date.now() - t) / 60000);
@@ -1071,7 +1077,17 @@ function HeadcoverStudioInner() {
   const removeDesign = (d) => {
     if (!d) return;
     const at = designs.findIndex((x) => x.uid === d.uid);
-    setDesigns((p) => p.filter((x) => x.uid !== d.uid));
+    setDesigns((p) => {
+      let n = p.filter((x) => x.uid !== d.uid);
+      if (d.letter && n.some((x) => x.letter === d.letter && x.variant)) {   // one of a design's product pages
+        const g = n.filter((x) => x.letter === d.letter), base = g.find((x) => !x.variant) || g[0];
+        const wants = (d.wants || base.wants || []).filter((w) => w.product !== d.spec.product);
+        n = n.map((x) => (x === base ? { ...x, variant: undefined, follow: undefined, followSig: undefined, baseSig: undefined, wants } : x));
+      } else if (d.letter && d.variant) {
+        n = n.map((x) => (x.letter === d.letter && x.wants ? { ...x, wants: x.wants.filter((w) => w.product !== d.spec.product) } : x));
+      }
+      return n;
+    });
     setIdx((i) => Math.max(0, Math.min(i, designs.length - 2)));
     setEditing(false); setPickRole(null);
     showToast(`Deleted ${d.spec.design} ${d.spec.cw}`, () => {
@@ -1112,13 +1128,100 @@ function HeadcoverStudioInner() {
     }
     return sp;
   };
-  const sameDesignFor = async (src, p) => {   // this design on product p, or null when the plan has no match
-    const plan = await S.plan({ slots, swapped, products: [p], variant: 0 });
+  const sameDesignFor = async (src, p, ctx) => {   // this design on product p, or null when the plan has no match
+    const plan = await S.plan({ slots: ctx ? ctx.slots : slots, swapped: ctx ? ctx.swapped : swapped, products: [p], variant: 0 });
     const same = (x) => x.kind === src.kind && (src.kind !== "quilted" || (x.quilt && src.quilt && x.quilt.pattern === src.quilt.pattern))
       && (!["stockcamo", "camotext"].includes(src.kind) || x.name === src.name);
     const cands = plan.filter(same), c = cands.find((x) => x.cw === src.cw) || cands[0];
     return c ? sameDesignOn(src, c) : null;
   };
+  /* A customer's change request (Client Portal), applied as the session opens: a design they marked Not for us on
+     every product comes out; each other design they answered on gets the products they picked (Driver, Fairway,
+     Hybrid, Blade…) as its own pages, same letter, so Justin sees and changes exactly what they asked about. Those
+     pages follow the design's main page until one is changed on its own (a smaller logo on just the Blade). */
+  const applyAsk = async (list, ask, ctx) => {
+    const by = {};
+    const prodName = (p) => ({ "Blade Putter": "Blade", "Mallet Putter": "Mallet" }[p] || p);   // the portal's older names
+    (ask.items || []).forEach((x) => { if (x && x.letter && x.product) (by[x.letter] = by[x.letter] || []).push({ ...x, product: prodName(x.product) }); });
+    const rank = (p) => { const i = PORTAL_ORDER.indexOf(p); return i < 0 ? 99 : i; };
+    const dropped = Object.keys(by).filter((L) => by[L].every((x) => x.reaction === "drop") && list.some((d) => d.letter === L));
+    const droppedDesigns = list.filter((d) => dropped.includes(d.letter));
+    let res = list.filter((d) => !dropped.includes(d.letter));
+    let added = 0;
+    const missing = [];
+    for (const L of Object.keys(by)) {
+      if (dropped.includes(L)) continue;
+      const wants = [];
+      by[L].filter((x) => x.reaction !== "drop").forEach((x) => { if (!wants.some((w) => w.product === x.product))
+        wants.push({ product: x.product, qty: Number(x.qty) || 0, note: x.note || "", reaction: x.reaction || "", ...(x.asked ? { asked: true } : {}) }); });
+      wants.sort((a, b) => rank(a.product) - rank(b.product));
+      const prods = wants.map((w) => w.product);
+      if (!prods.length) continue;
+      let group = res.filter((d) => d.letter === L);
+      let base = group.find((d) => !d.variant) || group[0];
+      if (!base) continue;
+      if (!prods.includes(base.spec.product) && base.spec.kind !== "custom") {
+        // the design was sent on a product they didn't pick (Driver, when they want Fairway and Hybrid): it moves to their first pick
+        const there = group.find((d) => d.spec.product === prods[0]);
+        const sp = there ? there.spec : await sameDesignFor(base.spec, prods[0], ctx);
+        if (sp) {
+          const nb = { ...base, spec: sp, orig: sp, canvas: null, flat: null, thumb: null };
+          res = res.filter((d) => d !== there).map((d) => (d === base ? nb : d));
+          base = nb;
+        }
+      }
+      // pages for products they no longer want go; then one page per product they picked
+      res = res.filter((d) => !(d.letter === L && d !== base && !prods.includes(d.spec.product)));
+      const nb = { ...base, wants, variant: undefined, follow: undefined };
+      res = res.map((d) => (d === base ? nb : d));
+      base = nb;
+      for (const p of prods) {
+        if (res.some((d) => d.letter === L && d.spec.product === p)) continue;
+        const sp = base.spec.kind === "custom" ? null : await sameDesignFor(base.spec, p, ctx);
+        if (!sp) { missing.push(`${L} ${p}`); continue; }
+        const v = { uid: uid(), spec: sp, orig: sp, locked: !!base.locked, letter: L, variant: true, follow: true, followSig: specSig(sp), baseSig: specSig(base.spec) };
+        const last = res.reduce((at, d, i) => (d.letter === L ? i : at), -1);
+        res.splice(last + 1, 0, v);
+        added++;
+      }
+      // the product pages in the order a club thinks about them
+      const mine = res.filter((d) => d.letter === L).sort((a, b) => rank(a.spec.product) - rank(b.spec.product));
+      const first = res.findIndex((d) => d.letter === L);
+      res = res.filter((d) => d.letter !== L);
+      res.splice(first, 0, ...mine);
+      const head = mine[0];
+      if (head !== base && head) {   // the first product page is the design's main page (the one the others follow)
+        res = res.map((d) => (d === head ? { ...d, variant: undefined, follow: undefined, wants, followSig: undefined, baseSig: undefined }
+          : d === base ? { ...d, variant: true, follow: false, wants: undefined } : d));
+      }
+    }
+    return { list: res, dropped, droppedDesigns, added, missing };
+  };
+  // pages that follow their design's main page: redrawn when the main page changes; changed on their own, they stay
+  const followBusy = useRef(false);
+  useEffect(() => {
+    if (!S || !designs.some((d) => d.variant && d.follow)) return undefined;
+    const t = setTimeout(async () => {
+      if (followBusy.current) return;
+      followBusy.current = true;
+      try {
+        for (const v of designsLive.current.filter((d) => d.variant && d.follow)) {
+          const base = designsLive.current.find((d) => d.letter === v.letter && !d.variant);
+          if (!base) continue;
+          if (specSig(v.spec) !== v.followSig) { updateDesign(v.uid, { follow: false }); continue; }   // changed on its own page
+          const bs = specSig(base.spec);
+          if (bs === v.baseSig) continue;
+          const sp = await sameDesignFor(base.spec, v.spec.product);
+          if (!sp) { updateDesign(v.uid, { baseSig: bs }); continue; }
+          updateDesign(v.uid, { spec: sp, orig: sp, followSig: specSig(sp), baseSig: bs });
+          const r = await S.renderSpec(sp, optsFor(sp));
+          if (r) updateDesign(v.uid, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200), outside: r.outside });
+        }
+      } catch (e) { console.warn("[HeadcoverStudio] following pages", e); }
+      finally { followBusy.current = false; }
+    }, 500);
+    return () => clearTimeout(t);
+  }, [designs]);
   const openAddProducts = async () => {
     if (!cur || !S) return;
     const src = cur.spec;
@@ -1691,7 +1794,7 @@ function HeadcoverStudioInner() {
     if (!x) return showToast("That session couldn't be found.");
     return openRecord(x);
   };
-  const openRecord = async (x) => {
+  const openRecord = async (x, opts = {}) => {
     const st = x.settings || {};
     if (x.logo) { await S.restoreLogo(x.logo); applyLogoResult(S.setLogoColors(st.logoMap || []), false); }
     logoBlob.current = x.logo || null; logoDirty.current = false;
@@ -1708,16 +1811,33 @@ function HeadcoverStudioInner() {
     setShareToken(st.shareToken || null);
     setDesignNo(st.designNo || null);
     setOrders(st.orders || {});
-    const list = (x.designs || []).map((d) => { const sp = unpackSpec(d.spec, S.matById); return { uid: uid(), spec: sp, orig: (d.orig && unpackSpec(d.orig, S.matById)) || sp, locked: d.locked, order: d.order || null, letter: d.letter || null }; }).filter((d) => d.spec);
+    let list = (x.designs || []).map((d) => { const sp = unpackSpec(d.spec, S.matById); return { uid: uid(), spec: sp, orig: (d.orig && unpackSpec(d.orig, S.matById)) || sp, locked: d.locked, order: d.order || null, letter: d.letter || null,
+      ...(d.variant ? { variant: true, follow: !!d.follow } : {}), ...(d.wants ? { wants: d.wants } : {}) }; }).filter((d) => d.spec);
+    list.forEach((d) => { if (d.variant && d.follow) { d.followSig = specSig(d.spec); const b = list.find((q) => q.letter === d.letter && !q.variant); d.baseSig = b ? specSig(b.spec) : ""; } });
     // designs added from another product used to copy that product's logo nudge (the Driver's ⅛" left, ⅜" down landed on the
     // Mid Mallet too). A nudge identical to one on the same design on another product was copied, not set: drop it.
     list.forEach((d) => { const a = d.spec.logoAt; if (!a) return;
       const twin = d.spec.product !== "Driver" && list.find((o) => o.spec.product === "Driver" && o.spec.kind === d.spec.kind
         && o.spec.logoAt && o.spec.logoAt.dx === a.dx && o.spec.logoAt.dy === a.dy);
       if (twin) { d.spec = { ...d.spec, logoAt: undefined }; d.orig = { ...d.orig, logoAt: undefined }; } });
+    let sorted = null;
+    if (opts.ask) {   // their change request: only the designs and products they still want
+      try { sorted = await applyAsk(list, opts.ask, { slots: [0, 1, 2, 3].map((i) => sl[i] || null), swapped: !!st.swapped }); list = sorted.list; }
+      catch (e) { console.warn("[HeadcoverStudio] sorting their picks", e); }
+    }
     setSessionId(x.id);
     setDesigns(list); setIdx(0); setView("review"); setEditing(false);
     setStatus(`Opened “${x.name}” · ${list.length} designs`);
+    if (sorted && (sorted.dropped.length || sorted.added || sorted.missing.length)) {
+      const bits = [];
+      if (sorted.dropped.length) bits.push(`Took out ${sorted.dropped.length} design${sorted.dropped.length > 1 ? "s" : ""} they marked Not for us`);
+      if (sorted.added) bits.push(`added ${sorted.added} product${sorted.added > 1 ? "s" : ""} they picked`);
+      if (sorted.missing.length) bits.push(`couldn't put ${sorted.missing.join(", ")} on that product`);
+      const msg = bits.join(", ") + ".";
+      showToast(msg.charAt(0).toUpperCase() + msg.slice(1), sorted.dropped.length ? () => {
+        setDesigns((p) => { const n = [...p]; sorted.droppedDesigns.forEach((d) => { const at = n.findIndex((q) => (q.letter || "") > (d.letter || "")); n.splice(at < 0 ? n.length : at, 0, d); }); renderAll(n, new Set(sorted.droppedDesigns.map((d) => d.uid))); return n; });
+      } : null, null, 15000);
+    }
     // fur and logo size come from the session, so render once they are set (custom art first fetched from Drive)
     setTimeout(async () => {
       try { await loadCustomArtFor(list); } catch (e) { console.warn("[HeadcoverStudio] custom art didn't load", e); }   // still draw the rest
@@ -1748,7 +1868,7 @@ function HeadcoverStudioInner() {
     try { const r = await axios.get(`${API_ROOT}/headcover-studio/studio-sessions`, { withCredentials: true }); setDesignList(r.data?.sessions || []); }
     catch { setDesignList((v) => v || []); }
   }, []);
-  const openByNumber = async (raw) => {
+  const openByNumber = async (raw, opts) => {
     const n = normNo(raw != null ? raw : openNo);
     if (!n) return showToast("Design numbers look like D1042.");
     setStatus(`Opening ${n}…`);
@@ -1768,7 +1888,7 @@ function HeadcoverStudioInner() {
         setSessions(await listSessions());
       }
       setOpenNo("");
-      await openRecord(rec);
+      await openRecord(rec, opts);
     } catch (e) {
       setStatus("");
       showToast(e?.response?.data?.error || `Couldn't open ${n}.`);
@@ -1873,10 +1993,11 @@ function HeadcoverStudioInner() {
     if (!no) return;
     window.history.replaceState(null, "", window.location.pathname);
     if (q.get("redraw")) { redrawFor.current = no; redrawNo.current = no; }
-    openByNumber(no);
-    if (!alertId) return;
-    axios.get(`${API_ROOT}/portal/admin/inbox`, { withCredentials: true }).then((r) => {
+    if (!alertId) { openByNumber(no); return; }
+    axios.get(`${API_ROOT}/portal/admin/inbox`, { withCredentials: true }).catch(() => ({ data: {} })).then(async (r) => {
       const a = (r.data.alerts || []).find((x) => x.id === alertId);
+      // changes: the session opens with only what they still want (Not for us out, their products in)
+      await openByNumber(no, a && a.kind === "design_changes" ? { ask: a.payload || {} } : undefined);
       if (a) {
         askSaved.current = false;
         setAskDone({});
@@ -2128,6 +2249,7 @@ function HeadcoverStudioInner() {
               fd.append("key", job.sessionKey); fd.append("batch", job.batch); fd.append("letter", pic.letter || "");
               fd.append("product", pic.product); fd.append("name", pic.name || ""); fd.append("base", pic.base ? "1" : "0"); fd.append("custom", pic.custom ? "1" : "0");   // custom art can go on any product; a studio design only where it was drawn
               fd.append("designs", String(job.designs || "")); fd.append("ver", job.ver || ""); if (job.all) fd.append("all", job.all);   // every design in this save, drawn or unchanged   // how many designs this save has: the portal knows when it's all up
+              if (pic.only) fd.append("only", pic.only);   // the products the club picked for this design
               fd.append("file", pic.blob, "picture.jpg");
               await axios.post(`${API_ROOT}/headcover-studio/design-picture`, fd, cfg);
               pic.done = true; pic.blob = null;
@@ -2341,8 +2463,11 @@ function HeadcoverStudioInner() {
   const readSigs = (token) => { try { return JSON.parse(localStorage.getItem(sigKey(token)) || "{}"); } catch { return {}; } };
   const writeSigs = (token, m) => { try { localStorage.setItem(sigKey(token), JSON.stringify(m)); } catch { /* full or private: it just draws everything next time */ } };
 
-  const drawProductPictures = async (list, letters, token, name, onStep, force) => {
-    const batch = String(Date.now()), all = list.map((d) => letters[d.uid]).join(",");
+  const drawProductPictures = async (list0, letters, token, name, onStep, force) => {
+    // a design's product pages (their picks) share its letter: the pictures go per design, each product from its own page
+    const pagesOf = (d) => list0.filter((x) => letters[x.uid] === letters[d.uid] && x !== d);
+    const list = list0.filter((d) => !d.variant || !list0.some((x) => x !== d && !x.variant && letters[x.uid] === letters[d.uid]));
+    const batch = String(Date.now()), all = [...new Set(list.map((d) => letters[d.uid]))].join(",");
     let queued = 0;   // pictures handed to the upload queue so far (the top bar's percentage)
     // 1200 px wide so the How it's made strip under each picture stays readable on a phone
     const toJpeg = (cv) => new Promise((r) => { const k = Math.min(1, 1200 / cv.width), c = document.createElement("canvas");
@@ -2355,7 +2480,7 @@ function HeadcoverStudioInner() {
     const covers = [...S.products].sort((a, b) => (PORTAL_ORDER.indexOf(a) + 99) % 99 - (PORTAL_ORDER.indexOf(b) + 99) % 99);
     // only what changed since the last save (a redraw for the portal draws everything)
     const old = force ? {} : readSigs(token), sigs = {};
-    list.forEach((d) => { sigs[letters[d.uid]] = picSig(d); });
+    list.forEach((d) => { sigs[letters[d.uid]] = picSig(d) + pagesOf(d).map((x) => `${x.spec.product}:${picSig(x)}`).join("") + (d.wants ? `|${d.wants.map((w) => w.product).join(",")}` : ""); });
     let todo = list.filter((d) => old[letters[d.uid]] !== sigs[letters[d.uid]]);
     // nothing changed but the set of designs did (one deleted): the first design's main picture carries the new list
     const onlyList = !todo.length && Object.keys(old).sort().join(",") !== Object.keys(sigs).sort().join(",");
@@ -2370,7 +2495,10 @@ function HeadcoverStudioInner() {
       await pause();
       try {
         let page = null;
-        if (p === src.product) { const u = await unparked(d); if (u.canvas) page = await pageWithHowMade(u.spec, u.canvas, u.flat, u.outside); }
+        const own = p !== src.product && pagesOf(d).find((x) => x.spec.product === p);   // that product's own page
+        if (own) { const u = await unparked(own); if (u.canvas) page = await pageWithHowMade(u.spec, u.canvas, u.flat, u.outside);
+          else { const r = await S.renderSpec(own.spec, optsFor(own.spec)); if (r && r.canvas) { page = await pageWithHowMade(own.spec, r.canvas, r.flat, r.outside); r.canvas.width = r.canvas.height = 0; if (r.flat) r.flat.width = r.flat.height = 0; } } }
+        else if (p === src.product) { const u = await unparked(d); if (u.canvas) page = await pageWithHowMade(u.spec, u.canvas, u.flat, u.outside); }
         else if (src.kind !== "custom") {
           const spec = await sameDesignFor(src, p);
           const r = spec ? await S.renderSpec(spec, optsFor(spec)) : null;
@@ -2380,7 +2508,8 @@ function HeadcoverStudioInner() {
           }
         }
         if (!page) return null;
-        const pic = { letter, product: p, base: p === src.product, custom: src.kind === "custom", name: designTitle(src), blob: await toJpeg(page) };
+        const pic = { letter, product: p, base: p === src.product, custom: src.kind === "custom", name: designTitle(src), blob: await toJpeg(page),
+          ...(d.wants ? { only: d.wants.map((w) => w.product).join(",") } : {}) };   // the portal shows this design on these products only
         page.width = page.height = 0;
         return pic;
       } catch (e) { console.warn("[HeadcoverStudio] picture skipped", p, e); return null; }
@@ -2400,7 +2529,8 @@ function HeadcoverStudioInner() {
         setPortalQ({ club: name, drawn: todo.length + di, total: steps, drawing: true, queued, todo: todo.length, of: list.length });
         if (d.spec.kind === "custom") continue;
         const pics = [];
-        for (const p of covers.filter((x) => x !== d.spec.product)) { const pic = await draw(d, p); if (pic) pics.push(pic); }
+        const prods = d.wants ? d.wants.map((w) => w.product) : covers;   // their picks, when they've told us
+        for (const p of prods.filter((x) => x !== d.spec.product)) { const pic = await draw(d, p); if (pic) pics.push(pic); }
         await queue(pics);
       }
     }
@@ -2422,7 +2552,9 @@ function HeadcoverStudioInner() {
     }
     const stuck = designs.filter((d) => d.spec.kind === "custom" && String(d.spec.custom?.fileId || "").startsWith("tmp-") && (d.locked || !designs.some((x) => x.locked)));
     if (stuck.length) return showToast(`The art for ${stuck.map((d) => d.spec.name).join(", ")} didn't upload. Replace it in Edit, then save.`);
-    const locked = designs.filter((d) => d.locked);
+    // a design's product pages (the club's picks) go with it
+    const lockedLetter = (d) => d.variant && designs.some((b) => b.letter === d.letter && !b.variant && b.locked);
+    const locked = designs.filter((d) => d.locked || lockedLetter(d));
     const want = locked.length ? locked : designs;
     // a locked design that isn't drawn yet used to be left out without a word (17 of Promontory's designs went up):
     // draw them first, then save
@@ -2457,7 +2589,7 @@ function HeadcoverStudioInner() {
       const job = { id: uuid(), createdAt: Date.now(), club: name, kind: locked.length ? "picks" : "concepts", token, presentationId: uuid(),
         status: "waiting", shareDone: false, sharePages: [await coverPage(name, no)], designs: [],
         designNo: no, sessionKey: token, sessionDone: false,   // the customer-link code is the session's key on every device
-        count: designs.length, lockedCount: designs.filter((d) => d.locked).length,
+        count: designs.filter((d) => !d.variant).length, lockedCount: designs.filter((d) => d.locked && !d.variant).length,   // a design's product pages count once
         studio: { v: 1, club: name, logoMap: S.logoMap() }, logo, course: courseBlob.current || null };
       for (const d of list) {
         const page = await proofPage(d, label(d));
@@ -2493,7 +2625,8 @@ function HeadcoverStudioInner() {
         logo: await toUrl(logoBlob.current || logo), course: await toUrl(await shrinkPhoto(courseBlob.current)),
         photos: Object.fromEntries(await Promise.all(Object.entries(usedPhotos(designs)).map(async ([k, b]) => [k, await toUrl(await shrinkPhoto(b))]))),
         settings: { logoMap: S.logoMap(), slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken: token },
-        designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: letters[d.uid] || d.letter || null })) });
+        designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: letters[d.uid] || d.letter || null,
+          ...(d.variant ? { variant: true, follow: !!d.follow } : {}), ...(d.wants ? { wants: d.wants } : {}) })) });
       const firstPick = await unparked(list[0]);   // the picture on the Designs list
       job.thumb = firstPick && firstPick.canvas ? await new Promise((r) => { const c = document.createElement("canvas"), k = 360 / firstPick.canvas.width; c.width = 360; c.height = Math.round(firstPick.canvas.height * k);
         const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(firstPick.canvas, 0, 0, c.width, c.height); c.toBlob(r, "image/jpeg", 0.8); }) : null;
@@ -2555,8 +2688,34 @@ function HeadcoverStudioInner() {
                   {cur?.locked && <div className="lockbadge">🔒 Locked</div>}
                 </Carousel>
   );
+  // the products the club picked for this design (their change request), one tab per product page
+  const prodTabs = (() => {
+    if (!cur || !cur.letter) return null;
+    const g = designs.map((d, i) => ({ d, i })).filter((x) => x.d.letter === cur.letter);
+    const base = (g.find((x) => !x.d.variant) || g[0]).d;
+    if (!base.wants && g.length < 2) return null;
+    const want = (p) => (base.wants || []).find((w) => w.product === p);
+    const note = (base.wants || []).map((w) => w.note).find(Boolean);
+    return (
+      <div className="prodtabs">
+        <span className="pt-lbl">{base.wants ? "They picked" : "Products"}</span>
+        {g.map(({ d, i }) => {
+          const w = want(d.spec.product);
+          return (
+            <button key={d.uid} className={`pt-tab${d === cur ? " on" : ""}${d.variant && !d.follow ? " own" : ""}`}
+              onClick={() => { setIdx(i); setPickRole(null); }}
+              title={d.variant ? (d.follow ? "Follows the first page until you change it here" : "Changed on its own") : "Changes here carry to the other products, unless one was changed on its own"}>
+              {d.spec.product}{w && w.qty ? <small>{w.qty}</small> : null}{d.variant && !d.follow ? <i>own</i> : null}
+            </button>
+          );
+        })}
+        {note ? <span className="pt-note">"{note}"</span> : null}
+      </div>
+    );
+  })();
   const metaEl = cur ? (
                   <div className="rv-meta">
+                    {prodTabs}
                     <div className="nm">{cur.spec.design}{cur.spec.kind === "custom" ? <><span className={"dstat art-" + (cur.spec.custom?.status || "sketch")}>{ART_STATUS[cur.spec.custom?.status || "sketch"]}</span>{cur.spec.custom?.uploading === "yes" && <span className="cw">· art uploading…</span>}{cur.spec.custom?.uploading === "failed" && <span className="cw" style={{ color: "#b3261e" }}>· art didn't upload</span>}</> : <span className="cw">Colorway {cur.spec.cw}</span>}
                       {designLabel(cur) && <span className="dlabel">{designLabel(cur)}</span>}
                       {cur.letter && orders[cur.letter] ? <span className="dstat ordered">Ordered #{orders[cur.letter]}</span>
@@ -2600,6 +2759,11 @@ function HeadcoverStudioInner() {
   const editorEl = editing && cur ? (
                 <div className="editor">
                   <h3>Edit design</h3>
+                  {prodTabs ? (<>
+                    {prodTabs}
+                    <div className="small prodtabs-tip">{cur.variant ? `Changes here are for the ${cur.spec.product} only.`
+                      : "Changes here carry to their other products, unless one was changed on its own."}</div>
+                  </>) : null}
                   <div className="small">Click a part, then pick its material. Edited designs are locked so “Create new ones” keeps them.</div>
                   {cur.spec.roles.map((r, k) => (<React.Fragment key={k}>
                     <div className={"role" + (pickRole === k ? " on" : "")} onClick={() => setPickRole(pickRole === k ? null : k)} data-role={k}>

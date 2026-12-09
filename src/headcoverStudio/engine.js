@@ -94,6 +94,7 @@ export async function loadStudioData(base) {
     (cat.templates || []).map(async (e) => {
       const dir = base + e.dir;
       const T = await (await fetch(dir + "template.json", { cache: "no-cache" })).json();
+      if (T.name === "Exotic") T.name = "Single Logo";   // one logo on one leather: gator, or classic leather picked in Edit (Justin, Dec 9)
       return Object.assign(T, { id: e.id, dir, ready: null });
     })
   );
@@ -2377,11 +2378,22 @@ export function createStudio({ materials, furs, templates, proofs }) {
       const n = v.bbox[2] * v.bbox[3], m = new Uint8Array(n);
       let any = 0;
       for (let i = 0; i < n; i++) { const u = v.uvArr[i * 2]; if (u === 65535) continue; if (core[((v.uvArr[i * 2 + 1] / G) | 0) * cw + ((u / G) | 0)]) { m[i] = 1; any = 1; } }
-      return any ? m : null;
+      if (!any) return null;
+      // the strip's lower edge follows the coarse grid in steps: smooth it so the fill meets the leather in a clean line
+      const w = v.bbox[2], h = v.bbox[3], ed = new Float32Array(w).fill(-1), RW = 14;
+      for (let x = 0; x < w; x++) for (let y = h - 1; y >= 0; y--) if (m[y * w + x]) { ed[x] = y; break; }
+      m.fill(0);
+      for (let x = 0; x < w; x++) {
+        if (ed[x] < 0) continue;
+        let t = 0, c = 0;
+        for (let d = -RW; d <= RW; d++) { const X = x + d; if (X >= 0 && X < w && ed[X] >= 0) { t += ed[X]; c++; } }
+        for (let y = 0, e = t / c; y <= e && y < h; y++) { const i = y * w + x; if (v.basePx[i * 4 + 3] && v.uvArr[i * 2] !== 65535) m[i] = 1; }
+      }
+      return m;
     });
     return P._own;
   }
-  function renderProof(P, flat, fur, handleMat, furMask, under) {
+  function renderProof(P, flat, fur, handleMat, furMask, under, whole) {
     const cv = makeCanvas(P.w, P.h), ctx = cv.getContext("2d");
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, P.w, P.h);
 
@@ -2418,7 +2430,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       if (vi === furAt) drawFur();
       if (v.draft) return;
       const [x, y, w, h] = v.bbox, out = new ImageData(w, h), o = out.data, b = v.basePx, uv = v.uvArr;
-      const blk = (ownBlock(P) || [])[vi] || null;
+      const blk = whole ? null : (ownBlock(P) || [])[vi] || null;   // whole: one pattern over every panel, so nothing to keep apart
       for (let i = 0, n = w * h; i < n; i++) {
         const a = b[i * 4 + 3];
         if (!a) continue;
@@ -2445,16 +2457,30 @@ export function createStudio({ materials, furs, templates, proofs }) {
         }
         o[i * 4] = (s0 * fr * fk) / 255; o[i * 4 + 1] = (s1 * fgc * fk) / 255; o[i * 4 + 2] = (s2 * fb * fk) / 255; o[i * 4 + 3] = a;
       }
-      if (blk) {   // fill the blocked strip from the leather just below it, keeping the view's own shading
+      if (blk) {   // fill the blocked strip with the leather just below it, moved up by the strip's height, keeping the
+        // view's own shading (copying the one row below straight up turned any pattern or logo into vertical streaks)
+        // one shift for the whole view (the strip's usual height): a shift that changed from column to column tore the copy
+        const edges = new Int32Array(w).fill(-1), hs = [];
         for (let cx = 0; cx < w; cx++) {
-          let last = -1;
-          for (let cy = h - 1; cy >= 0; cy--) {
+          let edge = -1;
+          for (let cy = h - 1; cy >= 0; cy--) if (blk[cy * w + cx]) { edge = cy; break; }
+          if (edge < 0) continue;
+          let top = edge; while (top > 0 && blk[(top - 1) * w + cx]) top--;
+          edges[cx] = edge; hs.push(edge - top + 1);
+        }
+        hs.sort((p, q) => p - q);
+        const H = hs.length ? hs[Math.floor(hs.length * 0.9)] : 0;
+        for (let cx = 0; cx < w; cx++) {
+          const edge = edges[cx];
+          if (edge < 0) continue;
+          for (let cy = 0; cy <= edge; cy++) {
             const i = cy * w + cx;
-            if (!b[i * 4 + 3]) continue;
-            if (!blk[i]) { if (o[i * 4 + 3]) last = i; continue; }
-            if (last < 0) continue;
-            const lb = (b[last * 4] + b[last * 4 + 1] + b[last * 4 + 2]) / 3 || 1, cb = (b[i * 4] + b[i * 4 + 1] + b[i * 4 + 2]) / 3, k = cb / lb;
-            o[i * 4] = o[last * 4] * k; o[i * 4 + 1] = o[last * 4 + 1] * k; o[i * 4 + 2] = o[last * 4 + 2] * k; o[i * 4 + 3] = b[i * 4 + 3];
+            if (!blk[i] || !b[i * 4 + 3]) continue;
+            let sy = Math.min(h - 1, Math.max(cy + H, edge + 1)), src = sy * w + cx;
+            while (sy > edge + 1 && !(o[src * 4 + 3] && !blk[src])) { sy--; src -= w; }
+            if (!o[src * 4 + 3] || blk[src]) continue;
+            const lb = (b[src * 4] + b[src * 4 + 1] + b[src * 4 + 2]) / 3 || 1, cb = (b[i * 4] + b[i * 4 + 1] + b[i * 4 + 2]) / 3, k = cb / lb;
+            o[i * 4] = Math.min(255, o[src * 4] * k); o[i * 4 + 1] = Math.min(255, o[src * 4 + 1] * k); o[i * 4 + 2] = Math.min(255, o[src * 4 + 2] * k); o[i * 4 + 3] = b[i * 4 + 3];
           }
         }
       }
@@ -2590,7 +2616,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     racing: () => ["Leather", "Stripes", "Pinline"],
     monogram: () => ["Leather"],
     number: () => ["Leather", "Number", "Number outline", "Stripe"],
-    exotic: () => ["Exotic"],
+    exotic: () => ["Leather"],   // Single Logo (was Exotic): any leather
     stripes: (T) => ["Body", "Stripe 1", "Stripe 2", "Stripe 3"].slice(0, 1 + ((T && T.stripes && T.stripes.widths.length) || 3)),
     tartan: () => ["Leather", "Thread 1", "Thread 2", "Thread 3"],
     flag: () => ["Navy", "Red", "White"],
@@ -3246,7 +3272,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, logoAt: spec.logoAt, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, stockPrint, number, backMat, colorblock, perf, plate, logoscatter, noLogo: !!logoscatter, handles: handleRole && handleRole.mat }); }
     finally { ACTIVE = null; STROKE = null; PXK = 1; if (mainLogo) Object.assign(LOGO, mainLogo); }
     if (flatDpi) return { flat, dpi: T.pxPerInch };
-    const canvas = P ? renderProof(P, flat, fur, handleRole && handleRole.mat, furMaskOf(T, flat)) : flat;
+    const canvas = P ? renderProof(P, flat, fur, handleRole && handleRole.mat, furMaskOf(T, flat), null, !!(logoscatter || pattern)) : flat;   // all-over marks run over the top too
     return { flat, canvas, proof: canvas };
   }
   const allMats = () => [...SW, ...furs, ...STOCK.values()];

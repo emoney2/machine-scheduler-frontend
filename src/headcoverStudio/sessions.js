@@ -36,10 +36,15 @@ export const newId = () => `s${Date.now().toString(36)}${Math.random().toString(
 /** Spec -> storable data (materials by id) and back. */
 export const packSpec = (sp) => ({ ...sp, roles: sp.roles.map((r) => ({ label: r.label, id: r.mat && r.mat.id })) });
 export function unpackSpec(sp, matById) {
-  const roles = sp.roles.map((r) => ({ label: r.label, mat: matById(r.id) }));
+  // Exotic is now Single Logo (any leather, not just gator): older saved designs show the new names
+  const roles = sp.roles.map((r) => ({ label: sp.kind === "exotic" && r.label === "Exotic" ? "Leather" : r.label, mat: matById(r.id) }));
   if (!roles.every((r) => r.mat)) return null;
   // the Fountain quilt is now called Regal (same pattern): older saved designs show the new name
-  const rn = (t) => (typeof t === "string" ? t.replace(/\bQuilted Fountain\b/g, "Quilted Regal") : t);
+  const rn = (t) => {
+    if (typeof t !== "string") return t;
+    const u = t.replace(/\bQuilted Fountain\b/g, "Quilted Regal");
+    return sp.kind === "exotic" ? u.replace(/\bExotic\b/g, "Single Logo") : u;
+  };
   return { ...sp, roles, name: rn(sp.name), design: rn(sp.design) };
 }
 

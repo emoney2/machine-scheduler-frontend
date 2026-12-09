@@ -529,3 +529,16 @@
 .hcs .nplogo-pick input{width:100%;margin-bottom:6px}
 .hcs .nplogo-pick-list{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;max-height:220px;overflow:auto}
 .hcs .nplogo-pick-list button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer}
+
+/* the products a club picked for a design (their change request): one tab per product page */
+.hcs .prodtabs { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; }
+.hcs .prodtabs .pt-lbl { font-size: 12px; color: #777; margin-right: 2px; }
+.hcs .prodtabs .pt-tab { border: 1px solid #cfcfcf; background: #fff; border-radius: 999px; padding: 5px 12px; font-size: 13px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+.hcs .prodtabs .pt-tab small { background: #eee; border-radius: 999px; padding: 0 6px; font-size: 11px; color: #444; }
+.hcs .prodtabs .pt-tab i { font-style: normal; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: #a15c00; }
+.hcs .prodtabs .pt-tab.on { background: #111; color: #fff; border-color: #111; }
+.hcs .prodtabs .pt-tab.on small { background: #444; color: #fff; }
+.hcs .prodtabs .pt-tab.on i { color: #ffc56b; }
+.hcs .prodtabs .pt-note { font-size: 12px; color: #555; font-style: italic; }
+.hcs .review.land .rv-meta .prodtabs { flex: none; margin: 0; }
+.hcs .editor .prodtabs-tip { margin: -2px 0 10px; color: #a15c00; }
