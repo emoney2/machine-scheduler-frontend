@@ -2,6 +2,7 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import axios from "axios";
 import { API_ROOT } from "./apiRoot";
+import AutoDigitizingPanel from "./AutoDigitizingPanel";
 
 // ---------- Config ----------
 const BACKEND_ROOT = API_ROOT.replace(/\/api$/, "");
@@ -816,6 +817,8 @@ export default function DigitizingList() {
         ))}
         <div style={{ flex: 1 }} />
       </div>
+
+      <AutoDigitizingPanel />
 
       <div style={{ marginBottom: 8, fontSize: 11, color: "#6b7280" }}>
         Last polled:{" "}
