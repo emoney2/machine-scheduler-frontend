@@ -1994,8 +1994,12 @@ function HeadcoverStudioInner() {
     window.history.replaceState(null, "", window.location.pathname);
     if (q.get("redraw")) { redrawFor.current = no; redrawNo.current = no; }
     if (!alertId) { openByNumber(no); return; }
-    axios.get(`${API_ROOT}/portal/admin/inbox`, { withCredentials: true }).catch(() => ({ data: {} })).then(async (r) => {
-      const a = (r.data.alerts || []).find((x) => x.id === alertId);
+    // alert=latest: the club's last answers on this design, even once that request is closed
+    const latest = alertId === "latest";
+    axios.get(`${API_ROOT}/portal/admin/inbox`, { params: latest ? { design: normNo(no) || no } : {}, withCredentials: true }).catch(() => ({ data: {} })).then(async (r) => {
+      const all = r.data.alerts || [];
+      const a = latest ? (all.find((x) => x.kind === "design_changes") || all[0]) : all.find((x) => x.id === alertId);
+      if (latest && !a) showToast(`No answers from the club on ${no} yet.`);
       // changes: the session opens with only what they still want (Not for us out, their products in)
       await openByNumber(no, a && a.kind === "design_changes" ? { ask: a.payload || {} } : undefined);
       if (a) {
