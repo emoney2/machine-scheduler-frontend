@@ -1082,7 +1082,7 @@ function HeadcoverStudioInner() {
       if (d.letter && n.some((x) => x.letter === d.letter && x.variant)) {   // one of a design's product pages
         const g = n.filter((x) => x.letter === d.letter), base = g.find((x) => !x.variant) || g[0];
         const wants = (d.wants || base.wants || []).filter((w) => w.product !== d.spec.product);
-        n = n.map((x) => (x === base ? { ...x, variant: undefined, follow: undefined, followSig: undefined, baseSig: undefined, wants } : x));
+        n = n.map((x) => (x === base ? { ...x, variant: undefined, follow: undefined, followSig: undefined, baseSig: undefined, wants, wantsAll: d.wantsAll || x.wantsAll } : x));
       } else if (d.letter && d.variant) {
         n = n.map((x) => (x.letter === d.letter && x.wants ? { ...x, wants: x.wants.filter((w) => w.product !== d.spec.product) } : x));
       }
@@ -1157,6 +1157,9 @@ function HeadcoverStudioInner() {
       wants.sort((a, b) => rank(a.product) - rank(b.product));
       const prods = wants.map((w) => w.product);
       if (!prods.length) continue;
+      // before Dec 9 (5 pm) the portal sent only the first product they tapped on a change with no quantities, so
+      // those picks are only part of what they want: their portal keeps every product
+      const partial = (!ask.createdAt || ask.createdAt < "2026-12-09T22:10") && wants.every((w) => !w.qty);
       let group = res.filter((d) => d.letter === L);
       let base = group.find((d) => !d.variant) || group[0];
       if (!base) continue;
@@ -1172,7 +1175,7 @@ function HeadcoverStudioInner() {
       }
       // pages for products they no longer want go; then one page per product they picked
       res = res.filter((d) => !(d.letter === L && d !== base && !prods.includes(d.spec.product)));
-      const nb = { ...base, wants, variant: undefined, follow: undefined };
+      const nb = { ...base, wants, wantsAll: partial || undefined, variant: undefined, follow: undefined };
       res = res.map((d) => (d === base ? nb : d));
       base = nb;
       for (const p of prods) {
@@ -1191,8 +1194,8 @@ function HeadcoverStudioInner() {
       res.splice(first, 0, ...mine);
       const head = mine[0];
       if (head !== base && head) {   // the first product page is the design's main page (the one the others follow)
-        res = res.map((d) => (d === head ? { ...d, variant: undefined, follow: undefined, wants, followSig: undefined, baseSig: undefined }
-          : d === base ? { ...d, variant: true, follow: false, wants: undefined } : d));
+        res = res.map((d) => (d === head ? { ...d, variant: undefined, follow: undefined, wants, wantsAll: partial || undefined, followSig: undefined, baseSig: undefined }
+          : d === base ? { ...d, variant: true, follow: false, wants: undefined, wantsAll: undefined } : d));
       }
     }
     return { list: res, dropped, droppedDesigns, added, missing };
@@ -1236,9 +1239,21 @@ function HeadcoverStudioInner() {
   };
   const confirmAddProducts = () => {
     const A = addProd; if (!A || !A.sel.length) return setAddProd(null);
-    const at = designs.findIndex((d) => d.uid === A.uid), base = designs[at];
-    const add = A.options.filter((o) => o.spec && A.sel.includes(o.product)).map((o) => ({ uid: uid(), spec: o.spec, orig: o.spec, locked: !!(base && base.locked) }));
-    const list = [...designs.slice(0, at + 1), ...add, ...designs.slice(at + 1)];
+    let at = designs.findIndex((d) => d.uid === A.uid);
+    const base = designs[at];
+    // a design already sent (it has its letter): the products go on as its own pages (tabs), same letter, following it
+    const main = base && base.letter ? designs.find((d) => d.letter === base.letter && !d.variant) || base : null;
+    const add = A.options.filter((o) => o.spec && A.sel.includes(o.product)).map((o) => (main
+      ? { uid: uid(), spec: o.spec, orig: o.spec, locked: !!main.locked, letter: main.letter, variant: true, follow: true, followSig: specSig(o.spec), baseSig: specSig(main.spec) }
+      : { uid: uid(), spec: o.spec, orig: o.spec, locked: !!(base && base.locked) }));
+    let list0 = designs;
+    if (main) {
+      at = designs.reduce((k, d, i) => (d.letter === main.letter ? i : k), at);   // after the design's last page
+      const wants = [...(main.wants || [{ product: main.spec.product, qty: 0, note: "", reaction: "" }])];
+      add.forEach((d) => { if (!wants.some((w) => w.product === d.spec.product)) wants.push({ product: d.spec.product, qty: 0, note: "", reaction: "" }); });
+      list0 = designs.map((d) => (d === main ? { ...d, wants } : d));
+    }
+    const list = [...list0.slice(0, at + 1), ...add, ...list0.slice(at + 1)];
     setDesigns(list); setIdx(at + 1); setAddProd(null); setEditing(false); setPickRole(null);
     setStatus(`${list.length} designs`);
     renderAll(list, new Set(add.map((d) => d.uid)));
@@ -1812,7 +1827,7 @@ function HeadcoverStudioInner() {
     setDesignNo(st.designNo || null);
     setOrders(st.orders || {});
     let list = (x.designs || []).map((d) => { const sp = unpackSpec(d.spec, S.matById); return { uid: uid(), spec: sp, orig: (d.orig && unpackSpec(d.orig, S.matById)) || sp, locked: d.locked, order: d.order || null, letter: d.letter || null,
-      ...(d.variant ? { variant: true, follow: !!d.follow } : {}), ...(d.wants ? { wants: d.wants } : {}) }; }).filter((d) => d.spec);
+      ...(d.variant ? { variant: true, follow: !!d.follow } : {}), ...(d.wants ? { wants: d.wants } : {}), ...(d.wantsAll ? { wantsAll: true } : {}) }; }).filter((d) => d.spec);
     list.forEach((d) => { if (d.variant && d.follow) { d.followSig = specSig(d.spec); const b = list.find((q) => q.letter === d.letter && !q.variant); d.baseSig = b ? specSig(b.spec) : ""; } });
     // designs added from another product used to copy that product's logo nudge (the Driver's ⅛" left, ⅜" down landed on the
     // Mid Mallet too). A nudge identical to one on the same design on another product was copied, not set: drop it.
@@ -2001,7 +2016,7 @@ function HeadcoverStudioInner() {
       const a = latest ? (all.find((x) => x.kind === "design_changes") || all[0]) : all.find((x) => x.id === alertId);
       if (latest && !a) showToast(`No answers from the club on ${no} yet.`);
       // changes: the session opens with only what they still want (Not for us out, their products in)
-      await openByNumber(no, a && a.kind === "design_changes" ? { ask: a.payload || {} } : undefined);
+      await openByNumber(no, a && a.kind === "design_changes" ? { ask: { ...(a.payload || {}), createdAt: a.createdAt } } : undefined);
       if (a) {
         askSaved.current = false;
         setAskDone({});
@@ -2484,7 +2499,7 @@ function HeadcoverStudioInner() {
     const covers = [...S.products].sort((a, b) => (PORTAL_ORDER.indexOf(a) + 99) % 99 - (PORTAL_ORDER.indexOf(b) + 99) % 99);
     // only what changed since the last save (a redraw for the portal draws everything)
     const old = force ? {} : readSigs(token), sigs = {};
-    list.forEach((d) => { sigs[letters[d.uid]] = picSig(d) + pagesOf(d).map((x) => `${x.spec.product}:${picSig(x)}`).join("") + (d.wants ? `|${d.wants.map((w) => w.product).join(",")}` : ""); });
+    list.forEach((d) => { sigs[letters[d.uid]] = picSig(d) + pagesOf(d).map((x) => `${x.spec.product}:${picSig(x)}`).join("") + (d.wants ? `|${d.wants.map((w) => w.product).join(",")}${d.wantsAll ? "+" : ""}` : ""); });
     let todo = list.filter((d) => old[letters[d.uid]] !== sigs[letters[d.uid]]);
     // nothing changed but the set of designs did (one deleted): the first design's main picture carries the new list
     const onlyList = !todo.length && Object.keys(old).sort().join(",") !== Object.keys(sigs).sort().join(",");
@@ -2513,7 +2528,7 @@ function HeadcoverStudioInner() {
         }
         if (!page) return null;
         const pic = { letter, product: p, base: p === src.product, custom: src.kind === "custom", name: designTitle(src), blob: await toJpeg(page),
-          ...(d.wants ? { only: d.wants.map((w) => w.product).join(",") } : {}) };   // the portal shows this design on these products only
+          ...(d.wants && !d.wantsAll ? { only: d.wants.map((w) => w.product).join(",") } : {}) };   // the portal shows this design on these products only
         page.width = page.height = 0;
         return pic;
       } catch (e) { console.warn("[HeadcoverStudio] picture skipped", p, e); return null; }
@@ -2533,7 +2548,8 @@ function HeadcoverStudioInner() {
         setPortalQ({ club: name, drawn: todo.length + di, total: steps, drawing: true, queued, todo: todo.length, of: list.length });
         if (d.spec.kind === "custom") continue;
         const pics = [];
-        const prods = d.wants ? d.wants.map((w) => w.product) : covers;   // their picks, when they've told us
+        const prods = d.wants && !d.wantsAll ? d.wants.map((w) => w.product)   // their picks, when they've told us
+          : [...new Set([...covers, ...(d.wants || []).map((w) => w.product)])];
         for (const p of prods.filter((x) => x !== d.spec.product)) { const pic = await draw(d, p); if (pic) pics.push(pic); }
         await queue(pics);
       }
@@ -2630,7 +2646,7 @@ function HeadcoverStudioInner() {
         photos: Object.fromEntries(await Promise.all(Object.entries(usedPhotos(designs)).map(async ([k, b]) => [k, await toUrl(await shrinkPhoto(b))]))),
         settings: { logoMap: S.logoMap(), slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken: token },
         designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: letters[d.uid] || d.letter || null,
-          ...(d.variant ? { variant: true, follow: !!d.follow } : {}), ...(d.wants ? { wants: d.wants } : {}) })) });
+          ...(d.variant ? { variant: true, follow: !!d.follow } : {}), ...(d.wants ? { wants: d.wants } : {}), ...(d.wantsAll ? { wantsAll: true } : {}) })) });
       const firstPick = await unparked(list[0]);   // the picture on the Designs list
       job.thumb = firstPick && firstPick.canvas ? await new Promise((r) => { const c = document.createElement("canvas"), k = 360 / firstPick.canvas.width; c.width = 360; c.height = Math.round(firstPick.canvas.height * k);
         const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(firstPick.canvas, 0, 0, c.width, c.height); c.toBlob(r, "image/jpeg", 0.8); }) : null;
