@@ -2334,7 +2334,12 @@ export function createStudio({ materials, furs, templates, proofs }) {
       const c = { body: mats[0], accent: mats[1], trim: mats[2], extra: mats[3] };
       // T.logos: more than one logo spot (painted blade: one on each side; painted mallet: on the tab, upside down)
       if (opts.plate) { const pb = plateBox(T, opts.plate);
-        drawLogo(ctx, pb.cx, pb.cy, pb.logo.w, pb.logo.h, g, { tint: opts.oneColor ? pickThread({ ...c, body: g }) : null, rot: pb.logo.rot }); }
+        // Logo size works on the plate too: 220% is the fitted size between the screws; bigger grows it out to the
+        // plate's edge (0.15" margin), smaller shrinks it
+        const turned = (pb.logo.rot || 0) % 180 !== 0, room = 0.3 * ppi;
+        const capW = (turned ? pb.h : pb.w) - room, capH = (turned ? pb.w : pb.h) - room;
+        const k = Math.min((s || 2.2) / 2.2, capW / pb.logo.w, capH / pb.logo.h);
+        drawLogo(ctx, pb.cx, pb.cy, pb.logo.w * k, pb.logo.h * k, g, { tint: opts.oneColor ? pickThread({ ...c, body: g }) : null, rot: pb.logo.rot }); }
       else (T.logos || [T.logo]).forEach((L) =>
         drawLogo(ctx, L.x + L.w / 2 + ((opts.logoAt && opts.logoAt.dx) || 0) * ppi, L.y + L.h / 2 + ((opts.logoAt && opts.logoAt.dy) || 0) * ppi, L.w * s, L.h * s, g, { tint: opts.oneColor ? pickThread({ ...c, body: g }) : null, rot: L.rot || 0, m: L.m }));
     }
