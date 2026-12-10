@@ -1306,10 +1306,10 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const out = makeCanvas(W, H), o = out.getContext("2d");
     o.fillStyle = matStyle(o, r[0], dpi); o.fillRect(0, 0, W, H); o.fillStyle = grain(o); o.fillRect(0, 0, W, H);
     drawNumber(o, TT, N, dpi);
-    const L = numberLayout(TT, N, dpi), s = logoScale / 2.2;
+    const G = numberLogoPlace(TT, N, dpi, logoScale);
     const map = own ? mergeMaps(LOGO.map, own) : null; ACTIVE = map ? { map, canvas: recolor(map) } : null; PPI = dpi;
     STROKE = spec.logoStroke && spec.logoStroke.width > 0 ? spec.logoStroke : null;
-    try { drawLogo(o, L.logoX, L.logoY, (L.logoMaxW || Math.min(L.B.w * 0.68, L.logoW * 1.6)) * s, L.logoW * s, r[0], {}); } finally { ACTIVE = null; STROKE = null; PPI = ppi; }
+    try { drawLogo(o, G.x, G.y, G.w, G.h, r[0], {}); } finally { ACTIVE = null; STROKE = null; PPI = ppi; }
     return out;
   }
   async function renderPrint(spec, dpi = 300, onStep) {
@@ -1515,13 +1515,26 @@ export function createStudio({ materials, furs, templates, proofs }) {
     ctx.save(); ctx.shadowColor = "rgba(0,0,0,.4)"; ctx.shadowBlur = pxk(3); ctx.shadowOffsetY = pxk(1.5); ctx.drawImage(c, 0, 0); ctx.restore();
     freeCanvas(c);
   }
+  // the Old School logo: under the number, or, with "Logo where the number is", in the number's own spot (no number)
+  function numberLogoPlace(T, N, ppi, logoScale) {
+    const L = numberLayout(T, N, ppi), s = logoScale / 2.2;
+    if (!N.logoSpot || L.noNumber) return { x: L.logoX, y: L.logoY, w: (L.logoMaxW || Math.min(L.B.w * 0.68, L.logoW * 1.6)) * s, h: L.logoW * s, rot: L.logoRot, m: L.logoM };
+    const k = (N.size || 1) * Math.min(1.25, s);   // Number size and the logo size both scale it
+    if (L.numBox) {
+      const nb = L.numBox, w = nb.x1 - nb.x0, h = nb.y1 - nb.y0;
+      return { x: (nb.x0 + nb.x1) / 2, y: (nb.y0 + nb.y1) / 2, w: w * 0.92 * k, h: h * 0.92 * k, rot: L.numRot || 0, m: null };
+    }
+    const top = L.B.y0 + L.B.h * 0.1 + ppi * 0.2;   // the same room the number had: clear of the top, above the stripe
+    const bottom = N.band !== false ? L.bandTop(L.cx + L.maxW / 2) - ppi * 0.3 : L.B.y0 + L.B.h * 0.55;
+    return { x: L.cx, y: (top + bottom) / 2, w: L.maxW * k, h: Math.max(ppi, bottom - top) * 0.92 * k, rot: L.logoRot, m: L.logoM };
+  }
   function drawNumber(ctx, T, N, ppi) {
     const L = numberLayout(T, N, ppi), [numMat, outMat, bandMat] = N.mats, front = T.osMaskImg || T.patternImgs.front;
     if (N.band !== false) {   // the stripe: a leather strip across the front only, zigzag-stitched on
       const R = T.w + T.h;
       leatherPiece(ctx, T, (x) => { x.save(); x.translate(L.bandX, L.bandY); x.rotate(L.ang); x.fillRect(-R, -L.bw / 2, 2 * R, L.bw); x.restore(); }, bandMat, ppi, front);
     }
-    if (L.noNumber) return;   // alignment stick: just the stripe and the logo
+    if (L.noNumber || N.logoSpot) return;   // alignment stick, or the logo in the number's place: just the stripe
     // the number's shape: Old English digits and letters from their outlines (anything else falls back to the vintage serif)
     const o = N.outline == null ? 0.18 * ppi : N.outline * ppi;   // the bigger leather layer under the number
     const oe = (N.font || "oldenglish") === "oldenglish" && OE_DIGITS && [...L.text].every((ch) => ch === " " || OE_DIGITS[ch]);
@@ -2313,8 +2326,8 @@ export function createStudio({ materials, furs, templates, proofs }) {
       T.scatter.forEach((m) => drawLogo(ctx, m.x, m.y, m.w * k, m.w * k, mats[0], { tint: opts.scatterTint, rot: m.rot, flat: true }));
     }
     if (T.patternImgs && opts.number && LOGO.canvas) {   // Old School Number: logo under the number
-      const L = numberLayout(T, opts.number, T.pxPerInch || 60), s = opts.logoScale / 2.2;
-      drawLogo(ctx, L.logoX, L.logoY, (L.logoMaxW || Math.min(L.B.w * 0.68, L.logoW * 1.6)) * s, L.logoW * s, mats[0], { rot: L.logoRot, m: L.logoM, tint: opts.oneColor ? pickThread({ body: mats[0], accent: mats[1], trim: mats[2], extra: mats[3] }) : null });
+      const G = numberLogoPlace(T, opts.number, T.pxPerInch || 60, opts.logoScale);
+      drawLogo(ctx, G.x, G.y, G.w, G.h, mats[0], { rot: G.rot, m: G.m, tint: opts.oneColor ? pickThread({ body: mats[0], accent: mats[1], trim: mats[2], extra: mats[3] }) : null });
     }
     if (T.logo && LOGO.canvas && (!T.patternImgs || (opts.pattern && opts.pattern.emboss)) && !opts.noLogo && (!T.patch || opts.perf || opts.plate || opts.colorblock)) {
       const s = opts.logoScale, g = T.logoGround >= 0 ? mats[(T.logoGround + 1) % mats.length] : mats[0];
