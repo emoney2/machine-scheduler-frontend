@@ -2874,17 +2874,19 @@ function HeadcoverStudioInner() {
                   {cur.spec.kind === "number" && (() => {   // Old School Number: the number, its size, the band, an optional outline
                     const N = { ...NUMBER_DEFAULTS, ...(cur.spec.number || {}) }, def = cur.spec.numberSlot || { Driver: "1", Fairway: "3", Hybrid: "X" }[cur.spec.product] || "1";
                     const setN = (q) => liveSpec({ ...cur.spec, number: { ...N, ...q } });
+                    const stripeOnly = /stripe/i.test(cur.spec.name || "");   // Old School Stripe: no number, just the stripe and the logo
+                    const logoOnly = stripeOnly || !!N.logoSpot;
                     return (
                       <div className="patctl">
-                        <div className="small">Number</div>
-                        <div className="lines" style={{ margin: "2px 0 6px", display: N.logoSpot ? "none" : undefined }}>
+                        <div className="small">{stripeOnly ? "Logo" : "Number"}</div>
+                        <div className="lines" style={{ margin: "2px 0 6px", display: logoOnly ? "none" : undefined }}>
                           {NUMBER_FONTS.map(([id, label]) => <button key={id} className={(N.font || "oldenglish") === id ? "on" : ""} onClick={() => setN({ font: id })}>{label}</button>)}
                         </div>
-                        <label className="chk"><input type="checkbox" checked={!!N.logoSpot} onChange={(e) => setN({ logoSpot: e.target.checked })} /> Logo where the number is (no number)</label>
-                        {!N.logoSpot && <input type="text" maxLength={3} value={N.text === " " ? "" : N.text || def} placeholder="Number or letter" onChange={(e) => setN({ text: e.target.value.toUpperCase().slice(0, 3) || " " })} style={{ width: "100%", margin: "4px 0 6px", textTransform: "uppercase" }} />}
-                        <label className="patrow"><span>{N.logoSpot ? "Logo size" : "Number size"}<b>{Math.round(N.size * 100)}%</b></span>
+                        {!stripeOnly && <label className="chk"><input type="checkbox" checked={!!N.logoSpot} onChange={(e) => setN({ logoSpot: e.target.checked })} /> Logo where the number is (no number)</label>}
+                        {!logoOnly && <input type="text" maxLength={3} value={N.text === " " ? "" : N.text || def} placeholder="Number or letter" onChange={(e) => setN({ text: e.target.value.toUpperCase().slice(0, 3) || " " })} style={{ width: "100%", margin: "4px 0 6px", textTransform: "uppercase" }} />}
+                        <label className="patrow"><span>{logoOnly ? "Logo size" : "Number size"}<b>{Math.round(N.size * 100)}%</b></span>
                           <input type="range" min="0.6" max="1.3" step="0.02" value={N.size} onChange={(e) => setN({ size: +e.target.value })} /></label>
-                        {!N.logoSpot && <label className="patrow"><span>Number outline<b>{N.outline ? `${N.outline.toFixed(2)}"` : "none"}</b></span>
+                        {!logoOnly && <label className="patrow"><span>Number outline<b>{N.outline ? `${N.outline.toFixed(2)}"` : "none"}</b></span>
                           <input type="range" min="0" max="0.25" step="0.01" value={N.outline} onChange={(e) => setN({ outline: +e.target.value })} /></label>}
                         <label className="chk"><input type="checkbox" checked={N.band !== false} onChange={(e) => setN({ band: e.target.checked })} /> Stripe</label>
                         <div className="small" style={{ marginTop: 8 }}>Colours · tap a dot (or a part above for every leather)</div>

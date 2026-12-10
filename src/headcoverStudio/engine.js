@@ -1518,7 +1518,10 @@ export function createStudio({ materials, furs, templates, proofs }) {
   // the Old School logo: under the number, or, with "Logo where the number is", in the number's own spot (no number)
   function numberLogoPlace(T, N, ppi, logoScale) {
     const L = numberLayout(T, N, ppi), s = logoScale / 2.2;
-    if (!N.logoSpot || L.noNumber) return { x: L.logoX, y: L.logoY, w: (L.logoMaxW || Math.min(L.B.w * 0.68, L.logoW * 1.6)) * s, h: L.logoW * s, rot: L.logoRot, m: L.logoM };
+    if (!N.logoSpot || L.noNumber) {
+      const k = L.noNumber ? s * (N.size || 1) : s;   // Old School Stripe (no number): its size slider is the logo's
+      return { x: L.logoX, y: L.logoY, w: (L.logoMaxW || Math.min(L.B.w * 0.68, L.logoW * 1.6)) * k, h: L.logoW * k, rot: L.logoRot, m: L.logoM };
+    }
     const k = (N.size || 1) * Math.min(1.25, s);   // Number size and the logo size both scale it
     if (L.numBox) {
       const nb = L.numBox, w = nb.x1 - nb.x0, h = nb.y1 - nb.y0;
