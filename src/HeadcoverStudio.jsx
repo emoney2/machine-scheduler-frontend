@@ -1931,6 +1931,7 @@ function HeadcoverStudioInner() {
       showToast(e?.response?.data?.error || "Couldn't reach the Client Portal. Try again.");
     }
   };
+  const notifyCancel = useRef(false);   // Cancel while the email waits on pictures: it saves, but doesn't email
   const sendNotify = async () => {
     const n = notify;
     const ids = n.people.filter((x) => x.checked).map((x) => x.id);
@@ -1948,10 +1949,20 @@ function HeadcoverStudioInner() {
         return showToast("The save didn't finish, so no email went out. Check the save, then try again.");
       }
     }
-    // wait for this club's own portal pictures (not other clubs' in the queue), and never more than 2 minutes
-    await new Promise((r) => setTimeout(r, 4000));
+    // the email goes once every one of this club's portal pictures is drawn and up (it used to give up waiting after
+    // 2 minutes, so a club could open the email to half their designs); the box shows how many are left
     const mine = (j) => j.type === "pictures" && (j.club || "").trim().toLowerCase() === club.trim().toLowerCase();
-    await until(async () => !(await listJobs()).some(mine), 2 * 60 * 1000);
+    notifyCancel.current = false;
+    const left = async () => (await listJobs()).filter(mine).reduce((t, j) => t + (j.pics || []).filter((x) => !x.done).length, 0);
+    const end = Date.now() + 60 * 60 * 1000;
+    for (;;) {
+      const n_ = await left();
+      if (notifyCancel.current) { setNotify(null); return showToast("Saved. No email went out."); }
+      if (!drawingPics.current && !n_) break;
+      if (Date.now() > end) { setNotify({ ...n, sending: false }); return showToast("The pictures are still going up, so no email went out yet. Try again once they're in."); }
+      setNotify((v) => (v ? { ...v, waiting: drawingPics.current ? "Drawing their pictures…" : `Uploading their pictures: ${n_} to go` } : v));
+      await new Promise((r) => setTimeout(r, 2000));
+    }
     try {
       const r = await axios.post(`${API_ROOT}/portal/admin/notify-designs`, {
         clubId: n.club.id, kind: n.kind, alertId: n.alertId || null, memberIds: ids,
@@ -2269,7 +2280,8 @@ function HeadcoverStudioInner() {
               fd.append("product", pic.product); fd.append("name", pic.name || ""); fd.append("base", pic.base ? "1" : "0"); fd.append("custom", pic.custom ? "1" : "0");   // custom art can go on any product; a studio design only where it was drawn
               fd.append("designs", String(job.designs || "")); fd.append("ver", job.ver || ""); if (job.all) fd.append("all", job.all);   // every design in this save, drawn or unchanged   // how many designs this save has: the portal knows when it's all up
               if (pic.only) fd.append("only", pic.only);   // the products the club picked for this design
-              if (pic.sig) fd.append("sig", pic.sig);   // what it was drawn from: the next save skips it when that's unchanged
+              if (pic.sig) fd.append("sig", pic.sig);
+              if (pic.psig) fd.append("psig", pic.psig);   // what this one product's picture was drawn from   // what it was drawn from: the next save skips it when that's unchanged
               fd.append("file", pic.blob, "picture.jpg");
               await axios.post(`${API_ROOT}/headcover-studio/design-picture`, fd, cfg);
               pic.done = true; pic.blob = null;
@@ -2469,12 +2481,12 @@ function HeadcoverStudioInner() {
      get finished pictures, never the patterns. */
   /* What a design's portal pictures were drawn from: when that hasn't changed since the last save, its pictures in
      the portal are still right and it isn't drawn again (a re-save after editing two designs draws two, not 27). */
-  const picSig = (d) => {
+  const picSig = (d, noProducts) => {
     const skip = (k, v) => (v && typeof v === "object" && (v instanceof Blob || (typeof HTMLCanvasElement !== "undefined" && v instanceof HTMLCanvasElement)
       || (typeof ImageBitmap !== "undefined" && v instanceof ImageBitmap) || (typeof HTMLImageElement !== "undefined" && v instanceof HTMLImageElement)) ? undefined : v);
     const lb = logoBlob.current, cb = courseBlob.current;
     const str = JSON.stringify(d.spec, skip) + "|" + drawVerOf(d.spec.kind) + "|" + (lb ? `${lb.size}.${lb.type}` : "") + "|" + (cb ? cb.size : "")
-      + "|" + JSON.stringify(S.logoMap ? S.logoMap() : null) + "|" + [...S.products].join(",");
+      + "|" + JSON.stringify(S.logoMap ? S.logoMap() : null) + (noProducts ? "" : "|" + [...S.products].join(","));
     let h = 2166136261;
     for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
     return (h >>> 0).toString(36) + str.length.toString(36);
@@ -2484,13 +2496,22 @@ function HeadcoverStudioInner() {
   // what the portal already has, from the server (so another computer, or a cleared browser, doesn't redraw a whole club);
   // this browser's own list fills in anything still going up
   const readSigsEverywhere = async (token) => {
-    let server = {};
-    try { server = (await axios.get(`${API_ROOT}/headcover-studio/picture-sigs/${encodeURIComponent(token)}`, { withCredentials: true })).data.sigs || {}; } catch { /* offline: this browser's list */ }
-    return { ...server, ...readSigs(token) };
+    let server = {}, pics = {}, only = {};
+    try {
+      const d = (await axios.get(`${API_ROOT}/headcover-studio/picture-sigs/${encodeURIComponent(token)}`, { withCredentials: true })).data;
+      server = d.sigs || {}; pics = d.pics || {}; only = d.only || {};
+    } catch { /* offline: this browser's list */ }
+    return { sigs: { ...server, ...readSigs(token) }, pics, only };
   };
   const writeSigs = (token, m) => { try { localStorage.setItem(sigKey(token), JSON.stringify(m)); } catch { /* full or private: it just draws everything next time */ } };
 
+  const drawingPics = useRef(0);   // portal pictures still being drawn (the email waits for these and the uploads)
   const drawProductPictures = async (list0, letters, token, name, onStep, force) => {
+    drawingPics.current += 1;
+    try { return await drawProductPicturesNow(list0, letters, token, name, onStep, force); }
+    finally { drawingPics.current -= 1; }
+  };
+  const drawProductPicturesNow = async (list0, letters, token, name, onStep, force) => {
     // a design's product pages (their picks) share its letter: the pictures go per design, each product from its own page
     const pagesOf = (d) => list0.filter((x) => letters[x.uid] === letters[d.uid] && x !== d);
     const list = list0.filter((d) => !d.variant || !list0.some((x) => x !== d && !x.variant && letters[x.uid] === letters[d.uid]));
@@ -2506,7 +2527,7 @@ function HeadcoverStudioInner() {
     const pause = () => new Promise((r) => { const ch = new MessageChannel(); ch.port1.onmessage = () => r(); ch.port2.postMessage(0); });
     const covers = [...S.products].sort((a, b) => (PORTAL_ORDER.indexOf(a) + 99) % 99 - (PORTAL_ORDER.indexOf(b) + 99) % 99);
     // only what changed since the last save (a redraw for the portal draws everything)
-    const old = force ? {} : await readSigsEverywhere(token), sigs = {};
+    const had = force ? { sigs: {}, pics: {}, only: {} } : await readSigsEverywhere(token), old = had.sigs, sigs = {};
     // a design with product pages (Fairway, Blade… tabs) folds them into one short fingerprint: Drive cuts a long one
     // off, so it never matched and that design redrew every product on every save
     const shortSig = (t) => { let h = 2166136261; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return "p" + (h >>> 0).toString(36) + t.length.toString(36); };
@@ -2514,7 +2535,35 @@ function HeadcoverStudioInner() {
       const extra = pagesOf(d).map((x) => `${x.spec.product}:${picSig(x)}`).join("") + (d.wants ? `|${d.wants.map((w) => w.product).join(",")}${d.wantsAll ? "+" : ""}` : "");
       sigs[letters[d.uid]] = extra ? shortSig(picSig(d) + extra) : picSig(d);
     });
-    let todo = list.filter((d) => old[letters[d.uid]] !== sigs[letters[d.uid]]);
+    /* Which products each design is shown on: their picks when they've told us; a design with its own product pages
+       (Single Logo on Driver, Fairway, Hybrid, Blade and Mallet, connected) just those; otherwise every product of the
+       session. Then only the pictures that changed are drawn: each product picture keeps what it was drawn from, so
+       editing one design, or adding a product to the session, draws just those pictures (not every design again). */
+    const prodsFor = (d) => {
+      if (d.wants && !d.wantsAll) return d.wants.map((w) => w.product);
+      const pages = pagesOf(d);
+      if (pages.length) return [...new Set([d.spec.product, ...pages.map((x) => x.spec.product)])];
+      return [...new Set([d.spec.product, ...covers, ...(d.wants || []).map((w) => w.product)])];
+    };
+    const onlyFor = (d) => (d.wants && !d.wantsAll) || pagesOf(d).length ? prodsFor(d).join(",") : "";
+    const psigOf = (d, p) => {
+      const own = p !== d.spec.product && pagesOf(d).find((x) => x.spec.product === p);
+      return shortSig(picSig(own || d, true) + "|" + p + (own ? "|own" : "")).slice(1);
+    };
+    const need = {};   // letter -> products to draw
+    list.forEach((d) => {
+      const L = letters[d.uid];
+      if (d.spec.kind === "custom") { need[L] = old[L] !== sigs[L] ? [d.spec.product] : []; return; }
+      need[L] = prodsFor(d).filter((p) => {
+        const have = had.pics[`${L}|${p}`];
+        if (have === psigOf(d, p)) return false;   // this product's picture is current
+        if (have === "" && old[L] === sigs[L]) return false;   // drawn before per-product records, and unchanged
+        return true;
+      });
+      // the products it's limited to changed: its main picture carries the new list
+      if (!need[L].length && (had.only[L] || "") !== onlyFor(d) && Object.keys(had.only).length) need[L] = [d.spec.product];
+    });
+    let todo = list.filter((d) => need[letters[d.uid]].length);
     // nothing changed but the set of designs did (one deleted): the first design's main picture carries the new list
     const onlyList = !todo.length && Object.keys(old).sort().join(",") !== Object.keys(sigs).sort().join(",");
     if (onlyList) todo = list.slice(0, 1);
@@ -2543,7 +2592,8 @@ function HeadcoverStudioInner() {
         }
         if (!page) return null;
         const pic = { letter, product: p, base: p === src.product, custom: src.kind === "custom", name: designTitle(src), blob: await toJpeg(page),
-          ...(d.wants && !d.wantsAll ? { only: d.wants.map((w) => w.product).join(",") } : {}) };   // the portal shows this design on these products only
+          psig: src.kind === "custom" ? "" : psigOf(d, p),
+          ...(onlyFor(d) ? { only: onlyFor(d) } : {}) };   // the portal shows this design on these products only
         page.width = page.height = 0;
         return pic;
       } catch (e) { console.warn("[HeadcoverStudio] picture skipped", p, e); return null; }
@@ -2554,8 +2604,9 @@ function HeadcoverStudioInner() {
     for (const [di, d] of todo.entries()) {
       if (onStep) onStep(di + 1, steps);
       setPortalQ({ club: name, drawn: di, total: steps, drawing: true, queued, todo: todo.length, of: list.length });
+      if (!onlyList && !need[letters[d.uid]].includes(d.spec.product)) continue;   // its main picture is current
       const pic = await draw(d, d.spec.product);
-      await queue(pic ? [pic] : [], d.spec.kind === "custom" || onlyList ? sigs[letters[d.uid]] : null);   // custom art: just this one
+      await queue(pic ? [pic] : [], sigs[letters[d.uid]]);
     }
     if (!onlyList) {
       for (const [di, d] of todo.entries()) {
@@ -2563,9 +2614,7 @@ function HeadcoverStudioInner() {
         setPortalQ({ club: name, drawn: todo.length + di, total: steps, drawing: true, queued, todo: todo.length, of: list.length });
         if (d.spec.kind === "custom") continue;
         const pics = [];
-        const prods = d.wants && !d.wantsAll ? d.wants.map((w) => w.product)   // their picks, when they've told us
-          : [...new Set([...covers, ...(d.wants || []).map((w) => w.product)])];
-        for (const p of prods.filter((x) => x !== d.spec.product)) { const pic = await draw(d, p); if (pic) pics.push(pic); }
+        for (const p of need[letters[d.uid]].filter((x) => x !== d.spec.product)) { const pic = await draw(d, p); if (pic) pics.push(pic); }
         await queue(pics, sigs[letters[d.uid]]);
       }
     }
@@ -3786,7 +3835,8 @@ function HeadcoverStudioInner() {
                       </label>
                     ))}
                   </div>
-                  <div className="small">It saves first, then sends once the designs are in their portal. Keep this tab open.</div>
+                  <div className="small">It saves first, then sends once every picture is in their portal. Keep this tab open.</div>
+                  {notify.sending && notify.waiting ? <div className="small" style={{ color: "#2f6b3a", fontWeight: 600, marginTop: 6 }}>{notify.waiting}. The email goes when they're all in.</div> : null}
                 </>
               )}
             <div className="row" style={{ gap: 8, marginTop: 10 }}>
@@ -3801,7 +3851,10 @@ function HeadcoverStudioInner() {
                   Save without emailing
                 </button>
               ) : null}
-              <button type="button" disabled={notify.sending} onClick={() => setNotify(null)}>Cancel</button>
+              <button type="button" disabled={notify.sending && !notify.waiting}
+                onClick={() => { if (notify.waiting) notifyCancel.current = true; else setNotify(null); }}>
+                {notify.waiting ? "Don't email" : "Cancel"}
+              </button>
             </div>
           </div>
         </div>
