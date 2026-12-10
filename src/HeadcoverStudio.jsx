@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import axios from "axios";
 import { API_ROOT } from "./apiRoot";
 import {
-  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, COLORBLOCK_DEFAULT, PERF_DEFAULT, PLATE_DEFAULT, PATCH_LINE, roleLine, roleAllowsPatchLeather, PAINT_DEFAULT, CAMOTEXT_DEFAULT, SCATTER_DEFAULT, PATCH_DEFAULT, PATCH_ENGRAVE_DEFAULT, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
+  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, COLORBLOCK_DEFAULT, PERF_DEFAULT, PLATE_DEFAULT, PATCH_LINE, roleLine, roleAllowsPatchLeather, PAINT_DEFAULT, CAMOTEXT_DEFAULT, SCATTER_DEFAULT, PATCH_DEFAULT, PATCH_ENGRAVE_DEFAULT, drawVerOf, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
 } from "./headcoverStudio/engine";
 import { studioDataBase, picturesVersion } from "./headcoverStudio/dataBase";
 import { howItsMade, drawHowMade } from "./headcoverStudio/howmade";
@@ -2269,6 +2269,7 @@ function HeadcoverStudioInner() {
               fd.append("product", pic.product); fd.append("name", pic.name || ""); fd.append("base", pic.base ? "1" : "0"); fd.append("custom", pic.custom ? "1" : "0");   // custom art can go on any product; a studio design only where it was drawn
               fd.append("designs", String(job.designs || "")); fd.append("ver", job.ver || ""); if (job.all) fd.append("all", job.all);   // every design in this save, drawn or unchanged   // how many designs this save has: the portal knows when it's all up
               if (pic.only) fd.append("only", pic.only);   // the products the club picked for this design
+              if (pic.sig) fd.append("sig", pic.sig);   // what it was drawn from: the next save skips it when that's unchanged
               fd.append("file", pic.blob, "picture.jpg");
               await axios.post(`${API_ROOT}/headcover-studio/design-picture`, fd, cfg);
               pic.done = true; pic.blob = null;
@@ -2472,7 +2473,7 @@ function HeadcoverStudioInner() {
     const skip = (k, v) => (v && typeof v === "object" && (v instanceof Blob || (typeof HTMLCanvasElement !== "undefined" && v instanceof HTMLCanvasElement)
       || (typeof ImageBitmap !== "undefined" && v instanceof ImageBitmap) || (typeof HTMLImageElement !== "undefined" && v instanceof HTMLImageElement)) ? undefined : v);
     const lb = logoBlob.current, cb = courseBlob.current;
-    const str = JSON.stringify(d.spec, skip) + "|" + picturesVersion() + "|" + (lb ? `${lb.size}.${lb.type}` : "") + "|" + (cb ? cb.size : "")
+    const str = JSON.stringify(d.spec, skip) + "|" + drawVerOf(d.spec.kind) + "|" + (lb ? `${lb.size}.${lb.type}` : "") + "|" + (cb ? cb.size : "")
       + "|" + JSON.stringify(S.logoMap ? S.logoMap() : null) + "|" + [...S.products].join(",");
     let h = 2166136261;
     for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
@@ -2480,6 +2481,13 @@ function HeadcoverStudioInner() {
   };
   const sigKey = (token) => `hcs-picsig:${token}`;
   const readSigs = (token) => { try { return JSON.parse(localStorage.getItem(sigKey(token)) || "{}"); } catch { return {}; } };
+  // what the portal already has, from the server (so another computer, or a cleared browser, doesn't redraw a whole club);
+  // this browser's own list fills in anything still going up
+  const readSigsEverywhere = async (token) => {
+    let server = {};
+    try { server = (await axios.get(`${API_ROOT}/headcover-studio/picture-sigs/${encodeURIComponent(token)}`, { withCredentials: true })).data.sigs || {}; } catch { /* offline: this browser's list */ }
+    return { ...server, ...readSigs(token) };
+  };
   const writeSigs = (token, m) => { try { localStorage.setItem(sigKey(token), JSON.stringify(m)); } catch { /* full or private: it just draws everything next time */ } };
 
   const drawProductPictures = async (list0, letters, token, name, onStep, force) => {
@@ -2498,14 +2506,15 @@ function HeadcoverStudioInner() {
     const pause = () => new Promise((r) => { const ch = new MessageChannel(); ch.port1.onmessage = () => r(); ch.port2.postMessage(0); });
     const covers = [...S.products].sort((a, b) => (PORTAL_ORDER.indexOf(a) + 99) % 99 - (PORTAL_ORDER.indexOf(b) + 99) % 99);
     // only what changed since the last save (a redraw for the portal draws everything)
-    const old = force ? {} : readSigs(token), sigs = {};
+    const old = force ? {} : await readSigsEverywhere(token), sigs = {};
     list.forEach((d) => { sigs[letters[d.uid]] = picSig(d) + pagesOf(d).map((x) => `${x.spec.product}:${picSig(x)}`).join("") + (d.wants ? `|${d.wants.map((w) => w.product).join(",")}${d.wantsAll ? "+" : ""}` : ""); });
     let todo = list.filter((d) => old[letters[d.uid]] !== sigs[letters[d.uid]]);
     // nothing changed but the set of designs did (one deleted): the first design's main picture carries the new list
     const onlyList = !todo.length && Object.keys(old).sort().join(",") !== Object.keys(sigs).sort().join(",");
     if (onlyList) todo = list.slice(0, 1);
-    const queue = async (pics) => {
+    const queue = async (pics, sig) => {   // sig: the design is complete once these are up (the server keeps it on them)
       if (!pics.length) return;
+      if (sig) pics.forEach((x) => { x.sig = sig; });
       await putJob({ id: uuid(), type: "pictures", createdAt: Date.now(), club: name, sessionKey: token, batch, designs: list.length, all, ver: picturesVersion(), pics, status: "waiting" });
       queued += pics.length; refreshOutbox(); runOutbox();
     };
@@ -2540,7 +2549,7 @@ function HeadcoverStudioInner() {
       if (onStep) onStep(di + 1, steps);
       setPortalQ({ club: name, drawn: di, total: steps, drawing: true, queued, todo: todo.length, of: list.length });
       const pic = await draw(d, d.spec.product);
-      await queue(pic ? [pic] : []);
+      await queue(pic ? [pic] : [], d.spec.kind === "custom" || onlyList ? sigs[letters[d.uid]] : null);   // custom art: just this one
     }
     if (!onlyList) {
       for (const [di, d] of todo.entries()) {
@@ -2551,7 +2560,7 @@ function HeadcoverStudioInner() {
         const prods = d.wants && !d.wantsAll ? d.wants.map((w) => w.product)   // their picks, when they've told us
           : [...new Set([...covers, ...(d.wants || []).map((w) => w.product)])];
         for (const p of prods.filter((x) => x !== d.spec.product)) { const pic = await draw(d, p); if (pic) pics.push(pic); }
-        await queue(pics);
+        await queue(pics, sigs[letters[d.uid]]);
       }
     }
     writeSigs(token, sigs);
