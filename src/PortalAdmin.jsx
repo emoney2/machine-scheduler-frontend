@@ -541,6 +541,13 @@ function OpenDesigns() {
                         Send reminder
                       </button>
                     </div>
+                  ) : d.remindAny ? (   // any time it's waiting on them, not only after a week
+                    <div style={{ marginTop: 6 }}>
+                      {d.lastReminded ? <div style={S.meta}>Reminder sent {whenTime(d.lastReminded)}</div> : null}
+                      <button style={{ ...S.no, padding: "4px 10px", fontSize: 13, marginTop: 4 }} onClick={() => setRemind({ ...d, remind: d.remindAny })}>
+                        Send reminder
+                      </button>
+                    </div>
                   ) : d.lastReminded ? <div style={S.meta}>Reminder sent {whenTime(d.lastReminded)}</div> : null}
                   {!d.club.people ? <div style={{ ...S.meta, color: "#7a6a1f" }}>No one has signed in yet.</div> : null}
                   {d.club.needsAccount && d.status !== "account" ? <div style={S.meta}>New customer. They fill in shipping, billing and tax when they approve.</div> : null}
