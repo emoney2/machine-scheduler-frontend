@@ -436,6 +436,11 @@ function OpenDesigns() {
   const [remind, setRemind] = useState(null);   // { design } while the reminder email is open
   const [err, setErr] = useState("");
   const [show, setShow] = useState("all");
+  const [gone, setGone] = useState(null);   // the design just taken off the list, for Undo
+  // take a design off this list (a test, a club that went quiet): nothing else changes, and Undo puts it back
+  const hide = (d, back) => axios[back ? "delete" : "post"](`${API_ROOT}/portal/admin/design/${encodeURIComponent(d.number)}/hide`)
+    .then(() => { setGone(back ? null : d); setData((p) => (back ? [d, ...p].sort((a, b) => (b.sent || "").localeCompare(a.sent || "")) : p.filter((x) => x.number !== d.number))); })
+    .catch(() => setErr("Couldn't change the list. Try again."));
   const reload = () =>
     axios
       .get(`${API_ROOT}/portal/admin/open-designs`)
@@ -458,6 +463,13 @@ function OpenDesigns() {
       <p style={S.meta}>
         {data.length} designs sent and not ordered yet, newest first.
       </p>
+      {gone ? (
+        <p style={{ ...S.meta, color: "#333" }}>
+          Took {gone.number} ({gone.club ? gone.club.name : gone.company || "no company"}) off the list.{" "}
+          <button style={{ border: 0, background: "none", color: "#2f5d9a", textDecoration: "underline", cursor: "pointer", padding: 0, font: "inherit" }}
+            onClick={() => hide(gone, true)}>Undo</button>
+        </p>
+      ) : null}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, margin: "8px 0 12px" }}>
         {pick("all", "All")}
         {pick("approved", "Approved")}
@@ -525,6 +537,9 @@ function OpenDesigns() {
               ) : (
                 <div style={S.meta}>A test, so it stays out of the portal.</div>
               )}
+              <button title="Take it off this list. The session, their portal and orders don't change."
+                style={{ marginTop: 6, border: 0, background: "none", color: "#999", fontSize: 12, cursor: "pointer", padding: 0 }}
+                onClick={() => hide(d)}>Remove from list</button>
             </div>
           );
         })}
