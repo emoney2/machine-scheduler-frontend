@@ -698,7 +698,10 @@ export function patchLines(name) {
 }
 // Color Block Split: the front panel in two leathers joined by a French seam (clean sunken line, no zigzag);
 // angle in degrees (+ rises to the right), height = where the seam crosses the panel's centre (0 top .. 1 bottom)
-export const COLORBLOCK_DEFAULT = { angle: 12, height: 0.56 };
+export const COLORBLOCK_DEFAULT = { angle: 0, height: 0.56 };   // a level split (Justin, Dec 10); the angle is still in Edit
+// Diagonal Stripes (Seminole): pairs of embroidered lines across the front at an angle. angle in degrees (rising to
+// the right), spacing between groups, pair = the gap between the two lines of a group, width of a line, all inches
+export const DIAGONAL_DEFAULT = { angle: 35, spacing: 1.1, pair: 0.16, width: 0.045, lines: 2 };
 export const SEAM_ALLOWANCE_IN = 0.375;
 // Perforated: light leather laser-perforated over a club-colour underlay. One hole size (0.8 mm) on a straight 1/8"
 // grid, nothing within 0.6" of a seam, never more than 1,000 holes. The grid dissolves toward the logo: up from the
@@ -2243,6 +2246,30 @@ export function createStudio({ materials, furs, templates, proofs }) {
       `<rect x="0" y="0" width="${f(b.w)}" height="${f(b.h)}" rx="${f(b.r)}" ry="${f(b.r)}"/>\n` +
       b.rivets.map(([x, y]) => `<circle cx="${f(x - b.x)}" cy="${f(y - b.y)}" r="${hole.toFixed(4)}"/>`).join("\n") + "\n</g>\n</svg>\n";
   }
+  // Diagonal Stripes: groups of one or two thin embroidered lines across the front panel only, at an angle, spaced so
+  // the logo sits in the gap between two groups (the lines stop short of it)
+  function drawDiagonal(ctx, T, P, ppi, logoScale) {
+    const front = T.patternImgs && T.patternImgs.front;
+    if (!front) return;
+    const c = makeCanvas(T.w, T.h), x = c.getContext("2d");
+    const L = T.logo, cx = L ? L.x + L.w / 2 : T.w / 2, cy = L ? L.y + L.h / 2 : T.h / 2, R = Math.hypot(T.w, T.h);
+    const sp = Math.max(0.2, P.spacing || 1.1) * ppi, pair = Math.max(0, P.pair || 0) * ppi, lw = Math.max(1, (P.width || 0.035) * ppi);
+    const n = (P.lines || 2) >= 2 ? 2 : 1, group = (n - 1) * pair;
+    x.translate(cx, cy); x.rotate((-(P.angle == null ? 35 : P.angle) * Math.PI) / 180);
+    for (let k = -Math.ceil(R / sp) - 1; k <= Math.ceil(R / sp) + 1; k++) {
+      const v0 = (k + 0.5) * sp - group / 2;   // the logo's centre falls halfway between two groups
+      for (let j = 0; j < n; j++) { x.fillStyle = (P.colors || [])[j] || (P.colors || [])[0] || "#c9a45c"; x.fillRect(-R, v0 + j * pair - lw / 2, 2 * R, lw); }
+    }
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    if (L && LOGO.canvas) {   // clear of the logo
+      const k = (logoScale || 2.2) / 2.2, r = (Math.max(L.w, L.h) * k) / 2 + ppi * 0.12;
+      x.globalCompositeOperation = "destination-out"; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill();
+    }
+    x.globalCompositeOperation = "destination-in"; x.drawImage(front, 0, 0, T.w, T.h);
+    ctx.save(); ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = Math.max(1, ppi * 0.02); ctx.shadowOffsetY = Math.max(0.5, ppi * 0.01);   // sewn on, a touch raised
+    ctx.drawImage(c, 0, 0); ctx.restore();
+    c.width = c.height = 0;
+  }
   function renderTemplate(T, mats, opts) {
     const cv = makeCanvas(T.w, T.h), ctx = cv.getContext("2d"), ppi = T.pxPerInch || 60;
     // mats = [back panel, camo base, camo mid, camo top]; body fill first, then the camo pieces
@@ -2314,6 +2341,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
         ctx.restore();
       });
     }
+    if (opts.diagonal) drawDiagonal(ctx, T, opts.diagonal, ppi, opts.logoScale);
     // pieces that stay plain leather: repainted after the quilting / pinstripes
     if (T.plainImg && (opts.pinstripe || (T.quiltShadeImg && !opts.stockPrint))) maskFill(ctx, T, T.plainImg, matStyle(ctx, mats[0], ppi), false);
     if (opts.stockPrint) drawStockPrint(ctx, T, opts.stockPrint, ppi);
@@ -2338,7 +2366,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       const G = numberLogoPlace(T, opts.number, T.pxPerInch || 60, opts.logoScale);
       drawLogo(ctx, G.x, G.y, G.w, G.h, mats[0], { rot: G.rot, m: G.m, tint: opts.oneColor ? pickThread({ body: mats[0], accent: mats[1], trim: mats[2], extra: mats[3] }) : null });
     }
-    if (T.logo && LOGO.canvas && (!T.patternImgs || (opts.pattern && opts.pattern.emboss)) && !opts.noLogo && (!T.patch || opts.perf || opts.plate || opts.colorblock)) {
+    if (T.logo && LOGO.canvas && (!T.patternImgs || (opts.pattern && opts.pattern.emboss) || opts.diagonal) && !opts.noLogo && (!T.patch || opts.perf || opts.plate || opts.colorblock)) {
       const s = opts.logoScale, g = T.logoGround >= 0 ? mats[(T.logoGround + 1) % mats.length] : mats[0];
       const c = { body: mats[0], accent: mats[1], trim: mats[2], extra: mats[3] };
       // T.logos: more than one logo spot (painted blade: one on each side; painted mallet: on the tab, upside down)
@@ -2638,6 +2666,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     logoscatter: () => ["Body"],
     quilted: () => ["Leather", "Quilt thread"],
     pinstripe: () => ["Leather", "Pinstripe"],
+    diagonal: () => ["Leather", "Line 1", "Line 2"],
     argyle: () => ["Leather", "Diamonds", "Overcheck"],
     houndstooth: () => ["Ground", "Tooth"],
     racing: () => ["Leather", "Stripes", "Pinline"],
@@ -2763,7 +2792,8 @@ export function createStudio({ materials, furs, templates, proofs }) {
       if (kind === "tartan" && (!TARTAN_ON || !special.tartan[cw])) return;
       let r;
       if (kind === "quilted") {   // one cover per quilt pattern, each in its own leather / thread pairing
-        pushPin(T, cw); if (STOCK_ON) pushStock(T, cw);
+        if (cw === tways[0][0]) tways.forEach(([c]) => pushPin(T, c));   // both Pinstripe colourways next to each other
+        if (STOCK_ON) pushStock(T, cw);
         if (cw !== tways[0][0]) return;
         quiltPairs().forEach(([leather, thread], i) => {
           const [pid, pname] = QUILT_PATTERNS[i];
@@ -2772,7 +2802,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
         });
         return;
       }
-      else if (kind === "exotic") { r = [special[cw].body]; pushPerf(T, cw); pushPlate(T, cw); if (T.product === "Alignment Stick Cover") pushPin(T, cw); pushColorBlock(T, cw); }   // alignment stick has no quilted layout
+      else if (kind === "exotic") { r = [special[cw].body]; pushPerf(T, cw); pushPlate(T, cw); if (T.product === "Alignment Stick Cover" && cw === tways[0][0]) tways.forEach(([c]) => pushPin(T, c)); pushColorBlock(T, cw); }   // alignment stick has no quilted layout
       else if (kind === "stripes") r = [special.stripes[cw].body, ...special.stripes[cw].stripes];
       else if (kind === "tartan") r = [special.tartan[cw].body, ...special.tartan[cw].threads];
       else if (kind === "flag") r = [special.flag[cw].blue, special.flag[cw].red, special.flag[cw].white];
@@ -2791,6 +2821,13 @@ export function createStudio({ materials, furs, templates, proofs }) {
           const osName = (n) => (T.oldSchool && T.oldSchool.noNumber ? "Old School Stripe" : `Old School ${n}`);
           if (cw === tways[0][0]) NUMBER_FOR[T.product].slice(0, 1).forEach((n) => specs.push({ tpl: T.id, product: T.product, name: osName(n), design: `${T.product} · ${osName(n)}`, cw, kind: "number",
             roles: [{ label: "Leather", mat: body }, { label: "Number", mat: num }, { label: "Number outline", mat: under }, { label: "Stripe", mat: con }], numberSlot: n, number: { ...NUMBER_DEFAULT, text: n } }));
+        }
+        if (cw === tways[0][0] && !/^(Valuables Pouch|Wine Tote)$/.test(T.product)) {   // Diagonal Stripes (Seminole)
+          const P = picks.map(smoothFor), body = P.reduce((b, m) => (lum(m.rgb) < lum(b.rgb) ? m : b), P[0]);
+          const rest = P.filter((m) => m !== body && dE(m.rgb, body.rgb) > 30);
+          const l1 = rest[0] || (isLight(body) ? NAVY : WHITE), l2 = rest[1] || l1;
+          specs.push({ tpl: T.id, product: T.product, name: "Diagonal Stripes", design: `${T.product} · Diagonal Stripes`, cw, kind: "diagonal",
+            roles: [{ label: "Leather", mat: body }, { label: "Line 1", mat: l1 }, { label: "Line 2", mat: l2 }], diagonal: { ...DIAGONAL_DEFAULT } });
         }
         if (T.numberOnly) return;   // barrel, alignment stick: Old School only, no logo pattern
         if (MONOGRAM_ON) specs.push({ tpl: T.id, product: T.product, name: "Monogram", design: `${T.product} · Monogram`, cw, kind: "monogram",
@@ -3246,10 +3283,11 @@ export function createStudio({ materials, furs, templates, proofs }) {
     if (spec.kind === "custom") return renderCustom(T, P, spec, fur, flatDpi);
     if (flatDpi) T = await hiTemplate(T60, flatDpi);
     CUR = { mats: r };
-    let mats, thread = null, stripes = null, tartan = null, pattern = null, paint = null, camotext = null, patch = null, quilt = null, pinstripe = null, stockPrint = null, number = null, backMat = null, colorblock = null, perf = null, plate = null;
+    let mats, thread = null, stripes = null, tartan = null, pattern = null, paint = null, camotext = null, patch = null, quilt = null, pinstripe = null, diagonal = null, stockPrint = null, number = null, backMat = null, colorblock = null, perf = null, plate = null;
     switch (spec.kind) {
       case "quilted": mats = [r[0], r[0], r[0], r[0]]; thread = r[1].hex; quilt = { pattern: "diamond", size: 1, ...(spec.quilt || {}) }; break;
       case "pinstripe": mats = [r[0], r[0], r[0], r[0]]; pinstripe = { gap: 0.4, width: 0.025, ...(spec.pinstripe || {}), color: r[1].hex }; break;
+      case "diagonal": mats = [r[0], r[0], r[0], r[0]]; diagonal = { ...DIAGONAL_DEFAULT, ...(spec.diagonal || {}), colors: [r[1].hex, (r[2] || r[1]).hex] }; break;
       case "exotic": mats = [r[0], r[0], r[0], r[0]]; break;
       case "riveted": mats = [r[0], r[0], r[0], r[0]]; plate = { ...PLATE_DEFAULT, ...(spec.plate || {}), plate: r[1] || NAVY }; break;
       case "perforated": mats = [r[0], r[0], r[0], r[0]]; perf = { ...PERF_DEFAULT, ...(spec.perf || {}), under: r[1] || NAVY, logoScale: spec.logoScale || logoScale || 2.2 }; break;
@@ -3296,7 +3334,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       logoscatter = { cfg, extras };
     }
     PXK = (T.pxPerInch || 60) / 60;
-    try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, logoAt: spec.logoAt, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, stockPrint, number, backMat, colorblock, perf, plate, logoscatter, noLogo: !!logoscatter, handles: handleRole && handleRole.mat }); }
+    try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, logoAt: spec.logoAt, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, diagonal, stockPrint, number, backMat, colorblock, perf, plate, logoscatter, noLogo: !!logoscatter, handles: handleRole && handleRole.mat }); }
     finally { ACTIVE = null; STROKE = null; PXK = 1; if (mainLogo) Object.assign(LOGO, mainLogo); }
     if (flatDpi) return { flat, dpi: T.pxPerInch };
     const canvas = P ? renderProof(P, flat, fur, handleRole && handleRole.mat, furMaskOf(T, flat), null, !!(logoscatter || pattern)) : flat;   // all-over marks run over the top too

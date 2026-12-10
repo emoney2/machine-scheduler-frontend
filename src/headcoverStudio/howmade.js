@@ -51,6 +51,10 @@ export function howItsMade(spec, fur, extra = {}) {
       push(leatherRow("Leather", R(/leather/i)));
       push({ title: "Pinstripes", line: "Fully embroidered", sub: "every stripe sewn in thread", icon: "needle", dots: dots(R(/pinstripe/i)) });
       push(LOGO_EMB); break;
+    case "diagonal":
+      push(leatherRow("Leather", R(/leather/i)));
+      push({ title: "Diagonal stripes", line: "Fully embroidered", sub: "every line sewn in thread", icon: "needle", dots: dots(R(/^line/i)) });
+      push(LOGO_EMB); break;
     case "perforated": {
       push(leatherRow("Leather", R(/^leather/i)));
       push({ title: "Perforation", line: "Precision-punched perforations", icon: "perf" });

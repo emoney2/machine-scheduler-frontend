@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import axios from "axios";
 import { API_ROOT } from "./apiRoot";
 import {
-  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, COLORBLOCK_DEFAULT, PERF_DEFAULT, PLATE_DEFAULT, PATCH_LINE, roleLine, roleAllowsPatchLeather, PAINT_DEFAULT, CAMOTEXT_DEFAULT, SCATTER_DEFAULT, PATCH_DEFAULT, PATCH_ENGRAVE_DEFAULT, drawVerOf, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
+  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, COLORBLOCK_DEFAULT, PERF_DEFAULT, PLATE_DEFAULT, PATCH_LINE, roleLine, roleAllowsPatchLeather, PAINT_DEFAULT, CAMOTEXT_DEFAULT, SCATTER_DEFAULT, PATCH_DEFAULT, PATCH_ENGRAVE_DEFAULT, drawVerOf, DIAGONAL_DEFAULT, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
 } from "./headcoverStudio/engine";
 import { studioDataBase, picturesVersion } from "./headcoverStudio/dataBase";
 import { howItsMade, drawHowMade } from "./headcoverStudio/howmade";
@@ -3053,6 +3053,27 @@ function HeadcoverStudioInner() {
                           <input type="range" min="0.2" max="1" step="0.05" value={P.gap} onChange={(e) => setP({ gap: +e.target.value })} /></label>
                         <label className="patrow"><span>Line width<b>{P.width.toFixed(3)}"</b></span>
                           <input type="range" min="0.015" max="0.08" step="0.005" value={P.width} onChange={(e) => setP({ width: +e.target.value })} /></label>
+                      </div>
+                    );
+                  })()}
+                  {cur.spec.kind === "diagonal" && (() => {   // Diagonal Stripes (Seminole): angle, spacing, one or two lines
+                    const P = { ...DIAGONAL_DEFAULT, ...(cur.spec.diagonal || {}) };
+                    const setP = (q) => liveSpec({ ...cur.spec, diagonal: { ...P, ...q } });
+                    return (
+                      <div className="patctl">
+                        <div className="small">Diagonal stripes</div>
+                        <div className="lines" style={{ margin: "2px 0 6px" }}>
+                          {[[1, "One line"], [2, "Two lines"]].map(([n, label]) => <button key={n} className={(P.lines || 2) === n ? "on" : ""} onClick={() => setP({ lines: n })}>{label}</button>)}
+                        </div>
+                        <label className="patrow"><span>Angle<b>{Math.round(P.angle)}°</b></span>
+                          <input type="range" min="-75" max="75" step="1" value={P.angle} onChange={(e) => setP({ angle: +e.target.value })} /></label>
+                        <label className="patrow"><span>Space between stripes<b>{P.spacing.toFixed(2)}"</b></span>
+                          <input type="range" min="0.5" max="2.5" step="0.05" value={P.spacing} onChange={(e) => setP({ spacing: +e.target.value })} /></label>
+                        {(P.lines || 2) === 2 && <label className="patrow"><span>Space between the two lines<b>{P.pair.toFixed(2)}"</b></span>
+                          <input type="range" min="0.06" max="0.6" step="0.01" value={P.pair} onChange={(e) => setP({ pair: +e.target.value })} /></label>}
+                        <label className="patrow"><span>Line width<b>{P.width.toFixed(3)}"</b></span>
+                          <input type="range" min="0.02" max="0.1" step="0.005" value={P.width} onChange={(e) => setP({ width: +e.target.value })} /></label>
+                        <button className="ghost" onClick={() => setP({ ...DIAGONAL_DEFAULT })}>Reset stripes</button>
                       </div>
                     );
                   })()}
