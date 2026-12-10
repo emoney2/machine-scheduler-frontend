@@ -2507,7 +2507,13 @@ function HeadcoverStudioInner() {
     const covers = [...S.products].sort((a, b) => (PORTAL_ORDER.indexOf(a) + 99) % 99 - (PORTAL_ORDER.indexOf(b) + 99) % 99);
     // only what changed since the last save (a redraw for the portal draws everything)
     const old = force ? {} : await readSigsEverywhere(token), sigs = {};
-    list.forEach((d) => { sigs[letters[d.uid]] = picSig(d) + pagesOf(d).map((x) => `${x.spec.product}:${picSig(x)}`).join("") + (d.wants ? `|${d.wants.map((w) => w.product).join(",")}${d.wantsAll ? "+" : ""}` : ""); });
+    // a design with product pages (Fairway, Blade… tabs) folds them into one short fingerprint: Drive cuts a long one
+    // off, so it never matched and that design redrew every product on every save
+    const shortSig = (t) => { let h = 2166136261; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return "p" + (h >>> 0).toString(36) + t.length.toString(36); };
+    list.forEach((d) => {
+      const extra = pagesOf(d).map((x) => `${x.spec.product}:${picSig(x)}`).join("") + (d.wants ? `|${d.wants.map((w) => w.product).join(",")}${d.wantsAll ? "+" : ""}` : "");
+      sigs[letters[d.uid]] = extra ? shortSig(picSig(d) + extra) : picSig(d);
+    });
     let todo = list.filter((d) => old[letters[d.uid]] !== sigs[letters[d.uid]]);
     // nothing changed but the set of designs did (one deleted): the first design's main picture carries the new list
     const onlyList = !todo.length && Object.keys(old).sort().join(",") !== Object.keys(sigs).sort().join(",");
