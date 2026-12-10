@@ -673,7 +673,7 @@ export function camoTextFits(text) { return camoLines(text).every((l) => l.lengt
    changes how that kind of design looks: bump the kind's number (or DRAW_VER for a change to every design) with any
    change to its drawing code or its templates. Anything else (a fix elsewhere in the Studio) leaves them as they are. */
 export const DRAW_VER = 1;
-export const KIND_DRAW_VER = { riveted: 2, number: 3, camotext: 2, pattern: 2, patch: 1 };
+export const KIND_DRAW_VER = { riveted: 2, number: 3, camotext: 2, pattern: 2, patch: 1, diagonal: 2 };
 export const drawVerOf = (kind) => `${DRAW_VER}.${KIND_DRAW_VER[kind] || 1}`;
 export const NUMBER_DEFAULTS = { text: "", size: 1, outline: 0.18, band: true, font: "oldenglish" };   // Old School Number
 // number fonts (all SIL Open Font License): [id, name, font family, file]
@@ -2248,9 +2248,53 @@ export function createStudio({ materials, furs, templates, proofs }) {
   }
   // Diagonal Stripes: groups of one or two thin embroidered lines across the front panel only, at an angle, spaced so
   // the logo sits in the gap between two groups (the lines stop short of it)
+  // the whole cut piece(s) the stripes go on: the pieces inside the flat's outline that the front mask mostly covers,
+  // filled right out to the cut line (the hand-painted front masks stop short of the edges, which left gaps in the lines)
+  function diagonalMask(T0) {
+    if (T0._diagMask) return T0._diagMask;
+    const W = T0.w, H = T0.h, front = T0.patternImgs && (T0.patternImgs.marks || T0.patternImgs.front);   // range finder: the flap too
+    const c = makeCanvas(W, H), x = c.getContext("2d");
+    if (!T0.frameImg || !front) return (T0._diagMask = front || null);
+    x.drawImage(T0.frameImg, 0, 0, W, H);
+    const line = x.getImageData(0, 0, W, H).data;
+    x.clearRect(0, 0, W, H); x.drawImage(front, 0, 0, W, H);
+    const fr = x.getImageData(0, 0, W, H).data;
+    const N = W * H, lab = new Int32Array(N), q = new Int32Array(N);   // 0 unvisited, -1 line, -2 outside, >0 piece
+    for (let i = 0; i < N; i++) if (line[i * 4 + 3] > 40) lab[i] = -1;
+    const fill = (seeds, id) => {
+      let h = 0, t = 0, n = 0, hit = 0;
+      seeds.forEach((i) => { if (!lab[i]) { lab[i] = id; q[t++] = i; } });
+      while (h < t) {
+        const i = q[h++]; n++; if (fr[i * 4 + 3] > 128) hit++;
+        const px = i % W;
+        if (px > 0 && !lab[i - 1]) { lab[i - 1] = id; q[t++] = i - 1; }
+        if (px < W - 1 && !lab[i + 1]) { lab[i + 1] = id; q[t++] = i + 1; }
+        if (i >= W && !lab[i - W]) { lab[i - W] = id; q[t++] = i - W; }
+        if (i < N - W && !lab[i + W]) { lab[i + W] = id; q[t++] = i + W; }
+      }
+      return { n, hit };
+    };
+    const edge = [];
+    for (let px = 0; px < W; px++) edge.push(px, N - W + px);
+    for (let py = 0; py < H; py++) edge.push(py * W, py * W + W - 1);
+    fill(edge, -2);
+    const keep = new Set();
+    let id = 1;
+    for (let i = 0; i < N; i++) if (!lab[i]) { const r = fill([i], id); if (r.n > 400 && r.hit / r.n > 0.3) keep.add(id); id++; }
+    if (!keep.size) return (T0._diagMask = front);
+    const out = x.createImageData(W, H);
+    for (let i = 0; i < N; i++) {
+      let on = keep.has(lab[i]);
+      if (!on && lab[i] === -1) { const px = i % W; on = (px > 1 && keep.has(lab[i - 2])) || (px < W - 2 && keep.has(lab[i + 2])) || keep.has(lab[i - 2 * W]) || keep.has(lab[i + 2 * W]); }   // over the cut line
+      if (on || fr[i * 4 + 3] > 128) out.data[i * 4 + 3] = 255;   // and never less than the front mask itself (a piece whose outline doesn't close)
+    }
+    x.clearRect(0, 0, W, H); x.putImageData(out, 0, 0);
+    return (T0._diagMask = c);
+  }
   function drawDiagonal(ctx, T, P, ppi, logoScale) {
     const front = T.patternImgs && T.patternImgs.front;
     if (!front) return;
+    const mask = diagonalMask(T._lo || T) || front;
     const c = makeCanvas(T.w, T.h), x = c.getContext("2d");
     const L = T.logo, cx = L ? L.x + L.w / 2 : T.w / 2, cy = L ? L.y + L.h / 2 : T.h / 2, R = Math.hypot(T.w, T.h);
     const sp = Math.max(0.2, P.spacing || 1.1) * ppi, pair = Math.max(0, P.pair || 0) * ppi, lw = Math.max(1, (P.width || 0.035) * ppi);
@@ -2265,7 +2309,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       const k = (logoScale || 2.2) / 2.2, r = (Math.max(L.w, L.h) * k) / 2 + ppi * 0.12;
       x.globalCompositeOperation = "destination-out"; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill();
     }
-    x.globalCompositeOperation = "destination-in"; x.drawImage(front, 0, 0, T.w, T.h);
+    x.globalCompositeOperation = "destination-in"; x.drawImage(mask, 0, 0, T.w, T.h);
     ctx.save(); ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = Math.max(1, ppi * 0.02); ctx.shadowOffsetY = Math.max(0.5, ppi * 0.01);   // sewn on, a touch raised
     ctx.drawImage(c, 0, 0); ctx.restore();
     c.width = c.height = 0;
@@ -3287,7 +3331,9 @@ export function createStudio({ materials, furs, templates, proofs }) {
     switch (spec.kind) {
       case "quilted": mats = [r[0], r[0], r[0], r[0]]; thread = r[1].hex; quilt = { pattern: "diamond", size: 1, ...(spec.quilt || {}) }; break;
       case "pinstripe": mats = [r[0], r[0], r[0], r[0]]; pinstripe = { gap: 0.4, width: 0.025, ...(spec.pinstripe || {}), color: r[1].hex }; break;
-      case "diagonal": mats = [r[0], r[0], r[0], r[0]]; diagonal = { ...DIAGONAL_DEFAULT, ...(spec.diagonal || {}), colors: [r[1].hex, (r[2] || r[1]).hex] }; break;
+      case "diagonal": mats = [r[0], r[0], r[0], r[0]]; diagonal = { ...DIAGONAL_DEFAULT, ...(spec.diagonal || {}), colors: [r[1].hex, (r[2] || r[1]).hex] };
+        if (/^(Blade|Mid Mallet)$/.test(T.product) && !spec.logoScale) logoScale = (logoScale || 2.2) * 0.62;   // the narrow top: the logo stays on it, clear of the sides
+        break;
       case "exotic": mats = [r[0], r[0], r[0], r[0]]; break;
       case "riveted": mats = [r[0], r[0], r[0], r[0]]; plate = { ...PLATE_DEFAULT, ...(spec.plate || {}), plate: r[1] || NAVY }; break;
       case "perforated": mats = [r[0], r[0], r[0], r[0]]; perf = { ...PERF_DEFAULT, ...(spec.perf || {}), under: r[1] || NAVY, logoScale: spec.logoScale || logoScale || 2.2 }; break;
