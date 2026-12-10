@@ -492,7 +492,20 @@ function OpenDesigns() {
                       ? `Opened since your last save (${d.opensSinceSaved} ${d.opensSinceSaved === 1 ? "time" : "times"})`
                       : d.opens ? "Not opened since your last save" : "Not opened yet"}
                   </div>
-                  {d.opens ? (
+                  {d.log && d.log.length ? (   // the last few things that happened, newest first
+                    <div style={{ marginTop: 6, borderTop: "1px solid #eee", paddingTop: 5 }}>
+                      {d.log.map((e, k) => (
+                        <div key={k} style={{ display: "flex", gap: 6, fontSize: 12, lineHeight: 1.35, color: k ? "#777" : "#333", marginBottom: 2 }}>
+                          <span style={{ flex: "0 0 auto", width: 7, height: 7, borderRadius: 7, marginTop: 5, background: k ? "#ccc" : "#2f6b3a" }} />
+                          <span>
+                            {e.text}
+                            <span style={{ color: "#999" }}>, {whenTime(e.at)}</span>
+                            {e.note ? <i style={{ display: "block", color: "#888" }}>"{e.note}"</i> : null}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : d.opens ? (
                     <div style={S.meta}>
                       Last opened {whenTime(d.lastOpened)}{d.lastBy ? ` by ${d.lastBy}` : ""}
                       {d.opens !== d.opensSinceSaved ? `, ${d.opens} ${d.opens === 1 ? "time" : "times"} in all` : ""}
