@@ -337,6 +337,7 @@ function ClubOrders({ club }) {
 function ClubDesigns({ club }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
+  const [arrange, setArrange] = useState(null);   // design number being put in order
   useEffect(() => {
     axios
       .get(`${API_ROOT}/portal/admin/club/${club.id}/designs`)
@@ -347,6 +348,7 @@ function ClubDesigns({ club }) {
   if (!data) return <p style={S.meta}>Loading their designs</p>;
   if (!data.length) return <p style={S.meta}>No designs sent to this club yet.</p>;
   return (
+    <>
     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 10, marginTop: 10 }}>
       {data.map((d) => (
         <div key={d.number} style={{ border: "1px solid #e6e6e3", borderRadius: 8, padding: 8, fontSize: 13 }}>
@@ -365,9 +367,15 @@ function ClubDesigns({ club }) {
             </div>
           ) : null}
           {d.people && d.people.length > 1 ? <div style={S.meta}>Seen by {d.people.join(", ")}</div> : null}
+          <button style={{ ...S.no, borderColor: "#1f3a2e", color: "#1f3a2e", padding: "4px 10px", fontSize: 13, marginTop: 6 }} onClick={() => setArrange(d.number)}>
+            Arrange designs
+          </button>
         </div>
       ))}
     </div>
+  
+    {arrange ? <ArrangeDesigns clubId={club.id} clubName={club.name} number={arrange} onClose={() => setArrange(null)} /> : null}
+    </>
   );
 }
 
@@ -434,6 +442,7 @@ function AddPerson({ clubId, onAdded }) {
 function OpenDesigns() {
   const [data, setData] = useState(null);
   const [remind, setRemind] = useState(null);   // { design } while the reminder email is open
+  const [arrange, setArrange] = useState(null);   // { design } being put in order
   const [err, setErr] = useState("");
   const [show, setShow] = useState("all");
   const [gone, setGone] = useState(null);   // the design just taken off the list, for Undo
@@ -531,6 +540,9 @@ function OpenDesigns() {
                       </button>
                     </div>
                   ) : d.lastReminded ? <div style={S.meta}>Reminder sent {whenTime(d.lastReminded)}</div> : null}
+                  <button style={{ ...S.no, borderColor: "#1f3a2e", color: "#1f3a2e", padding: "4px 10px", fontSize: 13, marginTop: 6 }} onClick={() => setArrange(d)}>
+                    Arrange designs
+                  </button>
                   {!d.club.people ? <div style={{ ...S.meta, color: "#7a6a1f" }}>No one has signed in yet.</div> : null}
                   {d.club.needsAccount && d.status !== "account" ? <div style={S.meta}>New customer. They fill in shipping, billing and tax when they approve.</div> : null}
                 </>
@@ -545,7 +557,75 @@ function OpenDesigns() {
         })}
       </div>
       {remind ? <ReminderEmail design={remind} onClose={(sent) => { setRemind(null); if (sent) reload(); }} /> : null}
+      {arrange ? <ArrangeDesigns clubId={arrange.club.id} clubName={arrange.club.name} number={arrange.number} onClose={() => setArrange(null)} /> : null}
     </>
+  );
+}
+
+/* Put a design's pages (A, B, C...) in the order the club sees them in their portal: drag a card, or use the arrows. */
+function ArrangeDesigns({ clubId, clubName, number, onClose }) {
+  const [pages, setPages] = useState(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [drag, setDrag] = useState(null);
+  const [moved, setMoved] = useState(false);
+  useEffect(() => {
+    axios
+      .get(`${API_ROOT}/portal/admin/club/${clubId}/design/${encodeURIComponent(number)}/pages`)
+      .then((r) => setPages(r.data.pages))
+      .catch((e) => setErr((e.response && e.response.data && e.response.data.error) || "Couldn't load the designs."));
+  }, [clubId, number]);
+  const move = (from, to) => {
+    if (to < 0 || to >= pages.length || from === to) return;
+    const next = [...pages]; const [x] = next.splice(from, 1); next.splice(to, 0, x);
+    setPages(next); setMoved(true);
+  };
+  const save = async () => {
+    setBusy(true); setErr("");
+    try {
+      await axios.post(`${API_ROOT}/portal/admin/club/${clubId}/design/${encodeURIComponent(number)}/pages`, { letters: pages.map((p) => p.letter) });
+      onClose(true);
+    } catch (e) {
+      setBusy(false);
+      setErr((e.response && e.response.data && e.response.data.error) || "That didn't save. Try again.");
+    }
+  };
+  const box = { position: "fixed", inset: 0, background: "rgba(0,0,0,.35)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: 16 };
+  const card = { background: "#fff", borderRadius: 10, padding: 18, width: "min(900px, 100%)", maxHeight: "90vh", overflow: "auto" };
+  const arrow = { border: "1px solid #ccc", background: "#fff", borderRadius: 6, padding: "2px 8px", cursor: "pointer", fontSize: 14 };
+  return (
+    <div style={box} onClick={(e) => { if (e.target === e.currentTarget && !busy) onClose(false); }}>
+      <div style={card}>
+        <h3 style={{ margin: "0 0 4px" }}>Arrange designs</h3>
+        <div style={S.meta}>{clubName}, {number}. Drag a design to where you want it. This is the order {clubName} sees in their portal.</div>
+        {!pages && !err ? <p style={S.meta}>Loading the designs</p> : null}
+        {pages ? (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 10, marginTop: 12 }}>
+            {pages.map((p, i) => (
+              <div key={p.letter} draggable onDragStart={() => setDrag(i)} onDragEnd={() => setDrag(null)}
+                onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (drag != null) move(drag, i); setDrag(null); }}
+                style={{ border: drag === i ? "2px dashed #1f3a2e" : "1px solid #e6e6e3", borderRadius: 8, padding: 8, fontSize: 13, cursor: "grab", background: "#fff" }}>
+                <div style={{ aspectRatio: "3 / 2", background: "#f4f4f2", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden", marginBottom: 6 }}>
+                  {p.picUrl ? <img src={p.picUrl} alt={p.name} draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} /> : null}
+                </div>
+                <b>{i + 1}. {p.name || `Design ${p.letter}`}</b>
+                <div style={S.meta}>{p.letter}{p.product ? `, ${p.product}` : ""}</div>
+                <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+                  <button style={arrow} disabled={i === 0} onClick={() => move(i, 0)} title="Move to the front">⇤</button>
+                  <button style={arrow} disabled={i === 0} onClick={() => move(i, i - 1)} title="Move earlier">←</button>
+                  <button style={arrow} disabled={i === pages.length - 1} onClick={() => move(i, i + 1)} title="Move later">→</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
+        {err ? <p style={{ ...S.meta, color: "#a13a2a" }}>{err}</p> : null}
+        <div style={{ ...S.row, marginTop: 14 }}>
+          {pages ? <button style={S.yes} disabled={busy || !moved} onClick={save}>{busy ? "Saving" : "Save order"}</button> : null}
+          <button style={{ ...S.no, borderColor: "#bbb", color: "#444" }} disabled={busy} onClick={() => onClose(false)}>Cancel</button>
+        </div>
+      </div>
+    </div>
   );
 }
 
