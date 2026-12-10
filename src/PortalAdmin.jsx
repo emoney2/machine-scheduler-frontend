@@ -485,7 +485,6 @@ function OpenDesigns() {
               {d.club ? (
                 <>
                   <div style={{ ...S.meta, color, fontWeight: 600 }}>{label}</div>
-                  {d.note ? <div style={S.meta}>"{d.note}"</div> : null}
                   {/* since the last save: the version they're looking at now */}
                   <div style={{ ...S.meta, fontWeight: 600, color: d.opensSinceSaved ? "#2f6b3a" : "#a13a2a" }}>
                     {d.opensSinceSaved
@@ -500,7 +499,6 @@ function OpenDesigns() {
                           <span>
                             {e.text}
                             <span style={{ color: "#999" }}>, {whenTime(e.at)}</span>
-                            {e.note ? <i style={{ display: "block", color: "#888" }}>"{e.note}"</i> : null}
                           </span>
                         </div>
                       ))}
