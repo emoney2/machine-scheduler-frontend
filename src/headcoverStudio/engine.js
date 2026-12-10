@@ -673,7 +673,7 @@ export function camoTextFits(text) { return camoLines(text).every((l) => l.lengt
    changes how that kind of design looks: bump the kind's number (or DRAW_VER for a change to every design) with any
    change to its drawing code or its templates. Anything else (a fix elsewhere in the Studio) leaves them as they are. */
 export const DRAW_VER = 1;
-export const KIND_DRAW_VER = { riveted: 2, number: 3, camotext: 2, pattern: 2, patch: 1, diagonal: 3 };
+export const KIND_DRAW_VER = { riveted: 2, number: 3, camotext: 2, pattern: 2, patch: 1, diagonal: 4 };
 export const drawVerOf = (kind) => `${DRAW_VER}.${KIND_DRAW_VER[kind] || 1}`;
 export const NUMBER_DEFAULTS = { text: "", size: 1, outline: 0.18, band: true, font: "oldenglish" };   // Old School Number
 // number fonts (all SIL Open Font License): [id, name, font family, file]
@@ -2291,7 +2291,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     x.clearRect(0, 0, W, H); x.putImageData(out, 0, 0);
     return (T0._diagMask = c);
   }
-  function drawDiagonal(ctx, T, P, ppi, logoScale) {
+  function drawDiagonal(ctx, T, P, ppi) {
     const front = T.patternImgs && T.patternImgs.front;
     if (!front) return;
     const mask = diagonalMask(T._lo || T) || front;
@@ -2305,10 +2305,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       for (let j = 0; j < n; j++) { x.fillStyle = (P.colors || [])[j] || (P.colors || [])[0] || "#c9a45c"; x.fillRect(-R, v0 + j * pair - lw / 2, 2 * R, lw); }
     }
     x.setTransform(1, 0, 0, 1, 0, 0);
-    if (L && LOGO.canvas) {   // clear of the logo
-      const k = (logoScale || 2.2) / 2.2, r = (Math.max(L.w, L.h) * k) / 2 + ppi * 0.12;
-      x.globalCompositeOperation = "destination-out"; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill();
-    }
+    // the lines run right under the logo, no gap around it (Justin, Dec 10)
     x.globalCompositeOperation = "destination-in"; x.drawImage(mask, 0, 0, T.w, T.h);
     ctx.save(); ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = Math.max(1, ppi * 0.02); ctx.shadowOffsetY = Math.max(0.5, ppi * 0.01);   // sewn on, a touch raised
     ctx.drawImage(c, 0, 0); ctx.restore();
@@ -2385,7 +2382,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
         ctx.restore();
       });
     }
-    if (opts.diagonal) drawDiagonal(ctx, T, opts.diagonal, ppi, opts.logoScale);
+    if (opts.diagonal) drawDiagonal(ctx, T, opts.diagonal, ppi);
     // pieces that stay plain leather: repainted after the quilting / pinstripes
     if (T.plainImg && (opts.pinstripe || (T.quiltShadeImg && !opts.stockPrint))) maskFill(ctx, T, T.plainImg, matStyle(ctx, mats[0], ppi), false);
     if (opts.stockPrint) drawStockPrint(ctx, T, opts.stockPrint, ppi);
@@ -2866,7 +2863,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
           if (cw === tways[0][0]) NUMBER_FOR[T.product].slice(0, 1).forEach((n) => specs.push({ tpl: T.id, product: T.product, name: osName(n), design: `${T.product} · ${osName(n)}`, cw, kind: "number",
             roles: [{ label: "Leather", mat: body }, { label: "Number", mat: num }, { label: "Number outline", mat: under }, { label: "Stripe", mat: con }], numberSlot: n, number: { ...NUMBER_DEFAULT, text: n } }));
         }
-        if (cw === tways[0][0] && !/^(Valuables Pouch|Wine Tote)$/.test(T.product)) {   // Diagonal Stripes (Seminole)
+        if (cw === tways[0][0] && !/^(Valuables Pouch|Wine Tote|Barrel)$/.test(T.product)) {   // Diagonal Stripes (Seminole); not on the barrel
           const P = picks.map(smoothFor), body = P.reduce((b, m) => (lum(m.rgb) < lum(b.rgb) ? m : b), P[0]);
           const rest = P.filter((m) => m !== body && dE(m.rgb, body.rgb) > 30);
           const l1 = rest[0] || (isLight(body) ? NAVY : WHITE), l2 = rest[1] || l1;
