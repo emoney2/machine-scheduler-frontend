@@ -3759,7 +3759,9 @@ function HeadcoverStudioInner() {
         </div>
       )}
 
-      {notify && (
+      {/* while the save waits for a folder pick, the email box steps aside (it sat on top of the picker, and its
+          Cancel is off while sending, so the save could never finish); it comes back once the folder is picked */}
+      {notify && !(save && save.state === "choose") && (
         <div className="modal" onClick={(e) => { if (e.target.classList.contains("modal") && !notify.sending) setNotify(null); }}>
           <div className="box custombox notify-box">
             <h3>{notify.kind === "changes" ? "Save and email the new version" : "Save and email them"}</h3>
