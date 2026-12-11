@@ -26,8 +26,22 @@ async function customArtFlat(C) {
  * @param {number} dpi      300 = the size of the Photoshop flats
  * @returns {Promise<Blob>} PNG stamped with its dpi
  */
+// a main + secondary logo design laid out on another product: drawn from the uploaded art at print size
+async function autoArtFlat(spec, dpi) {
+  const C = spec.custom || {}, S = await studio();
+  const src = await customArtFlat({ fileId: C.auto.from });   // the full-size uploaded layout
+  const bmp = await createImageBitmap(src);
+  S.setCustomArt(C.auto.from, bmp);
+  const flat = await S.autoFlat(spec, dpi);
+  if (!flat) throw new Error(`This art couldn't be laid out on the ${spec.product}.`);
+  const blob = await canvasToBlob(flat);
+  flat.width = flat.height = 0;
+  return pngWithDpi(blob, dpi);
+}
+
 export async function rebuildFlat(common, recipe, dpi = 300) {
   if (!common || !recipe || !recipe.spec) throw new Error("This design has no studio recipe.");
+  if (recipe.spec.kind === "custom" && recipe.spec.custom && recipe.spec.custom.auto) return autoArtFlat(recipe.spec, dpi);
   if (recipe.spec.kind === "custom") return customArtFlat(recipe.spec.custom || {});
   const S = await studio();
   if (!common.logoDataUrl) throw new Error("The studio logo is missing from this PDF.");
@@ -58,7 +72,11 @@ const SAME_KEYS_SKIP = new Set(["tpl", "product", "design", "name", "roles", "ki
 export async function recipeForProduct(common, recipe, product, settings) {
   if (!recipe || !recipe.spec) return null;
   if (recipe.spec.product === product) return recipe;
-  if (recipe.spec.kind === "custom") return null;   // custom art is drawn for one product
+  if (recipe.spec.kind === "custom") {   // main + secondary logo art: laid out on the product by the studio's rules
+    const S = await studio();
+    const sp = S.autoSpecFor(recipe.spec, product);
+    return sp ? { ...recipe, spec: sp } : null;
+  }
   const S = await studio();
   if (common.logoDataUrl) await S.restoreLogo(await dataUrlToBlob(common.logoDataUrl));
   S.setLogoColors(common.logoMap || []);

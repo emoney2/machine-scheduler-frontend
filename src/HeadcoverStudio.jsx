@@ -539,6 +539,7 @@ function HeadcoverStudioInner() {
   const [designNo, setDesignNo] = useState(null);      // the session's design number (D1042): open it again on any device
   const [openNo, setOpenNo] = useState("");
   const [orders, setOrders] = useState({});            // design letter -> order # (designs that became orders)
+  const [artKind, setArtKind] = useState(null);       // the current custom design's art: { id, ok, kind, reason } (main + secondary logo, or full art)
   const [addProd, setAddProd] = useState(null);       // "Add products" pop-up: { uid, options: [{product, spec|null}], sel: [] }
   const [designList, setDesignList] = useState(null);  // the Designs list (saved design projects)
   const [designQuery, setDesignQuery] = useState("");
@@ -965,7 +966,19 @@ function HeadcoverStudioInner() {
   }, [oneColor, furId, logoSize, logoView, !!logoEdit]);
 
   const cur = designs[idx] || null;
-  const tvCanvas = cur ? (flatView && cur.flat ? cur.flat : cur.canvas) : null;
+  // custom art: is it a main + secondary logo layout the studio can put on the other products by itself?
+  const artSrcKey = cur && cur.spec.kind === "custom" && cur.spec.custom && !(S && S.isNeedlepoint(cur.spec.product))
+    ? `${cur.spec.custom.auto ? cur.spec.custom.auto.from : cur.spec.custom.fileId}|${JSON.stringify(cur.spec.custom.auto ? cur.spec.custom.auto.fromFit : cur.spec.custom.fit)}` : "";
+  useEffect(() => {
+    if (!artSrcKey || !S || !cur) return undefined;
+    let gone = false;
+    const id = artSrcKey.split("|")[0];
+    const t = setTimeout(() => {
+      S.describeCustom(cur.spec).then((r) => { if (!gone && (r.ok || r.reason !== "loading")) setArtKind({ id, ...r }); }).catch(() => {});
+    }, 300);
+    return () => { gone = true; clearTimeout(t); };
+  }, [artSrcKey, S]);
+  const tvCanvas =cur ? (flatView && cur.flat ? cur.flat : cur.canvas) : null;
   /* Instant on the TV: each design's TV picture is sent ahead (the one on screen first, then its neighbours), and a
      swipe only says "show this one". A picture is known by a key that changes whenever what it shows changes. */
   const tvSentKeys = useRef(new Set());
@@ -1108,7 +1121,8 @@ function HeadcoverStudioInner() {
   };
   // after reopening a session: fetch the art the custom designs need before drawing them
   const loadCustomArtFor = async (list) => {
-    const ids = [...new Set(list.filter((d) => d.spec && d.spec.kind === "custom" && d.spec.custom?.fileId && !S.customArt(d.spec.custom.fileId)).map((d) => d.spec.custom.fileId))];
+    const srcId = (C) => (C.auto ? C.auto.from : C.fileId);   // a page laid out from another product's art needs that art
+    const ids = [...new Set(list.filter((d) => d.spec && d.spec.kind === "custom" && d.spec.custom && srcId(d.spec.custom) && !S.customArt(srcId(d.spec.custom))).map((d) => srcId(d.spec.custom)))];
     await Promise.all(ids.map(async (id) => {
       try {
         const r = await axios.get(`${API_ROOT}/headcover-studio/custom-art/${id}?preview=1`, { responseType: "blob", withCredentials: true });
@@ -1129,6 +1143,12 @@ function HeadcoverStudioInner() {
     return sp;
   };
   const sameDesignFor = async (src, p, ctx) => {   // this design on product p, or null when the plan has no match
+    if (src.kind === "custom") {   // main + secondary logo art is laid out on the product; anything else stays on request
+      const sp = S.autoSpecFor(src, p);
+      if (!sp) return null;
+      const ck = await S.autoCheck(src, p).catch(() => ({ ok: false }));
+      return ck.ok ? sp : null;
+    }
     const plan = await S.plan({ slots: ctx ? ctx.slots : slots, swapped: ctx ? ctx.swapped : swapped, products: [p], variant: 0 });
     const same = (x) => x.kind === src.kind && (src.kind !== "quilted" || (x.quilt && src.quilt && x.quilt.pattern === src.quilt.pattern))
       && (!["stockcamo", "camotext"].includes(src.kind) || x.name === src.name);
@@ -1180,7 +1200,7 @@ function HeadcoverStudioInner() {
       base = nb;
       for (const p of prods) {
         if (res.some((d) => d.letter === L && d.spec.product === p)) continue;
-        const sp = base.spec.kind === "custom" ? null : await sameDesignFor(base.spec, p, ctx);
+        const sp = await sameDesignFor(base.spec, p, ctx);
         if (!sp) { missing.push(`${L} ${p}`); continue; }
         const v = { uid: uid(), spec: sp, orig: sp, locked: !!base.locked, letter: L, variant: true, follow: true, followSig: specSig(sp), baseSig: specSig(base.spec) };
         const last = res.reduce((at, d, i) => (d.letter === L ? i : at), -1);
@@ -1228,8 +1248,8 @@ function HeadcoverStudioInner() {
   const openAddProducts = async () => {
     if (!cur || !S) return;
     const src = cur.spec;
-    if (src.kind === "custom") return showToast("Custom art is drawn for one product. Add it again with + Custom design.");
-    setAddProd({ uid: cur.uid, options: null, sel: [] });
+    if (src.kind === "custom" && S.isNeedlepoint(src.product)) return showToast("Needlepoint art is drawn for one product.");
+    setAddProd({ uid: cur.uid, options: null, sel: [], custom: src.kind === "custom" });
     const options = [];
     for (const p of S.products) {
       if (p === src.product) continue;
@@ -1592,6 +1612,26 @@ function HeadcoverStudioInner() {
       );
     }
     const C = cur.spec.custom || {}, F = C.fit || { x: 0, y: 0, w: 100, rot: 0 }, T = S.templates.find((t) => t.id === cur.spec.tpl) || { w: 1000, h: 1000 };
+    const kindNow = artKind && artKind.id === (C.auto ? C.auto.from : C.fileId) ? artKind : null;
+    const kindBox = (
+      <div className="shapebox">
+        <b>{!kindNow ? "Reading the art…" : kindNow.ok ? (kindNow.kind === "main+secondary" ? "Main + secondary logo design" : "Main logo design") : "Full custom art"}</b>
+        <div className="small">{!kindNow ? "" : kindNow.ok
+          ? "The studio lays this out on the Driver, Fairway, Hybrid, Mallet, Center Shaft Mallet, Blade and Mid Mallet by itself (main logo, secondary logo and leather by the house rules)."
+          : kindNow.reason === "full" ? "The art covers the cover (a drawing, painting or pattern), so other products stay on request." : "Other products stay on request."}</div>
+        {kindNow && kindNow.ok && !C.auto && <div className="lines" style={{ marginTop: 6 }}><button onClick={openAddProducts}>Add to other products</button></div>}
+      </div>
+    );
+    if (C.auto) return (
+      <div className="patctl">
+        {kindBox}
+        <div className="small" style={{ marginTop: 6 }}>Laid out automatically from the {C.auto.fromProduct} art ({C.file || "uploaded file"}). Change the {C.auto.fromProduct} page (art, fit) and this page follows.</div>
+        <div className="lines" style={{ margin: "4px 0 8px" }}>
+          {Object.entries(ART_STATUS).map(([k, n]) => <button key={k} className={(C.status || "sketch") === k ? "on" : ""} onClick={() => setCustom({ status: k })}>{n}</button>)}
+        </div>
+        <textarea value={C.note || ""} placeholder="Notes for this product" rows={3} style={{ width: "100%" }} onChange={(e) => setCustom({ note: e.target.value })} />
+      </div>
+    );
     const sl = (label, val, min, max, step, on, fmt) => (
       <label className="patrow" key={label}><span>{label}<b>{fmt(val)}</b></span>
         <input type="range" min={min} max={max} step={step} value={val} onChange={(e) => on(+e.target.value)} /></label>
@@ -1599,6 +1639,7 @@ function HeadcoverStudioInner() {
     return (
       <div className="patctl">
         <div className="small">Custom art · {C.file || "uploaded file"}{C.w ? ` · ${C.w}×${C.h}px, ${C.dpi} dpi` : ""}</div>
+        {kindBox}
         <div className="lines" style={{ margin: "4px 0 8px" }}>
           {Object.entries(ART_STATUS).map(([k, n]) => <button key={k} className={(C.status || "sketch") === k ? "on" : ""} onClick={() => setCustom({ status: k })}>{n}</button>)}
         </div>
@@ -2553,7 +2594,6 @@ function HeadcoverStudioInner() {
     const need = {};   // letter -> products to draw
     list.forEach((d) => {
       const L = letters[d.uid];
-      if (d.spec.kind === "custom") { need[L] = old[L] !== sigs[L] ? [d.spec.product] : []; return; }
       need[L] = prodsFor(d).filter((p) => {
         const have = had.pics[`${L}|${p}`];
         if (have === psigOf(d, p)) return false;   // this product's picture is current
@@ -2582,8 +2622,8 @@ function HeadcoverStudioInner() {
         if (own) { const u = await unparked(own); if (u.canvas) page = await pageWithHowMade(u.spec, u.canvas, u.flat, u.outside);
           else { const r = await S.renderSpec(own.spec, optsFor(own.spec)); if (r && r.canvas) { page = await pageWithHowMade(own.spec, r.canvas, r.flat, r.outside); r.canvas.width = r.canvas.height = 0; if (r.flat) r.flat.width = r.flat.height = 0; } } }
         else if (p === src.product) { const u = await unparked(d); if (u.canvas) page = await pageWithHowMade(u.spec, u.canvas, u.flat, u.outside); }
-        else if (src.kind !== "custom") {
-          const spec = await sameDesignFor(src, p);
+        else {
+          const spec = await sameDesignFor(src, p);   // custom art: null unless it's a main + secondary logo layout
           const r = spec ? await S.renderSpec(spec, optsFor(spec)) : null;
           if (r && r.canvas) {
             page = await pageWithHowMade(spec, r.canvas, r.flat, r.outside);
@@ -2592,7 +2632,7 @@ function HeadcoverStudioInner() {
         }
         if (!page) return null;
         const pic = { letter, product: p, base: p === src.product, custom: src.kind === "custom", name: designTitle(src), blob: await toJpeg(page),
-          psig: src.kind === "custom" ? "" : psigOf(d, p),
+          psig: psigOf(d, p),
           ...(onlyFor(d) ? { only: onlyFor(d) } : {}) };   // the portal shows this design on these products only
         page.width = page.height = 0;
         return pic;
@@ -2612,7 +2652,7 @@ function HeadcoverStudioInner() {
       for (const [di, d] of todo.entries()) {
         if (onStep) onStep(todo.length + di + 1, steps);
         setPortalQ({ club: name, drawn: todo.length + di, total: steps, drawing: true, queued, todo: todo.length, of: list.length });
-        if (d.spec.kind === "custom") continue;
+        if (d.spec.kind === "custom" && S.isNeedlepoint(d.spec.product)) continue;
         const pics = [];
         for (const p of need[letters[d.uid]].filter((x) => x !== d.spec.product)) { const pic = await draw(d, p); if (pic) pics.push(pic); }
         await queue(pics, sigs[letters[d.uid]]);
@@ -3876,11 +3916,13 @@ function HeadcoverStudioInner() {
         <div className="modal" onClick={(e) => { if (e.target.classList.contains("modal")) setAddProd(null); }}>
           <div className="box custombox">
             <h3>Add this design on other products</h3>
-            <div className="small">Same style, colours and settings, as new pages right after this one. Products this design isn't made on are greyed out.</div>
+            <div className="small">{addProd.custom
+              ? "The logos laid out on each product by the house rules, as new pages right after this one. Products the art can't go on by itself are greyed out: those stay on request."
+              : "Same style, colours and settings, as new pages right after this one. Products this design isn't made on are greyed out."}</div>
             {!addProd.options ? <div className="small" style={{ padding: "16px 0" }}>Checking the products…</div> : (
               <div className="lines" style={{ margin: "12px 0", flexWrap: "wrap" }}>
                 {addProd.options.map((o) => (
-                  <button key={o.product} disabled={!o.spec} className={addProd.sel.includes(o.product) ? "on" : ""} title={o.spec ? "" : `This design isn't made on the ${o.product}`}
+                  <button key={o.product} disabled={!o.spec} className={addProd.sel.includes(o.product) ? "on" : ""} title={o.spec ? "" : addProd.custom ? `On request: this art isn't laid out on the ${o.product} by itself` : `This design isn't made on the ${o.product}`}
                     onClick={() => setAddProd((v) => ({ ...v, sel: v.sel.includes(o.product) ? v.sel.filter((x) => x !== o.product) : [...v.sel, o.product] }))}>{o.product}</button>
                 ))}
               </div>

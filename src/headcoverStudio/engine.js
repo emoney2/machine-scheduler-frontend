@@ -12,6 +12,7 @@
  *   - customers see the 3D proof; the flat layout is only shown in the lightbox
  */
 
+import { makeLogoLayout, AUTO_PRODUCTS, isAutoId } from "./logoLayout";
 import { oilPaintAsync, OIL_DEFAULT } from "./oilpaint";
 
 const { DecompressionStream, DOMMatrix } = window;
@@ -673,7 +674,7 @@ export function camoTextFits(text) { return camoLines(text).every((l) => l.lengt
    changes how that kind of design looks: bump the kind's number (or DRAW_VER for a change to every design) with any
    change to its drawing code or its templates. Anything else (a fix elsewhere in the Studio) leaves them as they are. */
 export const DRAW_VER = 1;
-export const KIND_DRAW_VER = { riveted: 2, number: 3, camotext: 2, pattern: 2, patch: 1, diagonal: 4 };
+export const KIND_DRAW_VER = { riveted: 2, number: 3, camotext: 2, pattern: 2, patch: 1, diagonal: 4, custom: 2 };   // custom 2: main + secondary logo designs on every product (Dec 11)
 export const drawVerOf = (kind) => `${DRAW_VER}.${KIND_DRAW_VER[kind] || 1}`;
 export const NUMBER_DEFAULTS = { text: "", size: 1, outline: 0.18, band: true, font: "oldenglish" };   // Old School Number
 // number fonts (all SIL Open Font License): [id, name, font family, file]
@@ -3274,6 +3275,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     return cl.sort((a, b) => b.n - a.n).filter((c) => c.n / px.length > 0.06).slice(0, 4).map((c) => ({ hex: rgbToHex(c.rgb.map(Math.round)), share: c.n / px.length }));
   }
   async function renderCustom(T, P, spec, fur, flatDpi) {
+    if (spec.custom && spec.custom.auto && !customArt(spec.custom.fileId)) await LL.ensureAutoArt(spec);   // laid out from another product's art
     const C = spec.custom || {}, img = customArt(C.fileId);
     const art = makeCanvas(T.w, T.h), ax = art.getContext("2d");
     // designs placed before the exact fit (fit never moved by hand, art on the template canvas): line up exactly now
@@ -3298,6 +3300,8 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const canvas = P ? renderProof(P, flat, fur, null, furMaskOf(T, flat)) : flat;
     return { flat, canvas, proof: canvas, outside };
   }
+  // main + secondary logo designs: the same art laid out on the other products (logoLayout.js)
+  const LL = makeLogoLayout({ templates, loadTemplateAssets, patternInside, customArt, setCustomArt, fitCustomArt, drawCustomArt, customTemplate, makeCanvas });
   async function renderFlat(spec, opts, dpi = 300) {
     return renderSpec(spec, { ...opts, flatDpi: dpi });
   }
@@ -3669,6 +3673,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     loadBlob, processLogo, eraseAt, undoErase, resetLogo, nearest, generate, sheet,
     plan, renderSpec, renderFlat, restoreLogo, makeAltLogo, altLogoColors, matById, toneMark,
     setCustomArt, customArt, customTemplate, customProducts, NEEDLEPOINT, isNeedlepoint, fitCustomArt, customShapeOf, customArtColors,
+    autoSpecFor: LL.autoSpecFor, autoCheck: LL.autoCheck, describeCustom: LL.describeCustom, ensureAutoArt: LL.ensureAutoArt, autoFlat: LL.autoFlat, isAutoId, AUTO_PRODUCTS,
     // Riveted Plate: the plate's cut file (outline + rivet holes)
     async plateCutFile(spec) {
       const T = templates.find((t) => t.id === spec.tpl); if (!T) return null;
