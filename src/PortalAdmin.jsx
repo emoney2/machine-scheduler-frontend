@@ -533,7 +533,7 @@ function OpenDesigns() {
                   {d.remind ? (
                     <div style={{ marginTop: 6 }}>
                       <div style={{ ...S.meta, color: "#9a5a00", fontWeight: 600 }}>
-                        {d.remind === "unopened" ? "Not opened in a week" : "No answer in a week"}
+                        {d.remind === "unopened" ? "Not opened in 5 days" : "No answer in 5 days"}
                       </div>
                       <button style={{ ...S.yes, padding: "5px 10px", fontSize: 13, marginTop: 4 }} onClick={() => setRemind(d)}>
                         Send reminder
