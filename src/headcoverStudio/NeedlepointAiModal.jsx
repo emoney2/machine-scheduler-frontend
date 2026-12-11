@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import axios from "axios";
+import NumberThreads, { useMyDmcChart } from "./NumberThreads";
 
 /* Logo to needlepoint: the AI charts the logo on a blank stitch grid (3 drafts, about a penny each), the server
-   snaps every square to the grid and to DMC threads, and the draft picked here opens in the Needlepoint Studio
-   as a logo layer on a new belt or key fob, ready to touch up. */
+   snaps every square to the grid, and colors close to a thread on the shop's own DMC chart come pre-numbered.
+   The draft picked here has every color numbered (NumberThreads, which also adds new numbers to the chart), then
+   opens in the Needlepoint Studio as a logo layer on a new belt or key fob, ready to touch up. */
 
 const BACKGROUNDS = [
   { code: "939", name: "Navy Blue Very Dark", hex: "#1B2853" },
@@ -123,9 +125,9 @@ function Draft({ opt, bg, onPick }) {
     }));
   }, [opt, bg]);
   return (
-    <button className="npai-draft" onClick={onPick} title="Open this draft in the Needlepoint Studio">
+    <button className="npai-draft" onClick={onPick} title="Pick this draft and number its colors">
       <canvas ref={ref} style={{ maxWidth: "100%", imageRendering: "pixelated", display: "block" }} />
-      <span className="small">{opt.palette.map((p) => p.code).join(" · ")}</span>
+      <span className="small">{opt.palette.map((p) => p.code || "?").join(" · ")}</span>
     </button>
   );
 }
@@ -143,6 +145,8 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
   const [src, setSrc] = useState(null);       // the logo as a canvas
   const [parts, setParts] = useState([]);     // its separate pieces, when it has more than one
   const [use, setUse] = useState([]);         // which pieces the AI charts
+  const [numbering, setNumbering] = useState(null);   // the picked draft, while its colors get their DMC numbers
+  const [chart, setChart] = useMyDmcChart(apiRoot);
 
   useEffect(() => {
     if (file) { const u = URL.createObjectURL(file); setPreview(u); return () => URL.revokeObjectURL(u); }
@@ -178,7 +182,7 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
   const toggle = (i) => { setUse((u) => u.map((v, k) => (k === i ? !v : v))); setDrafts(null); };
 
   const make = async () => {
-    setErr(""); setDrafts(null);
+    setErr(""); setDrafts(null); setNumbering(null);
     const blob = await logoBlob();
     if (!blob) { setErr(parts.length ? "Tick at least one part of the logo." : "Add the club's logo first."); return; }
     setBusy(true);
@@ -202,17 +206,30 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
     } finally { setBusy(false); }
   };
 
-  const pick = (opt) => (forHeadcover ? onHeadcover(opt) : asLayer ? onLayer(npAiLayerClip(opt, drafts.product, club)) : onOpen(npAiPackage(opt, drafts.product, bg, club)));
+  const finish = (opt) => (forHeadcover ? onHeadcover(opt) : asLayer ? onLayer(npAiLayerClip(opt, drafts.product, club)) : onOpen(npAiPackage(opt, drafts.product, bg, club)));
+
+  const pick = (opt) => setNumbering(opt);
+  const bgHex = forHeadcover ? "#E9E6E0" : bg.hex;
+
+  if (numbering) return (
+    <div className="modal">
+      <div className="box npai">
+        <h3>Number the threads</h3>
+        <NumberThreads apiRoot={apiRoot} opt={numbering} bg={bgHex} chart={chart} setChart={setChart}
+          onBack={() => setNumbering(null)} onDone={finish} />
+      </div>
+    </div>
+  );
 
   return (
     <div className="modal">
       <div className="box npai">
         <h3>{forHeadcover ? "Needlepoint logo for headcovers" : "Logo to needlepoint"}</h3>
         <div className="small" style={{ marginBottom: 10 }}>{forHeadcover
-          ? "The AI charts the logo three ways, 38 stitches wide (2\"), in DMC threads. Pick one to touch up, then put it on the headcovers."
+          ? "The AI charts the logo three ways, 38 stitches wide (2\"). Pick one, give each color its DMC number, touch it up, then put it on the headcovers."
           : asLayer
-          ? "The AI charts the logo three ways on the stitch grid, in DMC threads. Pick one and it's added to the design you have open as a new logo layer."
-          : "The AI charts the logo three ways on the stitch grid, in DMC threads. Pick one and it opens in the Needlepoint Studio to touch up."}</div>
+          ? "The AI charts the logo three ways on the stitch grid. Pick one, give each color its DMC number, and it's added to the design you have open as a new logo layer."
+          : "The AI charts the logo three ways on the stitch grid. Pick one, give each color its DMC number, and it opens in the Needlepoint Studio to touch up."}</div>
         <div className="row" style={{ gap: 12, alignItems: "center", flexWrap: "wrap" }}>
           <div className="npai-logo">{preview ? <img src={preview} alt="" /> : <span className="small">No logo yet</span>}</div>
           <div>

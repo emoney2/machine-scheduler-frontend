@@ -7,10 +7,29 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Anton&family=Bebas+Neue&family=Lobster&family=Montserrat:wght@700&family=Oswald:wght@600&family=Playfair+Display:wght@700&family=Raleway:wght@700&family=Roboto+Condensed:wght@700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/needlepoint/app.css?v=5" />
+    <link rel="stylesheet" href="/needlepoint/app.css?v=6" />
   </head>
   <body class="bg-ink-950 text-ink-100">
     <div id="root"></div>
-    <script type="module" src="/needlepoint/app.js?v=5"></script>
+    <script>
+      /* The shop's own DMC chart (screen colors matched to the real threads) loads first, so prebuilt patterns
+         like the tri-color camos show those colors. If it can't load in 2.5 seconds the Studio opens anyway. */
+      (function () {
+        var q = new URLSearchParams(location.search);
+        var api = q.get("api") || location.origin + "/api/needlepoint";
+        var started = false;
+        function start() {
+          if (started) return; started = true;
+          var s = document.createElement("script"); s.type = "module"; s.src = "/needlepoint/app.js?v=6";
+          document.body.appendChild(s);
+        }
+        setTimeout(start, 2500);
+        fetch(api + "/dmc", { credentials: "include" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+          var m = {};
+          ((d && d.threads) || []).forEach(function (t) { m[String(t.code)] = t.hex; });
+          window.__JR_DMC_CHART__ = m;
+        }).catch(function () {}).then(start);
+      })();
+    </script>
   </body>
 </html>

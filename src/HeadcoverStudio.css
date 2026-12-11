@@ -542,3 +542,13 @@
 .hcs .prodtabs .pt-note { font-size: 12px; color: #555; font-style: italic; }
 .hcs .review.land .rv-meta .prodtabs { flex: none; margin: 0; }
 .hcs .editor .prodtabs-tip { margin: -2px 0 10px; color: #a15c00; }
+/* Number the threads (AI needlepoint drafts) and the shop's own DMC chart */
+.hcs .npnum-main{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+.hcs .npnum-preview{border:1px solid var(--line);border-radius:10px;padding:6px;background:#fff;max-width:100%}
+.hcs .npnum-list{flex:1;min-width:240px;display:flex;flex-direction:column;gap:8px}
+.hcs .npnum-row{display:flex;gap:10px;align-items:center;padding:8px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.hcs .npnum-sw{width:44px;height:44px;border-radius:8px;border:1px solid rgba(0,0,0,.25);flex:0 0 auto;position:relative;cursor:pointer;display:inline-block;overflow:hidden}
+.hcs .npnum-sw input[type=color]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border:0;padding:0}
+.hcs .npnum-code{width:110px;font-size:16px;font-weight:700;padding:6px 8px}
+.hcs .npnum-note{margin-top:4px;color:#555}
+.hcs .nplogo-new{display:flex;gap:8px;align-items:center;margin-top:8px}

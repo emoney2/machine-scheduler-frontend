@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import axios from "axios";
+import { useMyDmcChart, saveDmcThreads, dmcKey } from "./NumberThreads";
 
 /* Headcover needlepoint logo: the logo stitched on its own (no background), 38 stitches wide (2" at about 19 stitches
    an inch), as tall as the logo needs. Touch up the AI draft here, then "Use on headcovers" puts it on every cover in
@@ -78,14 +78,12 @@ export default function NeedlepointLogoEditor({ apiRoot, start, title, onUse, on
   const [cur, setCur] = useState(0);
   const [tool, setTool] = useState("paint");   // paint | erase | fill | pick
   const [hist, setHist] = useState([]); const [redo, setRedo] = useState([]);
-  const [dmc, setDmc] = useState(null); const [pickOpen, setPickOpen] = useState(false); const [q, setQ] = useState("");
+  const [chart, setChart] = useMyDmcChart(apiRoot); const dmc = chart ? chart.threads : null;   // only the threads on the shop's own chart
+  const [pickOpen, setPickOpen] = useState(false); const [q, setQ] = useState("");
+  const [newHex, setNewHex] = useState("#808080"); const [saving, setSaving] = useState(false);
   const cv = useRef(null), drawing = useRef(false), stroke = useRef(null);
   const rows = cells.length, cols = cells[0].length;
   const cell = Math.max(6, Math.min(18, Math.floor(Math.min(640 / cols, 520 / rows))));
-
-  useEffect(() => {
-    axios.get(`${apiRoot}/needlepoint/dmc`, { withCredentials: true }).then((r) => setDmc(r.data.threads || [])).catch(() => setDmc([]));
-  }, [apiRoot]);
 
   useEffect(() => {
     const c = cv.current; if (!c) return;
@@ -143,6 +141,20 @@ export default function NeedlepointLogoEditor({ apiRoot, start, title, onUse, on
     const t = q.trim().toLowerCase(); if (!dmc) return [];
     return dmc.filter((d) => !t || String(d.code).toLowerCase().startsWith(t) || d.name.toLowerCase().includes(t)).slice(0, 120);
   }, [dmc, q]);
+  // a DMC number typed that isn't on the chart yet: give it a color here and it's added to the chart
+  const newCode = useMemo(() => {
+    const k = dmcKey(q); if (!k || !chart || !chart.names[k]) return null;
+    return chart.threads.some((t) => dmcKey(t.code) === k) ? null : { code: k, name: chart.names[k] };
+  }, [q, chart]);
+  const addNew = async () => {
+    if (!newCode) return; setSaving(true);
+    try {
+      const threads = await saveDmcThreads(apiRoot, [{ code: newCode.code, name: newCode.name, hex: newHex }]);
+      setChart((c) => ({ ...c, threads }));
+      const t = { code: newCode.code, name: newCode.name, hex: newHex.toUpperCase() };
+      if (pickOpen === "swap") swapThread(t); else addThread(t);
+    } catch (e) { /* stays open to try again */ } finally { setSaving(false); }
+  };
 
   const download = () => {
     const c = chartPng(cells, palette, title || "Needlepoint logo");
@@ -191,12 +203,21 @@ export default function NeedlepointLogoEditor({ apiRoot, start, title, onUse, on
                 <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="DMC number or color name" />
                 <div className="nplogo-pick-list">
                   {!dmc && <div className="small">Loading threads…</div>}
+                  {dmc && !found.length && !newCode && <div className="small" style={{ gridColumn: "1 / -1" }}>{dmc.length ? "No thread on your chart matches. Type a DMC number to add it." : "Your DMC chart is empty. Type a DMC number to add it, or number the colors of an AI logo."}</div>}
                   {found.map((t) => (
                     <button key={t.code} title={`DMC ${t.code} ${t.name}`} onClick={() => (pickOpen === "swap" ? swapThread(t) : addThread(t))}>
                       <span className="sw" style={{ background: t.hex }} /><span className="small">{t.code}</span>
                     </button>
                   ))}
                 </div>
+                {newCode && (
+                  <div className="nplogo-new">
+                    <label className="npnum-sw" style={{ background: newHex, width: 28, height: 28 }} title="Pick the color that matches the thread">
+                      <input type="color" value={newHex} onChange={(e) => setNewHex(e.target.value)} />
+                    </label>
+                    <button disabled={saving} onClick={addNew}>{saving ? "Saving…" : `Add DMC ${newCode.code} ${newCode.name} to your chart`}</button>
+                  </div>
+                )}
               </div>
             )}
           </div>
