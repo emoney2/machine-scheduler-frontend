@@ -26,6 +26,7 @@ function schedulerCardEqual(prev, next) {
   if (prev.conflictSig !== next.conflictSig) return false;
   if (prev.threadInventoryStatus !== next.threadInventoryStatus) return false;
   if (prev.materialInventoryStatus !== next.materialInventoryStatus) return false;
+  if (!!prev.draftAttempted !== !!next.draftAttempted) return false;
   const a = prev.job;
   const b = next.job;
   if (a === b) return true;
@@ -65,6 +66,25 @@ function formatStitchCountK(job) {
   if (!Number.isFinite(raw) || raw <= 0) return null;
   const k = Math.ceil(raw / 1000);
   return `${k}K`;
+}
+
+/** Little gold needle: Claude has attempted this job's digitizing (####_draft.EMB in its folder). */
+function GoldNeedle() {
+  return (
+    <span title="Claude drafted the digitizing" style={{ display: 'inline-flex', flexShrink: 0 }}>
+      <svg width="16" height="17" viewBox="0 0 16 17" style={{ display: 'block' }} aria-label="Draft attempted">
+        <defs>
+          <linearGradient id="jrcoNeedleGold" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#f8dc7a" />
+            <stop offset="1" stopColor="#b8860b" />
+          </linearGradient>
+        </defs>
+        <path d="M12.2 1.2 C13.3 2 13.1 3.3 12.4 4 L2.4 15.2 L1.2 15.8 L1.6 14.5 L10.6 2.2 C11.1 1.5 11.6 0.9 12.2 1.2 Z" fill="url(#jrcoNeedleGold)" stroke="#7a5c05" strokeWidth="0.45" />
+        <path d="M11.55 2.1 L12.05 2.55 L11.2 3.55 L10.7 3.1 Z" fill="#fff" />
+        <path d="M11.9 2.3 C14.6 1.2 15.4 4.6 13 6.2 C11 7.6 13.6 9.4 15.2 8.6" fill="none" stroke="#d4a017" strokeWidth="0.8" strokeLinecap="round" />
+      </svg>
+    </span>
+  );
 }
 
 export default function Section9(props) {
@@ -118,6 +138,21 @@ export default function Section9(props) {
     machine4: { title: 'Machine 4', headCount: 6, jobs: [] },
     machine5: { title: 'Machine 5', headCount: 6, jobs: [] },
   };
+
+  // Orders with a Claude draft (gold needle). One request on load; the server caches its Drive check.
+  const [draftAttempted, setDraftAttempted] = useState(() => new Set());
+  useEffect(() => {
+    let alive = true;
+    axios
+      .get(`${API_ROOT}/embroidery-drafts/attempted`, { withCredentials: true })
+      .then((res) => {
+        if (!alive) return;
+        const ids = Array.isArray(res.data?.orderNumbers) ? res.data.orderNumbers : [];
+        setDraftAttempted(new Set(ids.map((x) => String(x).trim())));
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
   const threadStatusJsonRef = useRef("");
   const materialStatusJsonRef = useRef("");
@@ -610,6 +645,7 @@ export default function Section9(props) {
                                       conflictSig={conflictSig}
                                       threadInventoryStatus={threadInventoryStatus}
                                       materialInventoryStatus={materialInventoryStatus}
+                                      draftAttempted={draftAttempted.has(String(job.id).trim())}
                                       render={() => {
                             const isPh = String(job.id).startsWith('ph-');
                             // for placeholders we need a bit more room
@@ -851,10 +887,13 @@ export default function Section9(props) {
       if (allGreen) {
         return (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+            {draftAttempted.has(String(job.id).trim()) && <GoldNeedle />}
             <div title="Digitized, thread & material ready" style={{ width: 18, height: 18, borderRadius: '50%', background: '#b8e6b8', border: '1px solid #2e7d32', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
               <svg width="10" height="8" viewBox="0 0 10 8" fill="none" style={{ display: 'block' }}>
                 <path d="M1 4 L4 7 L9 1" stroke="#1b5e20" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
+            </div>
             </div>
             {stitchCountEl}
           </div>
@@ -862,7 +901,8 @@ export default function Section9(props) {
       }
       return (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, flexShrink: 0 }}>
-          <div style={{ display: 'flex', gap: 2, flexShrink: 0 }} title="D=Digitized, T=Thread, M=Material">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }} title="D=Digitized, T=Thread, M=Material">
+            {draftAttempted.has(String(job.id).trim()) && <GoldNeedle />}
             <span style={letterStyle(dStatus)} title="Digitized">D</span>
             <span style={letterStyle(tStatus)} title="Thread">T</span>
             <span style={letterStyle(mStatus)} title="Material">M</span>

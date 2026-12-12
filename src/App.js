@@ -31,6 +31,7 @@ import BoxSelect from "./BoxSelect";
 import Overview from "./Overview";
 import NeedlepointTab from "./NeedlepointTab";
 import DigitizingList from "./DigitizingList";
+import EmbroideryDrafts from "./EmbroideryDrafts";
 import KanbanQueue from "./KanbanQueue";
 import KanbanWizard from "./KanbanWizard";
 import KanbanCardPreview from "./KanbanCardPreview";
@@ -2471,6 +2472,7 @@ useEffect(() => {
           <Route path="/inventory" element={<Inventory />} />
           <Route path="/inventory-ordered" element={<InventoryOrdered />} />
           <Route path="/digitizing" element={<DigitizingList />} />
+          <Route path="/drafts" element={<EmbroideryDrafts />} />
           <Route path="/cut" element={<CutList />} />
           <Route path="/ship" element={<Ship />} />
           <Route path="/shipments" element={<ShipmentsHistory />} />

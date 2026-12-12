@@ -8,6 +8,7 @@ export const NAV_LINKS = [
   { to: "/inventory",         label: "Inventory" },
   { to: "/inventory-ordered", label: "Inventory Ordered" },
   { to: "/digitizing",        label: "Digitizing" },
+  { to: "/drafts",            label: "Drafts" },
   { to: "/fur",               label: "Fur List" },
   { to: "/queue",             label: "Queue" },
   { to: "/cut",               label: "Cut List" },
