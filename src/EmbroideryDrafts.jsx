@@ -52,6 +52,21 @@ function fmtWhen(iso) {
   return d.toLocaleString([], { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
+function dueInfo(iso) {
+  if (!iso) return null;
+  const [y, m, d] = String(iso).split("-").map(Number);
+  if (!y || !m || !d) return null;
+  const due = new Date(y, m - 1, d);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const days = Math.round((due - today) / 86400000);
+  const label = due.toLocaleDateString([], { month: "short", day: "numeric" });
+  if (days < 0) return { text: `Overdue · was due ${label}`, color: "#b91c1c", bg: "#fee2e2" };
+  if (days === 0) return { text: "Due today", color: "#b91c1c", bg: "#fee2e2" };
+  if (days <= 3) return { text: `Due ${label}`, color: "#92400e", bg: "#fef3c7" };
+  return { text: `Due ${label}`, color: "#374151", bg: "#f3f4f6" };
+}
+
 export default function EmbroideryDrafts() {
   const [cards, setCards] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -183,6 +198,7 @@ function DraftCard({ card, isPhone }) {
   const folderUrl = `https://drive.google.com/drive/folders/${card.folderId}`;
   const wilcomUrl = `jrco://open/${card.order}`;
   const sub = [card.product, card.design].filter(Boolean).join(" · ");
+  const due = dueInfo(card.dueDate);
 
   return (
     <div
@@ -222,7 +238,16 @@ function DraftCard({ card, isPhone }) {
             {card.company || "Not in order data"}
           </span>
         </div>
-        {sub && <div style={{ fontSize: 13, color: "#4b5563" }}>{sub}</div>}
+        {(sub || due) && (
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            {sub && <div style={{ fontSize: 13, color: "#4b5563", flex: "1 1 auto", minWidth: 0 }}>{sub}</div>}
+            {due && (
+              <span style={{ fontSize: 12, fontWeight: 700, padding: "2px 8px", borderRadius: 999, color: due.color, background: due.bg, whiteSpace: "nowrap" }}>
+                {due.text}
+              </span>
+            )}
+          </div>
+        )}
 
         {card.waiting?.length > 0 && (
           <div
