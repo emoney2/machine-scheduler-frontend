@@ -152,6 +152,34 @@ export default function EmbroideryDrafts() {
 function DraftCard({ card, isPhone }) {
   const { thumb, full } = thumbFor(card, isPhone ? 800 : 640);
   const [imgFailed, setImgFailed] = useState(false);
+  const [notes, setNotes] = useState(Array.isArray(card.notes) ? card.notes : []);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [noteError, setNoteError] = useState("");
+  const [open, setOpen] = useState(false);
+  const pending = notes.filter((n) => n.status !== "done").length;
+
+  const sendNote = async () => {
+    const text = draft.trim();
+    if (!text || sending) return;
+    setSending(true);
+    setNoteError("");
+    try {
+      const res = await axios.post(
+        `${API_ROOT}/embroidery-drafts/${encodeURIComponent(card.order)}/notes`,
+        { text },
+        { withCredentials: true }
+      );
+      if (!res.data?.ok) throw new Error(res.data?.error || "Couldn't save the note");
+      setNotes(res.data.notes || []);
+      setDraft("");
+      setOpen(false);
+    } catch (e) {
+      setNoteError(e?.response?.data?.error || e?.message || "Couldn't save the note");
+    } finally {
+      setSending(false);
+    }
+  };
   const folderUrl = `https://drive.google.com/drive/folders/${card.folderId}`;
   const wilcomUrl = `jrco://open/${card.order}`;
   const sub = [card.product, card.design].filter(Boolean).join(" · ");
@@ -206,6 +234,62 @@ function DraftCard({ card, isPhone }) {
             <b>Waiting on this one:</b>{" "}
             {card.waiting.map((w) => (w.product ? `${w.order} ${w.product}` : w.order)).join(", ")}
           </div>
+        )}
+
+        {notes.length > 0 && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {notes.map((n) => (
+              <div
+                key={n.id}
+                style={{
+                  fontSize: 12, padding: "7px 9px", borderRadius: 8,
+                  background: n.status === "done" ? "#f0fdf4" : "#f9fafb",
+                  border: `1px solid ${n.status === "done" ? "#bbf7d0" : "#e5e7eb"}`,
+                }}
+              >
+                <div style={{ color: "#111827", whiteSpace: "pre-wrap" }}>{n.text}</div>
+                <div style={{ marginTop: 4, fontSize: 11, fontWeight: 700, color: n.status === "done" ? "#15803d" : "#b45309" }}>
+                  {n.status === "done"
+                    ? `Redrafted ${fmtWhen(n.doneAt)}${n.summary ? ": " + n.summary : ""}`
+                    : `Waiting for Claude · sent ${fmtWhen(n.createdAt)}`}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {open ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <textarea
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder="What should Claude change? e.g. make the number outlines satin, logo 10% smaller"
+              rows={3}
+              autoFocus
+              style={{
+                width: "100%", boxSizing: "border-box", fontSize: isPhone ? 16 : 13, padding: 8,
+                borderRadius: 8, border: "1px solid #d1d5db", resize: "vertical", fontFamily: "inherit",
+              }}
+            />
+            {noteError && <div style={{ fontSize: 12, color: "#b91c1c" }}>{noteError}</div>}
+            <div style={{ display: "flex", gap: 8 }}>
+              <button type="button" className="btn btn-dark" style={{ flex: 1 }} onClick={sendNote} disabled={sending || !draft.trim()}>
+                {sending ? "Saving…" : "Send to Claude"}
+              </button>
+              <button type="button" className="btn" onClick={() => { setOpen(false); setDraft(""); setNoteError(""); }} disabled={sending}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => setOpen(true)}
+            style={{ textAlign: "left", fontWeight: 600, color: "#374151", background: "#fafafa" }}
+          >
+            {pending ? `+ Add another note (${pending} waiting)` : "+ Add a note for Claude"}
+          </button>
         )}
 
         <div style={{ flex: 1 }} />
