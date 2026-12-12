@@ -17,6 +17,7 @@ import { putJob, deleteJob, listJobs, shareToken as shareToken_, isOffline } fro
 import { qrSvg } from "./headcoverStudio/qrcode";
 import NeedlepointAiModal, { NP_LAYER_CLIPBOARD } from "./headcoverStudio/NeedlepointAiModal";
 import NeedlepointLibraryModal from "./headcoverStudio/NeedlepointLibraryModal";
+import DmcChartModal from "./headcoverStudio/DmcChartModal";
 import NeedlepointLogoEditor, { toHeadcoverGrid, stitchedPng, chartPng } from "./headcoverStudio/NeedlepointLogoEditor";
 import "./HeadcoverStudio.css";
 
@@ -519,6 +520,7 @@ function HeadcoverStudioInner() {
   useEffect(() => { try { localStorage.setItem("hcs-kind", studioKind); } catch {} }, [studioKind]);
   const [npEd, setNpEd] = useState(null);   // the Needlepoint Studio open over the Studio: { key, seed, saved, picking }
   const [npAi, setNpAi] = useState(false);   // Logo to needlepoint (AI drafts) pop-up: "new" (a new design) or "layer" (into the open one)
+  const [npDmc, setNpDmc] = useState(false);   // your DMC chart: edit the color under each DMC number
   const [npLib, setNpLib] = useState(false);   // the logo library (every customer's needlepoint logos)
   const [npHcEdit, setNpHcEdit] = useState(null);   // the headcover needlepoint logo being touched up: { start, title }
   const [npHcLogo, setNpHcLogo] = useState(null);   // the needlepoint logo now on the headcovers: { cells, palette }
@@ -3991,6 +3993,7 @@ function HeadcoverStudioInner() {
             <div className="sp" />
             <button className="npai-btn" onClick={() => setNpAi("layer")} title="The AI charts a logo as needlepoint and adds the draft you pick to this design as a new logo layer">✦ AI logo</button>
             <button className="nplib-btn" onClick={() => setNpLib(true)} title="Every logo from your saved needlepoint designs, for every customer">Logo library</button>
+            <button className="nplib-btn" onClick={() => setNpDmc(true)} title="Your DMC chart: change the color on screen for each DMC number">DMC colors</button>
             <button onClick={() => { setNpEd(null); if (designs.length) setView("review"); }}>Done</button>
           </div>
           <iframe ref={npFrame} key={npEd.key} name={npEd.seed} title="Needlepoint Studio"
@@ -4020,6 +4023,16 @@ function HeadcoverStudioInner() {
       )}
       {npHcEdit && (
         <NeedlepointLogoEditor apiRoot={API_ROOT} start={npHcEdit.start} title={npHcEdit.title} onUse={useNpHcLogo} onClose={() => setNpHcEdit(null)} />
+      )}
+      {npDmc && (
+        <DmcChartModal apiRoot={API_ROOT} onClose={() => setNpDmc(false)} onChanged={(list) => {
+          // the open Needlepoint Studio reads these each time a thread is picked, so new stitches use the new colors
+          try {
+            const w = npFrame.current && npFrame.current.contentWindow; if (!w) return;
+            const m = {}; list.forEach((t) => { m[String(t.code)] = t.hex; });
+            w.__JR_DMC_LIST__ = list; w.__JR_DMC_CHART__ = m;
+          } catch { /* the Studio isn't open */ }
+        }} />
       )}
       {npLib && npEd && (
         <NeedlepointLibraryModal apiRoot={API_ROOT} club={club} onLayer={(clip) => { setNpLib(false); addNpAiLayer(clip); }} onClose={() => setNpLib(false)} />

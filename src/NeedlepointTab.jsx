@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import axios from "axios";
 import { API_ROOT } from "./apiRoot";
 import { socket } from "./socketClient";
+import DmcChartModal from "./headcoverStudio/DmcChartModal";
 
 const BACKEND_ROOT = API_ROOT.replace(/\/api$/, "");
 
@@ -108,6 +109,7 @@ export default function NeedlepointTab() {
   const [orders, setOrders] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [filter, setFilter] = useState("All"); // All | Needlepoint | Towels
+  const [dmcOpen, setDmcOpen] = useState(false); // the DMC chart editor
   const inFlight = useRef(false);
 
   const fetchOrders = useCallback(async (opts = { refresh: false }) => {
@@ -206,6 +208,7 @@ export default function NeedlepointTab() {
 
   return (
     <div style={{ padding: 12, fontSize: 12, lineHeight: 1.25 }}>
+      {dmcOpen && <DmcChartModal apiRoot={API_ROOT} onClose={() => setDmcOpen(false)} />}
       <style>{`
         .hdr { font-size: 11px; font-weight: 700; color: #444; text-transform: uppercase; }
         .btn { padding: 6px 10px; border-radius: 10px; border: 1px solid #bbb; font-weight: 700; cursor: pointer; }
@@ -231,6 +234,8 @@ export default function NeedlepointTab() {
           </button>
         ))}
         <div style={{ flex: 1 }} />
+        <button type="button" className="btn" style={{ background: "#fff" }} onClick={() => setDmcOpen(true)}
+          title="Your DMC chart: change the color on screen for each DMC number">DMC colors</button>
         <span style={{ fontSize: 12, color: "#6b7280" }}>
           {isLoading ? "Loading…" : `${cards.length} open`}
         </span>
