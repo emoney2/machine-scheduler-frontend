@@ -2137,6 +2137,8 @@ function QrLanding({ token, me, onSignedIn, onMe }) {
   const navigate = useNavigate();
   const [view, setView] = useState(null);
   const [email, setEmail] = useState("");
+  const [needInfo, setNeedInfo] = useState(false);   // an email we don't know: ask their name and mobile first
+  const [info, setInfo] = useState({ firstName: "", lastName: "", phone: "" });
   const [sent, setSent] = useState(false);
   const [code, setCode] = useState("");
   const { busy, error, run } = useSubmit();
@@ -2167,8 +2169,12 @@ function QrLanding({ token, me, onSignedIn, onMe }) {
   };
   async function send(e) {
     if (e) e.preventDefault();
-    if (await run(() => api("auth/start", { method: "POST", body: { email } }))) setSent(true);
+    const r = await run(() => api(`qr/${token}/start`, { method: "POST", body: needInfo ? { email, ...info } : { email } }));
+    if (!r) return;
+    if (r.needInfo) setNeedInfo(true);
+    else setSent(true);
   }
+  const setField = (k) => (e) => setInfo((v) => ({ ...v, [k]: e.target.value }));
   async function verify(e) {
     e.preventDefault();
     await run(async () => {
@@ -2223,11 +2229,28 @@ function QrLanding({ token, me, onSignedIn, onMe }) {
             </form>
           ) : (
             <form onSubmit={send} className="pt-form">
-              <input className="pt-input" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)}
+              <input className="pt-input" type="email" autoComplete="email" value={email}
+                onChange={(e) => { setEmail(e.target.value); setNeedInfo(false); }}
                 placeholder="Your email" aria-label="Email" required />
+              {needInfo ? (
+                <>
+                  <p className="pt-fine" style={{ marginTop: 0 }}>Welcome. Tell us who you are and we'll send your code.</p>
+                  <input className="pt-input" autoComplete="given-name" value={info.firstName} onChange={setField("firstName")}
+                    placeholder="First name" aria-label="First name" required autoFocus />
+                  <input className="pt-input" autoComplete="family-name" value={info.lastName} onChange={setField("lastName")}
+                    placeholder="Last name" aria-label="Last name" required />
+                  <input className="pt-input" type="tel" inputMode="tel" autoComplete="tel" value={info.phone} onChange={(e) => setInfo((v) => ({ ...v, phone: formatPhone(e.target.value) }))}
+                    placeholder="Mobile number" aria-label="Mobile number" required />
+                </>
+              ) : null}
               <ErrorLine error={error} />
-              <button className="pt-btn" disabled={busy || !email.trim()}>{busy ? "Sending" : "Review and order"}</button>
-              <p className="pt-fine">No password. We'll email you a code, and your designs are saved to your account.</p>
+              <button className="pt-btn" disabled={busy || !email.trim() || (needInfo && (!info.firstName.trim() || !info.lastName.trim() || !info.phone.trim()))}>
+                {busy ? "Sending" : needInfo ? "Continue" : "Review and order"}
+              </button>
+              <p className="pt-fine">
+                {needInfo ? "No password. We'll email you a code. By continuing you agree the designs here belong to JR & Co. and are for ordering from JR & Co. only."
+                  : "No password. We'll email you a code, and your designs are saved to your account."}
+              </p>
             </form>
           )}
           <p className="pt-fine"><a className="pt-link" href={view.pdf}>Download the PDF</a></p>
