@@ -485,7 +485,10 @@ function OpenDesigns() {
         {shown.map((d) => {
           const [label, color] = DESIGN_STATUS[d.status] || DESIGN_STATUS.waiting;
           return (
-            <div key={d.number} style={{ border: "1px solid #e6e6e3", borderRadius: 8, padding: 8, fontSize: 13, background: "#fff" }}>
+            <div key={d.number} style={{ border: "1px solid #e6e6e3", borderRadius: 8, padding: 8, fontSize: 13, background: "#fff", position: "relative" }}>
+              <button title="Take it off this list (ordered, or a test). Their portal and the session don't change, and Undo puts it back."
+                aria-label={`Take ${d.number} off the list`} onClick={() => hide(d)}
+                style={{ position: "absolute", top: 4, right: 4, zIndex: 1, width: 26, height: 26, borderRadius: 13, border: "1px solid #ddd", background: "rgba(255,255,255,.92)", color: "#555", fontSize: 15, lineHeight: "22px", cursor: "pointer", padding: 0 }}>✕</button>
               <a
                 href={`/headcover-studio?design=${encodeURIComponent(d.number)}`}
                 title="Open in the Headcover Studio"
