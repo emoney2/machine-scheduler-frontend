@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import { API_ROOT } from "./apiRoot";
+import { ArrangeDesigns } from "./PortalAdmin";
 import {
   loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, COLORBLOCK_DEFAULT, PERF_DEFAULT, PLATE_DEFAULT, PATCH_LINE, roleLine, roleAllowsPatchLeather, PAINT_DEFAULT, CAMOTEXT_DEFAULT, SCATTER_DEFAULT, PATCH_DEFAULT, PATCH_ENGRAVE_DEFAULT, drawVerOf, DIAGONAL_DEFAULT, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
 } from "./headcoverStudio/engine";
@@ -1970,6 +1971,20 @@ function HeadcoverStudioInner() {
   useEffect(() => { clubRef.current = club; }, [club]);
   const askSaved = useRef(false);
   const lastSavedNo = useRef(null);
+  /* Arrange for the club: the order this session's designs show in their portal (saved designs only) */
+  const [arrange, setArrange] = useState(null);   // { id, name } of the club while arranging
+  const openArrange = async () => {
+    const name = club.trim(), no = designNo || lastSavedNo.current;
+    if (!name) return showToast("Type the club name first.");
+    if (!no) return showToast("Save it to their folder first, then arrange the order they see.");
+    try {
+      const r = await axios.get(`${API_ROOT}/portal/admin/design-recipients`, { params: { club: name }, withCredentials: true });
+      if (!r.data.club) return showToast(`${name} isn't in the Client Portal yet, so there's no order to set.`);
+      setArrange({ ...r.data.club, no });
+    } catch (e) {
+      showToast(e?.response?.data?.error || "Couldn't reach the Client Portal. Try again.");
+    }
+  };
   /* "Save and email": pick who gets the email, then save, wait for the new version and its portal pictures, then send. */
   const [notify, setNotify] = useState(null);   // { kind: new | changes, alertId, club, people, sending }
   const openNotify = async (kind, alertId) => {
@@ -2814,6 +2829,7 @@ function HeadcoverStudioInner() {
             <button onClick={dlLocked}>Download locked</button>
             <button onClick={dlSheet}>Download all</button>
             {shareToken && <button onClick={() => setSave({ state: "qr", url: shareUrl(shareToken), shared: true, designNo })} title="Show the customer's QR code again">QR code</button>}
+            {designNo && <button onClick={openArrange} title="Put this session's designs in the order the club sees them in their portal">Arrange for the club</button>}
             <button className="savebtn" onClick={() => saveToFolder()} title="Saves the locked designs (or all, if none are locked) as one PDF, a design per page, in the club's customer folder. Upload that PDF on the order form.">Save to customer folder</button>
             <button className="savebtn savebtn-mail" onClick={() => openNotify("new")} title="Saves to their folder, then emails the people you pick that their designs are ready in their portal.">Save and email them</button>
           </div>
@@ -3868,6 +3884,7 @@ function HeadcoverStudioInner() {
 
       {/* while the save waits for a folder pick, the email box steps aside (it sat on top of the picker, and its
           Cancel is off while sending, so the save could never finish); it comes back once the folder is picked */}
+      {arrange && <ArrangeDesigns clubId={arrange.id} clubName={arrange.name} number={arrange.no} onClose={(saved) => { setArrange(null); if (saved) showToast(`Saved. ${arrange.name} now sees them in that order.`); }} />}
       {notify && !(save && save.state === "choose") && (
         <div className="modal" onClick={(e) => { if (e.target.classList.contains("modal") && !notify.sending) setNotify(null); }}>
           <div className="box custombox notify-box">

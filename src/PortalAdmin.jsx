@@ -337,7 +337,6 @@ function ClubOrders({ club }) {
 function ClubDesigns({ club }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState("");
-  const [arrange, setArrange] = useState(null);   // design number being put in order
   useEffect(() => {
     axios
       .get(`${API_ROOT}/portal/admin/club/${club.id}/designs`)
@@ -367,14 +366,10 @@ function ClubDesigns({ club }) {
             </div>
           ) : null}
           {d.people && d.people.length > 1 ? <div style={S.meta}>Seen by {d.people.join(", ")}</div> : null}
-          <button style={{ ...S.no, borderColor: "#1f3a2e", color: "#1f3a2e", padding: "4px 10px", fontSize: 13, marginTop: 6 }} onClick={() => setArrange(d.number)}>
-            Arrange designs
-          </button>
         </div>
       ))}
     </div>
   
-    {arrange ? <ArrangeDesigns clubId={club.id} clubName={club.name} number={arrange} onClose={() => setArrange(null)} /> : null}
     </>
   );
 }
@@ -442,7 +437,6 @@ function AddPerson({ clubId, onAdded }) {
 function OpenDesigns() {
   const [data, setData] = useState(null);
   const [remind, setRemind] = useState(null);   // { design } while the reminder email is open
-  const [arrange, setArrange] = useState(null);   // { design } being put in order
   const [err, setErr] = useState("");
   const [show, setShow] = useState("all");
   const [gone, setGone] = useState(null);   // the design just taken off the list, for Undo
@@ -540,9 +534,6 @@ function OpenDesigns() {
                       </button>
                     </div>
                   ) : d.lastReminded ? <div style={S.meta}>Reminder sent {whenTime(d.lastReminded)}</div> : null}
-                  <button style={{ ...S.no, borderColor: "#1f3a2e", color: "#1f3a2e", padding: "4px 10px", fontSize: 13, marginTop: 6 }} onClick={() => setArrange(d)}>
-                    Arrange designs
-                  </button>
                   {!d.club.people ? <div style={{ ...S.meta, color: "#7a6a1f" }}>No one has signed in yet.</div> : null}
                   {d.club.needsAccount && d.status !== "account" ? <div style={S.meta}>New customer. They fill in shipping, billing and tax when they approve.</div> : null}
                 </>
@@ -557,13 +548,13 @@ function OpenDesigns() {
         })}
       </div>
       {remind ? <ReminderEmail design={remind} onClose={(sent) => { setRemind(null); if (sent) reload(); }} /> : null}
-      {arrange ? <ArrangeDesigns clubId={arrange.club.id} clubName={arrange.club.name} number={arrange.number} onClose={() => setArrange(null)} /> : null}
     </>
   );
 }
 
-/* Put a design's pages (A, B, C...) in the order the club sees them in their portal: drag a card, or use the arrows. */
-function ArrangeDesigns({ clubId, clubName, number, onClose }) {
+/* Put a design's pages (A, B, C...) in the order the club sees them in their portal: drag a card, or use the arrows.
+   Opened from inside a Headcover Studio session ("Arrange for the club"). */
+export function ArrangeDesigns({ clubId, clubName, number, onClose }) {
   const [pages, setPages] = useState(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
