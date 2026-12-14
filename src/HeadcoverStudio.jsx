@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import { API_ROOT } from "./apiRoot";
-import { ArrangeDesigns } from "./PortalAdmin";
 import {
   loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, COLORBLOCK_DEFAULT, PERF_DEFAULT, PLATE_DEFAULT, PATCH_LINE, roleLine, roleAllowsPatchLeather, PAINT_DEFAULT, CAMOTEXT_DEFAULT, SCATTER_DEFAULT, PATCH_DEFAULT, PATCH_ENGRAVE_DEFAULT, drawVerOf, DIAGONAL_DEFAULT, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
 } from "./headcoverStudio/engine";
@@ -1974,19 +1973,29 @@ function HeadcoverStudioInner() {
   useEffect(() => { clubRef.current = club; }, [club]);
   const askSaved = useRef(false);
   const lastSavedNo = useRef(null);
-  /* Arrange for the club: the order this session's designs show in their portal (saved designs only) */
-  const [arrange, setArrange] = useState(null);   // { id, name } of the club while arranging
-  const openArrange = async () => {
-    const name = club.trim(), no = designNo || lastSavedNo.current;
-    if (!name) return showToast("Type the club name first.");
-    if (!no) return showToast("Save it to their folder first, then arrange the order they see.");
+  /* The order of the strip along the bottom is the order the club sees in their portal: dragging a design there sends
+     the new order straight to the portal (a saved session), and every save sends it too. */
+  const postOrder = async (name, no, order) => {
+    if (!name || !no || !order || !order.length) return false;
     try {
       const r = await axios.get(`${API_ROOT}/portal/admin/design-recipients`, { params: { club: name }, withCredentials: true });
-      if (!r.data.club) return showToast(`${name} isn't in the Client Portal yet, so there's no order to set.`);
-      setArrange({ ...r.data.club, no });
-    } catch (e) {
-      showToast(e?.response?.data?.error || "Couldn't reach the Client Portal. Try again.");
-    }
+      if (!r.data.club) return false;
+      await axios.post(`${API_ROOT}/portal/admin/club/${r.data.club.id}/design/${encodeURIComponent(no)}/pages`, { letters: order }, { withCredentials: true });
+      return true;
+    } catch (e) { console.warn("[HeadcoverStudio] portal order not sent", e); return false; }
+  };
+  const [dragTn, setDragTn] = useState(null);   // strip: the design being dragged (index)
+  const moveDesignTo = (from, to) => {
+    if (from == null || to == null || from === to) return;
+    const curUid = designs[idx] && designs[idx].uid;
+    const next = [...designs]; const [x] = next.splice(from, 1); next.splice(to, 0, x);
+    // a design's product pages stay right after it
+    const out = []; next.forEach((d) => { if (d.variant && next.some((b) => !b.variant && b.letter && b.letter === d.letter)) return; out.push(d);
+      if (!d.variant && d.letter) next.forEach((v) => { if (v.variant && v.letter === d.letter) out.push(v); }); });
+    setDesigns(out);
+    const ni = out.findIndex((d) => d.uid === curUid); if (ni >= 0) setIdx(ni);
+    const no = designNo || lastSavedNo.current, order = [...new Set(out.filter((d) => d.letter).map((d) => d.letter))];
+    if (no && club.trim()) postOrder(club.trim(), no, order).then((ok) => ok && showToast(`${club.trim()} now sees them in this order.`));
   };
   /* "Save and email": pick who gets the email, then save, wait for the new version and its portal pictures, then send. */
   const [notify, setNotify] = useState(null);   // { kind: new | changes, alertId, club, people, sending }
@@ -2441,6 +2450,7 @@ function HeadcoverStudioInner() {
           show(job.id, { state: "done", ...r.data });
           askSaved.current = true;   // a club's change request is open: the new version is up
           lastSavedNo.current = job.designNo || lastSavedNo.current;
+          if (job.order && job.designNo) postOrder(job.club, job.designNo, job.order);
           if (!(saveRef.current && saveRef.current.jobId === job.id)) showToast(`Saved ${job.club} to Drive.`);
         } catch (e) {
           if (isOffline(e)) { show(job.id, { state: "queued" }); break; }   // no connection: try again when it's back
@@ -2750,7 +2760,8 @@ function HeadcoverStudioInner() {
         status: "waiting", shareDone: false, sharePages: [await coverPage(name, no)], designs: [],
         designNo: no, sessionKey: token, sessionDone: false,   // the customer-link code is the session's key on every device
         count: designs.filter((d) => !d.variant).length, lockedCount: designs.filter((d) => d.locked && !d.variant).length,   // a design's product pages count once
-        studio: { v: 1, club: name, logoMap: S.logoMap() }, logo, course: courseBlob.current || null };
+        studio: { v: 1, club: name, logoMap: S.logoMap() }, logo, course: courseBlob.current || null,
+        order: [...new Set(list.map((d) => letters[d.uid]))] };   // the order of the strip is the order the club sees
       for (const d of list) {
         const page = await proofPage(d, label(d));
         job.sharePages.push(page);
@@ -2838,7 +2849,6 @@ function HeadcoverStudioInner() {
             <button onClick={dlLocked}>Download locked</button>
             <button onClick={dlSheet}>Download all</button>
             {shareToken && <button onClick={() => setSave({ state: "qr", url: shareUrl(shareToken), shared: true, designNo })} title="Show the customer's QR code again">QR code</button>}
-            {designNo && <button onClick={openArrange} title="Put this session's designs in the order the club sees them in their portal">Arrange for the club</button>}
             <button className="savebtn" onClick={() => saveToFolder()} title="Saves the locked designs (or all, if none are locked) as one PDF, a design per page, in the club's customer folder. Upload that PDF on the order form.">Save to customer folder</button>
             <button className="savebtn savebtn-mail" onClick={() => openNotify("new")} title="Saves to their folder, then emails the people you pick that their designs are ready in their portal.">Save and email them</button>
           </div>
@@ -2909,8 +2919,11 @@ function HeadcoverStudioInner() {
   const stripEl = (
                 <div className="strip">
                   {designs.map((d, i) => (
-                    <div key={d.uid} className={"tn" + (i === idx ? " cur" : "") + (d.locked ? " locked" : "")} onClick={() => { setIdx(i); setPickRole(null); }} title={`${d.spec.design} ${d.spec.cw}`}>
-                      {d.thumb ? <img src={d.thumb} alt="" /> : <span className="small">…</span>}
+                    <div key={d.uid} className={"tn" + (i === idx ? " cur" : "") + (d.locked ? " locked" : "") + (dragTn === i ? " dragging" : "")} onClick={() => { setIdx(i); setPickRole(null); }} title={`${d.spec.design} ${d.spec.cw}. Drag to change the order the club sees.`}
+                      draggable onDragStart={(e) => { setDragTn(i); try { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(i)); } catch { /* old browsers */ } }}
+                      onDragEnd={() => setDragTn(null)} onDragOver={(e) => { if (dragTn != null) { e.preventDefault(); e.stopPropagation(); } }}
+                      onDrop={(e) => { if (dragTn == null) return; e.preventDefault(); e.stopPropagation(); moveDesignTo(dragTn, i); setDragTn(null); }}>
+                      {d.thumb ? <img src={d.thumb} alt="" draggable={false} /> : <span className="small">…</span>}
                       {d.locked && <span className="lk">🔒</span>}
                       {Number(d.order?.qty) > 0 && <span className="qty">×{d.order.qty}</span>}
                     </div>
@@ -3893,7 +3906,6 @@ function HeadcoverStudioInner() {
 
       {/* while the save waits for a folder pick, the email box steps aside (it sat on top of the picker, and its
           Cancel is off while sending, so the save could never finish); it comes back once the folder is picked */}
-      {arrange && <ArrangeDesigns clubId={arrange.id} clubName={arrange.name} number={arrange.no} onClose={(saved) => { setArrange(null); if (saved) showToast(`Saved. ${arrange.name} now sees them in that order.`); }} />}
       {notify && !(save && save.state === "choose") && (
         <div className="modal" onClick={(e) => { if (e.target.classList.contains("modal") && !notify.sending) setNotify(null); }}>
           <div className="box custombox notify-box">
