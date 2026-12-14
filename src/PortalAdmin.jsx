@@ -455,6 +455,9 @@ function OpenDesigns() {
   if (err) return <p style={{ ...S.meta, color: "#a13a2a" }}>{err}</p>;
   if (!data) return <p style={S.empty}>Loading designs</p>;
 
+  // a green ring on the card: the club opened it today (your own day, not counting JR & Co. logins)
+  const openedToday = (d) => { if (!d.lastOpened) return false; const t = new Date(d.lastOpened), n = new Date();
+    return t.getFullYear() === n.getFullYear() && t.getMonth() === n.getMonth() && t.getDate() === n.getDate(); };
   const shown = data.filter((d) => show === "all" || (show === "none" ? !d.club : show === "remind" ? !!d.remind : show === "unopened" ? d.club && !d.opensSinceSaved : show === "approved" ? d.status === "approved" || d.status === "account" : d.status === show));
   const pick = (key, label) => (
     <button style={{ ...S.tab(show === key), padding: "4px 10px", fontSize: 13 }} onClick={() => setShow(key)}>
@@ -485,7 +488,9 @@ function OpenDesigns() {
         {shown.map((d) => {
           const [label, color] = DESIGN_STATUS[d.status] || DESIGN_STATUS.waiting;
           return (
-            <div key={d.number} style={{ border: "1px solid #e6e6e3", borderRadius: 8, padding: 8, fontSize: 13, background: "#fff", position: "relative" }}>
+            <div key={d.number} title={openedToday(d) ? "They opened it today" : undefined}
+              style={{ border: openedToday(d) ? "2px solid #2f9e44" : "1px solid #e6e6e3", boxShadow: openedToday(d) ? "0 0 0 3px rgba(47,158,68,.18)" : "none",
+                borderRadius: 8, padding: openedToday(d) ? 7 : 8, fontSize: 13, background: "#fff", position: "relative" }}>
               <button title="Take it off this list (ordered, or a test). Their portal and the session don't change, and Undo puts it back."
                 aria-label={`Take ${d.number} off the list`} onClick={() => hide(d)}
                 style={{ position: "absolute", top: 4, right: 4, zIndex: 1, width: 26, height: 26, borderRadius: 13, border: "1px solid #ddd", background: "rgba(255,255,255,.92)", color: "#555", fontSize: 15, lineHeight: "22px", cursor: "pointer", padding: 0 }}>✕</button>
