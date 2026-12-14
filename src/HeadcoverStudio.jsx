@@ -1867,7 +1867,7 @@ function HeadcoverStudioInner() {
           count: designs.length, locked: designs.filter((d) => d.locked).length, thumb: first ? first.thumb : prev?.thumb || null,
           logo: logoBlob.current, course: courseBlob.current, photos: usedPhotos(designs),
           settings: { logoMap, slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken, designNo, orders },
-          designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: d.letter || null })),
+          designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: d.letter || null, anyQty: !!d.anyQty })),
         });
         setSessions(await listSessions());
       } catch (e) { console.warn("[HeadcoverStudio] session not saved", e); }
@@ -1897,7 +1897,7 @@ function HeadcoverStudioInner() {
     setShareToken(st.shareToken || null);
     setDesignNo(st.designNo || null);
     setOrders(st.orders || {});
-    let list = (x.designs || []).map((d) => { const sp = unpackSpec(d.spec, S.matById); return { uid: uid(), spec: sp, orig: (d.orig && unpackSpec(d.orig, S.matById)) || sp, locked: d.locked, order: d.order || null, letter: d.letter || null,
+    let list = (x.designs || []).map((d) => { const sp = unpackSpec(d.spec, S.matById); return { uid: uid(), spec: sp, orig: (d.orig && unpackSpec(d.orig, S.matById)) || sp, locked: d.locked, order: d.order || null, letter: d.letter || null, anyQty: !!d.anyQty,
       ...(d.variant ? { variant: true, follow: !!d.follow } : {}), ...(d.wants ? { wants: d.wants } : {}), ...(d.wantsAll ? { wantsAll: true } : {}) }; }).filter((d) => d.spec);
     list.forEach((d) => { if (d.variant && d.follow) { d.followSig = specSig(d.spec); const b = list.find((q) => q.letter === d.letter && !q.variant); d.baseSig = b ? specSig(b.spec) : ""; } });
     // designs added from another product used to copy that product's logo nudge (the Driver's ⅛" left, ⅜" down landed on the
@@ -1999,6 +1999,26 @@ function HeadcoverStudioInner() {
       await axios.post(`${API_ROOT}/portal/admin/club/${r.data.club.id}/design/${encodeURIComponent(no)}/pages`, { letters: order }, { withCredentials: true });
       return true;
     } catch (e) { console.warn("[HeadcoverStudio] portal order not sent", e); return false; }
+  };
+  /* "Any quantity" on a design: the club can order it in any amount, no minimums. Sent to their portal right away
+     (a saved session) and on every save. */
+  const postAnyQty = async (name, no, letters) => {
+    if (!name || !no || !letters) return false;
+    try {
+      const r = await axios.get(`${API_ROOT}/portal/admin/design-recipients`, { params: { club: name }, withCredentials: true });
+      if (!r.data.club) return false;
+      await axios.post(`${API_ROOT}/portal/admin/club/${r.data.club.id}/design/${encodeURIComponent(no)}/any-qty`, { letters }, { withCredentials: true });
+      return true;
+    } catch (e) { console.warn("[HeadcoverStudio] any quantity not sent", e); return false; }
+  };
+  const toggleAnyQty = (d) => {
+    if (!d) return;
+    const on = !d.anyQty, same = (x) => x.uid === d.uid || (d.letter && x.letter === d.letter);   // its product pages too
+    const next = designs.map((x) => (same(x) ? { ...x, anyQty: on } : x));
+    setDesigns(next);
+    const no = designNo || lastSavedNo.current, letters = [...new Set(next.filter((x) => x.anyQty && x.letter).map((x) => x.letter))];
+    if (no && club.trim() && d.letter) postAnyQty(club.trim(), no, letters).then((ok) => ok && showToast(on ? `${club.trim()} can order this design in any quantity.` : "Back to the usual minimums for this design."));
+    else showToast(on ? "Any quantity: their portal gets it when you save." : "Back to the usual minimums.");
   };
   const [dragTn, setDragTn] = useState(null);   // strip: the design being dragged (index)
   const moveDesignTo = (from, to) => {
@@ -2467,6 +2487,7 @@ function HeadcoverStudioInner() {
           askSaved.current = true;   // a club's change request is open: the new version is up
           lastSavedNo.current = job.designNo || lastSavedNo.current;
           if (job.order && job.designNo) postOrder(job.club, job.designNo, job.order);
+          if (job.anyQty && job.designNo) postAnyQty(job.club, job.designNo, job.anyQty);
           if (!(saveRef.current && saveRef.current.jobId === job.id)) showToast(`Saved ${job.club} to Drive.`);
         } catch (e) {
           if (isOffline(e)) { show(job.id, { state: "queued" }); break; }   // no connection: try again when it's back
@@ -2777,7 +2798,8 @@ function HeadcoverStudioInner() {
         designNo: no, sessionKey: token, sessionDone: false,   // the customer-link code is the session's key on every device
         count: designs.filter((d) => !d.variant).length, lockedCount: designs.filter((d) => d.locked && !d.variant).length,   // a design's product pages count once
         studio: { v: 1, club: name, logoMap: S.logoMap() }, logo, course: courseBlob.current || null,
-        order: [...new Set(list.map((d) => letters[d.uid]))] };   // the order of the strip is the order the club sees
+        order: [...new Set(list.map((d) => letters[d.uid]))],   // the order of the strip is the order the club sees
+        anyQty: [...new Set(list.filter((d) => d.anyQty).map((d) => letters[d.uid]).filter(Boolean))] };   // designs with no minimum
       for (const d of list) {
         const page = await proofPage(d, label(d));
         job.sharePages.push(page);
@@ -2812,7 +2834,7 @@ function HeadcoverStudioInner() {
         logo: await toUrl(logoBlob.current || logo), course: await toUrl(await shrinkPhoto(courseBlob.current)),
         photos: Object.fromEntries(await Promise.all(Object.entries(usedPhotos(designs)).map(async ([k, b]) => [k, await toUrl(await shrinkPhoto(b))]))),
         settings: { logoMap: S.logoMap(), slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken: token },
-        designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: letters[d.uid] || d.letter || null,
+        designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: letters[d.uid] || d.letter || null, anyQty: !!d.anyQty,
           ...(d.variant ? { variant: true, follow: !!d.follow } : {}), ...(d.wants ? { wants: d.wants } : {}), ...(d.wantsAll ? { wantsAll: true } : {}) })) });
       const firstPick = await unparked(list[0]);   // the picture on the Designs list
       job.thumb = firstPick && firstPick.canvas ? await new Promise((r) => { const c = document.createElement("canvas"), k = 360 / firstPick.canvas.width; c.width = 360; c.height = Math.round(firstPick.canvas.height * k);
@@ -2924,6 +2946,9 @@ function HeadcoverStudioInner() {
                       <button onClick={copyDesign} title="Another version of this design (different background or colours), right after this one">⧉ Copy</button>
                       <button onClick={() => removeDesign(cur)}>🗑 Delete</button>
                       <button className={cur.locked ? "on lock" : "lock"} onClick={() => toggleLock(cur)}>{cur.locked ? "🔒 Locked" : "🔓 Lock"}</button>
+                      <label className={"anyqty" + (cur.anyQty ? " on" : "")} title="The club can order this design in any quantity: no minimums">
+                        <input type="checkbox" checked={!!cur.anyQty} onChange={() => toggleAnyQty(cur)} /> Any quantity
+                      </label>
                       <button onClick={() => setFlatView((v) => !v)}>{flatView ? "3D proof" : "Flat layout"}</button>
                       <button className={cur.spec.pageView === "flat" ? "on" : ""} title="What this design's page shows in the PDF and the customer's copy"
                         onClick={() => { const pv = cur.spec.pageView === "flat" ? undefined : "flat"; updateDesign(cur.uid, { spec: { ...cur.spec, pageView: pv }, orig: cur.orig ? { ...cur.orig, pageView: pv } : cur.orig }); setFlatView(!!pv); }}>

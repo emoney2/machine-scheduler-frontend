@@ -1026,7 +1026,8 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
   const asked = [...loveLines, ...changeLines].filter((x) => !pic(x.pg, x.product));
   const hasChanges = group("change").length > 0 || asked.length > 0;
   // each design: so many of each product, and so many in total (custom art needs more)
-  const ruleOf = (pg) => (isCustom(pg) ? { each: R.customProduct, total: R.customDesign } : { each: R.product, total: R.design });
+  // a design JR & Co. opened up to any quantity (the box on the design in the Studio): no minimum at all
+  const ruleOf = (pg) => (pg.anyQty ? { each: 1, total: 0, any: true } : isCustom(pg) ? { each: R.customProduct, total: R.customDesign } : { each: R.product, total: R.design });
   const shortOf = (pg, lines) => {
     const { each, total } = ruleOf(pg);
     const xs = lines.filter((x) => x.pg === pg && (react[pg.letter] === "love" || x.n > 0));
@@ -1037,7 +1038,8 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
     return sum < total ? `${names[pages.indexOf(pg)]}: at least ${total} in total` : null;
   };
   const ruleText = (pg) => {
-    const { each, total } = ruleOf(pg);
+    const { each, total, any } = ruleOf(pg);
+    if (any) return "Any quantity";
     if (each <= 1) return `At least ${total} of this design, any mix of products`;
     return total > each ? `At least ${each} of each product, ${total} in total` : `At least ${each} of each product`;
   };
@@ -1264,7 +1266,7 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
               const bad = sum > 0 || v === "love" ? shortOf(pg, lines) : null;
               return (
                 <p className={`pt-ord-rule${bad ? " short" : sum ? " ok" : ""}`}>
-                  {ruleText(pg)}{isCustom(pg) ? " (custom design)" : ""}. {sum ? `${sum} so far.` : ""}
+                  {ruleText(pg)}{isCustom(pg) && !pg.anyQty ? " (custom design)" : ""}. {sum ? `${sum} so far.` : ""}
                 </p>
               );
             })()
@@ -1385,7 +1387,8 @@ function DesignReview({ d, onBack, onSaved }) {
   async function send(action) {
     setError("");
     if (action === "approve") {
-      const short = kept.find((x) => (Number(x.qty) || 0) < MIN_QTY);
+      const anyQ = new Set(d.pages.filter((pg) => pg.anyQty).map((pg) => pg.letter));
+      const short = kept.find((x) => (Number(x.qty) || 0) < (anyQ.has(x.letter) ? 1 : MIN_QTY));
       if (!kept.length) return setError("Tap Keep, or type how many, on what you'd like to order.");
       if (short) return setError(`Add a quantity of at least ${MIN_QTY} for ${short.product}.`);
     } else if (!note.trim() && !items.some((x) => x.note.trim() || x.reaction === "change" || x.reaction === "drop")) {
@@ -1462,7 +1465,7 @@ function DesignReview({ d, onBack, onSaved }) {
                             <input
                               className="pt-input"
                               inputMode="numeric"
-                              placeholder={`${MIN_QTY} or more`}
+                              placeholder={pg.anyQty ? "Any amount" : `${MIN_QTY} or more`}
                               value={c.qty}
                               onChange={(e) => edit(pg.letter, c.product, { qty: e.target.value.replace(/[^0-9]/g, "") })}
                             />
