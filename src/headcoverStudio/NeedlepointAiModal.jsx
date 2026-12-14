@@ -147,6 +147,7 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
   const [use, setUse] = useState([]);         // which pieces the AI charts
   const [numbering, setNumbering] = useState(null);   // the picked draft, while its colors get their DMC numbers
   const [chart, setChart] = useMyDmcChart(apiRoot);
+  const [tall, setTall] = useState("");   // squares tall; empty = as before (the product's usual size)
 
   useEffect(() => {
     if (file) { const u = URL.createObjectURL(file); setPreview(u); return () => URL.revokeObjectURL(u); }
@@ -181,6 +182,25 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
   };
   const toggle = (i) => { setUse((u) => u.map((v, k) => (k === i ? !v : v))); setDrafts(null); };
 
+  /* How many squares tall. Left on Auto it does what it always has: a headcover logo 38 squares wide and as tall as
+     the logo needs, a key fob 17 wide, a belt 22 tall. Typed in, the width follows the logo's shape. */
+  const aspect = (() => {
+    const on = parts.filter((_, i) => use[i]), qs = on.length ? on : parts;
+    if (qs.length) {
+      const w = Math.max(...qs.map((q) => q.x + q.w)) - Math.min(...qs.map((q) => q.x)), h = Math.max(...qs.map((q) => q.y + q.h)) - Math.min(...qs.map((q) => q.y));
+      return w / Math.max(1, h);
+    }
+    return src ? src.width / Math.max(1, src.height) : 1;
+  })();
+  const autoTall = product === "headcover" ? Math.max(10, Math.min(90, Math.round(38 / Math.max(aspect, 0.25))))
+    : product === "key-fob" ? Math.max(10, Math.min(40, Math.round(17 / Math.max(aspect, 0.2)) + 2)) : 22;
+  // the most it can be: a headcover logo is never wider than 38 (2"), a key fob 21, a belt 24 tall
+  const LIMIT = product === "headcover" ? autoTall : product === "key-fob" ? Math.max(10, Math.min(40, Math.floor(21 / Math.max(aspect, 0.2)) + 2)) : 24;
+  const tallN = Math.max(6, Math.min(LIMIT, parseInt(tall, 10) || autoTall));
+  const wideN = product === "headcover" ? (tall ? Math.max(6, Math.min(38, Math.round(tallN * aspect))) : 38)
+    : product === "key-fob" ? (tall ? Math.max(6, Math.min(21, Math.round((tallN - 2) * aspect))) : 17)
+    : Math.max(10, Math.min(70, Math.round(tallN * aspect) + 2));
+
   const make = async () => {
     setErr(""); setDrafts(null); setNumbering(null);
     const blob = await logoBlob();
@@ -190,6 +210,7 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
       const fd = new FormData();
       fd.append("file", blob, file ? file.name : "logo.png");
       fd.append("product", product);
+      if (tall) fd.append("rows", String(tallN));
       const r = await axios.post(`${apiRoot}/needlepoint/ai-logo`, fd, { withCredentials: true, timeout: 240000 });
       setDrafts(r.data);
       // a background the logo would disappear into (a black logo on navy): switch to the chip it stands out most on
@@ -226,7 +247,7 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
       <div className="box npai">
         <h3>{forHeadcover ? "Needlepoint logo for headcovers" : "Logo to needlepoint"}</h3>
         <div className="small" style={{ marginBottom: 10 }}>{forHeadcover
-          ? "The AI charts the logo three ways, 38 stitches wide (2\"). Pick one, give each color its DMC number, touch it up, then put it on the headcovers."
+          ? "The AI charts the logo three ways, 38 stitches wide (2\") unless you set how tall. Pick one, give each color its DMC number, touch it up, then put it on the headcovers."
           : asLayer
           ? "The AI charts the logo three ways on the stitch grid. Pick one, give each color its DMC number, and it's added to the design you have open as a new logo layer."
           : "The AI charts the logo three ways on the stitch grid. Pick one, give each color its DMC number, and it opens in the Needlepoint Studio to touch up."}</div>
@@ -255,9 +276,17 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
         )}
         {!forHeadcover && <div className="lines" style={{ margin: "12px 0 6px" }}>
           {[["belt", "Belt"], ["key-fob", "Key fob"]].map(([k, l]) => (
-            <button key={k} className={product === k ? "on" : ""} disabled={busy} onClick={() => { setProduct(k); setDrafts(null); }}>{l}</button>
+            <button key={k} className={product === k ? "on" : ""} disabled={busy} onClick={() => { setProduct(k); setTall(""); setDrafts(null); }}>{l}</button>
           ))}
         </div>}
+        <div className="row" style={{ gap: 8, alignItems: "center", margin: "10px 0 6px", flexWrap: "wrap" }}>
+          <span className="small">Squares tall</span>
+          <input type="number" min={6} max={LIMIT} step={1} value={tall} placeholder={String(autoTall)} disabled={busy}
+            style={{ width: 70 }} onChange={(e) => { setTall(e.target.value); setDrafts(null); }}
+            onBlur={() => { if (tall) setTall(String(tallN)); }} />
+          <span className="small">{tall ? `About ${wideN} wide.` : `Auto: ${autoTall} tall, ${wideN} wide, as before.`} Up to {LIMIT} tall.</span>
+          {tall && <button className="ghost" disabled={busy} onClick={() => { setTall(""); setDrafts(null); }}>Back to auto</button>}
+        </div>
         {!forHeadcover && <div className="lines" style={{ margin: "6px 0 12px", flexWrap: "wrap" }}>
           <span className="small" style={{ marginRight: 6 }}>Background</span>
           {BACKGROUNDS.map((b) => (
