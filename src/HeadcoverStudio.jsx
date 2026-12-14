@@ -527,6 +527,8 @@ function HeadcoverStudioInner() {
     return () => clearTimeout(t);
   }, [editing]);
   const [customOpen, setCustomOpen] = useState(false);   // the "+ Custom design" dialog
+  const [addOne, setAddOne] = useState(null);   // the "+ Design" dialog: { product, styles, busy }
+  const addPhoto = useRef(null);
   const [customBusy, setCustomBusy] = useState(null);     // text while a file uploads
   const [customProduct, setCustomProduct] = useState("Driver");
   const [customTitle, setCustomTitle] = useState("");
@@ -974,6 +976,50 @@ function HeadcoverStudioInner() {
     setStatus(`${list.length} designs${locked.length ? ` · ${locked.length} locked kept` : ""}`);
     renderAll(list, new Set(list.filter((d) => !drawn(d)).map((d) => d.uid)));
   }, [slots, swapped, products, variant, designs, sessionId, renderAll]);
+
+  /* + Design: one design of a style you pick, on a product you pick, added to the end of the strip in the session's
+     colors. Nothing else in the session changes. A style that needs a photo (Painted Course) asks for it first. */
+  const baseName = (n) => String(n || "").replace(/\s+\d+$/, "");
+  const stylesFor = async (product) => {
+    const s = studioRef.current;
+    const specs = await s.plan({ slots, swapped, products: [product], variant: 0 });
+    const names = [...new Set(specs.map((sp) => baseName(sp.name)))];
+    if (s.paintedProducts().includes(product) && !names.includes("Painted Course")) names.push("Painted Course");
+    return names;
+  };
+  const openAddOne = async (product) => {
+    const s = studioRef.current;
+    if (!s || !s.hasLogo() || !slots.some(Boolean)) return showToast("Add the club's logo and colors first.");
+    const p = product || (cur && cur.spec.product) || products[0] || S.products[0];
+    setAddOne({ product: p, styles: null, busy: false });
+    const styles = await stylesFor(p);
+    setAddOne((a) => (a && a.product === p ? { ...a, styles } : a));
+  };
+  const addOneDesign = async (style, photo) => {
+    const s = studioRef.current, product = addOne && addOne.product;
+    if (!s || !product) return;
+    if (style === "Painted Course" && !s.hasCourse()) {
+      if (!photo) { addPhoto.current.dataset.style = style; addPhoto.current.click(); return; }
+      await loadCourse(photo, true);
+      if (!s.hasCourse()) return;
+    }
+    setAddOne((a) => a && { ...a, busy: true });
+    const used = new Set(designs.map((d) => specKey(d.spec)));
+    let pick = null, first = null;
+    for (let v = 0; v < 12 && !pick; v++) {   // a colour combination the session doesn't have yet, if there is one
+      const cands = (await s.plan({ slots, swapped, products: [product], variant: v })).filter((sp) => baseName(sp.name) === style);
+      first = first || cands[0] || null;
+      pick = cands.find((sp) => !used.has(specKey(sp))) || null;
+    }
+    pick = pick || first;
+    if (!pick) { setAddOne((a) => a && { ...a, busy: false }); return showToast(`No ${style} for the ${product}.`); }
+    const d = { uid: uid(), spec: pick, orig: pick, locked: false };
+    const next = [...designs, d];
+    setDesigns(next); setIdx(next.length - 1); setEditing(false); setPickRole(null);
+    setAddOne(null);
+    renderAll(next, new Set([d.uid]));
+    showToast(`Added ${style} on the ${product}.`);
+  };
 
   // settings that change every render (fur, logo size, thread, logo edits): redraw the whole session
   const rerenderTimer = useRef(null);
@@ -2882,6 +2928,7 @@ function HeadcoverStudioInner() {
               title="Replaces every design that isn't locked with new combinations of your colors">
               Create new ones{designs.length - lockedCount ? ` (${designs.length - lockedCount})` : ""}
             </button>
+            <button onClick={() => openAddOne()} title="Add one design: pick the style and the product, and it goes on the end in your colors">+ Design</button>
             <button onClick={() => setCustomOpen(true)} title="Add a design from finished art laid out on the pattern: course drawing, hole map, mascot (PNG, JPG, PDF or PSD)">+ Custom design</button>
             <button onClick={() => openNeedlepoint(null)} title="Design a needlepoint belt or key fob in the Needlepoint Studio; its Save adds the design here">+ Needlepoint</button>
             <button onClick={dlLocked}>Download locked</button>
@@ -3952,6 +3999,34 @@ function HeadcoverStudioInner() {
 
       {/* while the save waits for a folder pick, the email box steps aside (it sat on top of the picker, and its
           Cancel is off while sending, so the save could never finish); it comes back once the folder is picked */}
+      {addOne && (
+        <div className="modal" onClick={() => !addOne.busy && setAddOne(null)}>
+          <div className="box addone" onClick={(e) => e.stopPropagation()}>
+            <h3>Add a design</h3>
+            <div className="small" style={{ marginBottom: 8 }}>Pick the product, then the style. It goes on the end of the strip in your colors, and nothing else changes.</div>
+            <div className="lines" style={{ flexWrap: "wrap", marginBottom: 10 }}>
+              {S.products.map((p) => (
+                <button key={p} className={addOne.product === p ? "on" : ""} disabled={addOne.busy} onClick={() => openAddOne(p)}>{p}</button>
+              ))}
+            </div>
+            {!addOne.styles ? <div className="small">Loading styles…</div> : (
+              <div className="lines" style={{ flexWrap: "wrap" }}>
+                {addOne.styles.map((st) => (
+                  <button key={st} disabled={addOne.busy} onClick={() => addOneDesign(st)}
+                    title={st === "Painted Course" && !(course) ? "Asks for the course or clubhouse photo first" : undefined}>
+                    {st}{st === "Painted Course" && !course ? " (pick a photo)" : ""}
+                  </button>
+                ))}
+              </div>
+            )}
+            <input ref={addPhoto} type="file" accept="image/*" hidden
+              onChange={(e) => { const f = e.target.files[0]; const st = e.target.dataset.style; e.target.value = ""; if (f) addOneDesign(st, f); }} />
+            <div className="row" style={{ gap: 8, marginTop: 14 }}>
+              <button onClick={() => setAddOne(null)} disabled={addOne.busy}>{addOne.busy ? "Adding…" : "Cancel"}</button>
+            </div>
+          </div>
+        </div>
+      )}
       {notify && !(save && save.state === "choose") && (
         <div className="modal" onClick={(e) => { if (e.target.classList.contains("modal") && !notify.sending) setNotify(null); }}>
           <div className="box custombox notify-box">

@@ -3675,6 +3675,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     brushStart, brushAt, brushEnd, setLogoColors, logoWith, mergeMaps, logoSnapshot, logoRestore, trimLogo,
     loadBlob, processLogo, eraseAt, undoErase, resetLogo, nearest, generate, sheet,
     plan, renderSpec, renderFlat, restoreLogo, makeAltLogo, altLogoColors, matById, toneMark,
+    paintedProducts: () => [...new Set(templates.filter((T) => kindOf(T) === "painted").map((T) => T.product))], hasCourse: () => !!COURSE.src,
     setCustomArt, customArt, customTemplate, customProducts, NEEDLEPOINT, isNeedlepoint, fitCustomArt, customShapeOf, customArtColors,
     autoSpecFor: LL.autoSpecFor, autoCheck: LL.autoCheck, describeCustom: LL.describeCustom, ensureAutoArt: LL.ensureAutoArt, autoFlat: LL.autoFlat, isAutoId, AUTO_PRODUCTS,
     // Riveted Plate: the plate's cut file (outline + rivet holes)
