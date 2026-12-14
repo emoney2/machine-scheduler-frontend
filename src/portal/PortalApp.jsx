@@ -121,7 +121,9 @@ function useSubmit() {
 function readFile(file) {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
-    r.onload = () => resolve({ name: file.name, type: file.type || "application/octet-stream", data: String(r.result) });
+    // Illustrator files come through as PDFs (the server reads the PDF inside them)
+    const ai = /\.ai$/i.test(file.name || "") || /postscript|illustrator/i.test(file.type || "");
+    r.onload = () => resolve({ name: file.name, type: ai ? "application/illustrator" : file.type || "application/octet-stream", data: String(r.result) });
     r.onerror = () => reject(new Error("That file couldn't be read."));
     r.readAsDataURL(file);
   });
@@ -397,8 +399,8 @@ function LogoPicker({ logos, onAdd, onRemove }) {
           pickFiles(e.dataTransfer.files);
         }}
       >
-        <input ref={input} type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp,application/pdf" multiple onChange={(e) => pickFiles(e.target.files)} />
-        Drop logo files here, or tap to choose. PNG, JPG, SVG or PDF.
+        <input ref={input} type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp,application/pdf,.ai" multiple onChange={(e) => pickFiles(e.target.files)} />
+        Drop logo files here, or tap to choose. PNG, JPG, SVG, PDF or Illustrator (AI).
       </div>
       {logos.length ? (
         <div className="pt-logos">

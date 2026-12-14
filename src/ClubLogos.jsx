@@ -191,7 +191,7 @@ function ClubCard({ row, onChange }) {
         <button style={S.btn(false)} disabled={!!busy} onClick={() => file.current && file.current.click()}>
           {busy === "upload" ? "Uploading…" : "Upload logo"}
         </button>
-        <input ref={file} type="file" accept="image/*,.svg" style={{ display: "none" }} onChange={upload} />
+        <input ref={file} type="file" accept="image/*,.svg,.pdf,.ai,application/pdf" style={{ display: "none" }} onChange={upload} />
       </div>
     </div>
   );

@@ -1738,7 +1738,7 @@ function HeadcoverStudioInner() {
     if (!cur) return;
     if (!file) return liveSpec({ ...cur.spec, altLogo: undefined, logoColors: undefined });
     setAltBusy(true);
-    try { const a = await S.makeAltLogo(file, tol, inside); liveSpec({ ...cur.spec, altLogo: a, logoColors: undefined }); }
+    try { const a = await S.makeAltLogo(await vectorLogo(file), tol, inside); liveSpec({ ...cur.spec, altLogo: a, logoColors: undefined }); }
     catch (e) { showToast(e.message || "That logo couldn't be used."); }
     finally { setAltBusy(false); }
   };
@@ -1822,9 +1822,10 @@ function HeadcoverStudioInner() {
   const setCamoText = (patch) => cur && liveSpec({ ...cur.spec, camotext: { ...CAMOTEXT_DEFAULT, ...(cur.spec.camotext || {}), ...patch } });
   const setScatter = (patch) => cur && liveSpec({ ...cur.spec, scatter: { ...SCATTER_DEFAULT, ...(cur.spec.scatter || {}), ...patch } });
   const scatterPick = useRef(null);
-  const addScatterLogo = async (file) => {   // a second or third logo for a scattered design: kept with the design, as a PNG
-    if (!file || !cur) return;
+  const addScatterLogo = async (file0) => {   // a second or third logo for a scattered design: kept with the design, as a PNG
+    if (!file0 || !cur) return;
     try {
+      const file = await vectorLogo(file0);
       const img = await new Promise((res, rej) => { const u = URL.createObjectURL(file); const im = new Image(); im.onload = () => { URL.revokeObjectURL(u); res(im); }; im.onerror = () => rej(new Error("x")); im.src = u; });
       const k = Math.min(1, 1200 / Math.max(img.width, img.height)), c = document.createElement("canvas");
       c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
@@ -2985,7 +2986,7 @@ function HeadcoverStudioInner() {
                       <div className="logomove">
                         <span>{cur.spec.altLogo ? <b>This design has its own logo</b> : "Logo · same as every design"}</span>
                         <label className="filebtn">{altBusy ? "Cleaning it up…" : cur.spec.altLogo ? "Change…" : "Swap logo on this design…"}
-                          <input type="file" accept="image/*" disabled={altBusy} style={{ display: "none" }} onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; setDesignAltLogo(f); }} />
+                          <input type="file" accept="image/*,.pdf,.ai,application/pdf" disabled={altBusy} style={{ display: "none" }} onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; setDesignAltLogo(f); }} />
                         </label>
                         {cur.spec.altLogo && <button className="ghost" onClick={() => setDesignAltLogo(null)}>Back to the club logo</button>}
                       </div>
@@ -3295,7 +3296,7 @@ function HeadcoverStudioInner() {
                             <span key={l.id} className="scat1"><img src={l.png} alt="" />{i === 0 ? "Second" : "Third"}<button className="ghost" title="Remove" onClick={() => setScatter({ logos: extra.filter((x) => x.id !== l.id) })}>✕</button></span>
                           ))}
                           {extra.length < 2 && <button onClick={() => scatterPick.current && scatterPick.current.click()}>+ Add a {extra.length ? "third" : "second"} logo</button>}
-                          <input ref={scatterPick} type="file" accept="image/*" hidden onChange={(e) => { addScatterLogo(e.target.files[0]); e.target.value = ""; }} />
+                          <input ref={scatterPick} type="file" accept="image/*,.pdf,.ai,application/pdf" hidden onChange={(e) => { addScatterLogo(e.target.files[0]); e.target.value = ""; }} />
                         </div>
                         {sl("Logo size", "size", 1, 3.6, 0.05, (v) => `${v.toFixed(2)}"`)}
                         {sl("Spacing", "spacing", 0.8, 1.6, 0.02, (v) => `${Math.round(v * 100)}%`)}
