@@ -299,6 +299,21 @@ function AppMenuList({ go }) {
 }
 
 
+/* PDF and Illustrator (.ai) files: read on the server (Illustrator files carry a PDF inside when saved with PDF
+   compatibility). A logo comes back as a picture on a clear background, cut down to the artwork. */
+const isVectorFile = (f) => !!f && (/\.(pdf|ai)$/i.test(f.name || "") || /^application\/(pdf|postscript|illustrator)$/i.test(f.type || ""));
+async function vectorLogo(blob) {
+  const head = new Uint8Array(await blob.slice(0, 1024).arrayBuffer()), txt = String.fromCharCode(...head);
+  if (!isVectorFile(blob) && !txt.startsWith("%PDF") && !txt.startsWith("%!PS")) return blob;   // an ordinary picture
+  const fd = new FormData(); fd.append("file", blob, blob.name || "logo.pdf"); fd.append("logo", "1");
+  try {
+    const r = await axios.post(`${API_ROOT}/headcover-studio/pdf-pages`, fd, { withCredentials: true, timeout: 120000 });
+    const pg = (r.data.pages || [])[0]; if (!pg) throw new Error("That file has no pages.");
+    const png = await (await fetch(pg.png)).blob();
+    return new File([png], (blob.name || "logo").replace(/\.(pdf|ai)$/i, "") + ".png", { type: "image/png" });
+  } catch (e) { throw new Error((e.response && e.response.data && e.response.data.error) || e.message || "That file couldn't be read."); }
+}
+
 /* Customer name with type-ahead: the Client Portal's accounts as you type (pick one so designs land in that account);
    a name that isn't there yet is typed in as a new customer. */
 let CUSTOMERS_P = null;
@@ -678,10 +693,10 @@ function HeadcoverStudioInner() {
     catch (e) { showToast(e.message); }
   }, [applyLogoResult, showToast]);
 
-  const loadBlob = useCallback(async (blob) => {
+  const loadBlob = useCallback(async (blob0) => {
     const s = studioRef.current;
-    if (!s || !blob) return;
-    try { await s.loadBlob(blob); runProcess(true, tol, inside); }
+    if (!s || !blob0) return;
+    try { const blob = await vectorLogo(blob0); if (!blob) return; await s.loadBlob(blob); runProcess(true, tol, inside); }
     catch (e) { showToast(e.message); }
   }, [runProcess, showToast, tol, inside]);
 
@@ -1357,7 +1372,7 @@ function HeadcoverStudioInner() {
               size: o.width && o.height ? `${o.width} × ${o.height}` : "",
               palette: (o.palette || []).map((t) => ({ code: t.code || "", name: t.name || "", hex: t.hex || "", stitches: t.stitches || 0, resolved: t.resolved !== false })) } });
         } catch (e) { showToast((e.response && e.response.data && e.response.data.error) || e.message || `${file.name} couldn't be read.`); }
-      } else if (/\.pdf$/i.test(file.name) || file.type === "application/pdf") {
+      } else if (isVectorFile(file)) {   // PDF or Illustrator: each page becomes a design
         setCustomBusy(`Splitting ${file.name} into pages…`);
         const fd = new FormData(); fd.append("file", file);
         try {
@@ -1680,7 +1695,7 @@ function HeadcoverStudioInner() {
         <div className="lines" style={{ margin: "4px 0 8px" }}>
           <button onClick={() => setCustomFit({ rot: ((F.rot || 0) + 90) % 360 })}>Turn 90°</button>
           <button onClick={async () => { const img = S.customArt(C.fileId); const fit = img && (await S.fitCustomArt(cur.spec.tpl, img)); if (fit) setCustom({ fit, fit0: fit }); }}>Fit to pattern</button>
-          <label className="filebtn">Replace art<input type="file" accept=".png,.jpg,.jpeg,.pdf,.psd,image/png,image/jpeg,application/pdf" style={{ display: "none" }} onChange={(e) => { replaceCustomArt(e.target.files[0]); e.target.value = ""; }} /></label>
+          <label className="filebtn">Replace art<input type="file" accept=".png,.jpg,.jpeg,.pdf,.ai,.psd,image/png,image/jpeg,application/pdf" style={{ display: "none" }} onChange={(e) => { replaceCustomArt(e.target.files[0]); e.target.value = ""; }} /></label>
         </div>
         <input type="text" value={C.title ?? cur.spec.name} placeholder="Design name (Hole 7, Mascot…)" style={{ width: "100%", marginBottom: 6 }}
           onChange={(e) => { const name = e.target.value; cur && liveSpec({ ...cur.spec, name: name || "Custom art", design: `${cur.spec.product} · ${name || "Custom art"}`, custom: { ...C, title: name } }); }} />
@@ -3592,7 +3607,7 @@ function HeadcoverStudioInner() {
             onDragLeave={(e) => { e.preventDefault(); setDragOver(false); }}
             onDrop={(e) => {
               e.preventDefault(); setDragOver(false);
-              const f = [...e.dataTransfer.files].find((x) => x.type.startsWith("image/"));
+              const f = [...e.dataTransfer.files].find((x) => x.type.startsWith("image/") || isVectorFile(x));
               if (f) loadBlob(f);
             }}
           >
@@ -3610,7 +3625,7 @@ function HeadcoverStudioInner() {
               </div>
             )}
           </div>
-          <input type="file" ref={fileRef} accept="image/*" hidden
+          <input type="file" ref={fileRef} accept="image/*,.pdf,.ai,application/pdf,application/postscript,application/illustrator" hidden
             onChange={(e) => { if (e.target.files[0]) loadBlob(e.target.files[0]); e.target.value = ""; }} />
           <div className="pasterow">
             <button className="pastebtn" onClick={pasteFromClipboard}>📋 Paste logo</button>
@@ -4105,7 +4120,7 @@ function HeadcoverStudioInner() {
             <input type="text" value={customTitle} onChange={(e) => setCustomTitle(e.target.value)} placeholder="Design name (one file; with several, each is named from its file)" style={{ width: "100%", marginBottom: 10 }} />
             <div className="row" style={{ gap: 8 }}>
               <label className={"filebtn primary" + (customBusy ? " disabled" : "")}>{customBusy || "Choose art files…"}
-                <input type="file" multiple disabled={!!customBusy} accept=".png,.jpg,.jpeg,.pdf,.psd,.json,image/png,image/jpeg,application/pdf,application/json" style={{ display: "none" }}
+                <input type="file" multiple disabled={!!customBusy} accept=".png,.jpg,.jpeg,.pdf,.ai,.psd,.json,image/png,image/jpeg,application/pdf,application/json" style={{ display: "none" }}
                   onChange={(e) => { const fs = [...e.target.files]; e.target.value = ""; addCustomDesigns(fs.some((f) => /\.json$/i.test(f.name)) && !S.isNeedlepoint(customProduct) ? "Needlepoint Belt" : customProduct, fs, customTitle).then(() => setCustomTitle("")); }} />
               </label>
               <button disabled={!!customBusy} onClick={() => setCustomOpen(false)}>Cancel</button>
