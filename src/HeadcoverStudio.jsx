@@ -652,6 +652,7 @@ function HeadcoverStudioInner() {
   const fur = furs.find((f) => f.id === furId) || null;
 
   /* ---------- logo ---------- */
+  const openedLogo = useRef(null);   // the logo as the session was opened ("" none, null a new session)
   const logoDirty = useRef(false);   // the cleaned logo changed since the session was last saved
   const applyLogoResult = useCallback((res, resetSlots) => {
     if (!res) return;
@@ -1867,6 +1868,7 @@ function HeadcoverStudioInner() {
     const st = x.settings || {};
     if (x.logo) { await S.restoreLogo(x.logo); applyLogoResult(S.setLogoColors(st.logoMap || []), false); }
     logoBlob.current = x.logo || null; logoDirty.current = false;
+    openedLogo.current = x.logo ? `${x.logo.size}.${x.logo.type}` : "";
     await loadCourse(x.course || null, true);
     await restorePhotos(x.photos);
     const sl = (st.slots || []).map((sid) => (sid ? S.matById(sid) : null));
@@ -1889,6 +1891,7 @@ function HeadcoverStudioInner() {
       const twin = d.spec.product !== "Driver" && list.find((o) => o.spec.product === "Driver" && o.spec.kind === d.spec.kind
         && o.spec.logoAt && o.spec.logoAt.dx === a.dx && o.spec.logoAt.dy === a.dy);
       if (twin) { d.spec = { ...d.spec, logoAt: undefined }; d.orig = { ...d.orig, logoAt: undefined }; } });
+    list.forEach((d) => { d.opened = JSON.stringify(packSpec(d.spec)); });   // as saved: its portal pictures were drawn from this
     let sorted = null;
     if (opts.ask) {   // their change request: only the designs and products they still want
       try { sorted = await applyAsk(list, opts.ask, { slots: [0, 1, 2, 3].map((i) => sl[i] || null), swapped: !!st.swapped }); list = sorted.list; }
@@ -1917,7 +1920,7 @@ function HeadcoverStudioInner() {
     renderSeq.current++;
     setSessionId(null); setDesigns([]); setIdx(0); setView("setup"); setEditing(false); setVariant(0);
     setClub(""); setLogoView(null); setSuggestions([]); setSlots([null, null, null, null]); setActive(0);
-    logoBlob.current = null; loadCourse(null, true); photoBlobs.current = new Map(); setShareToken(null); setDesignNo(null); setOrders({});
+    logoBlob.current = null; openedLogo.current = null; loadCourse(null, true); photoBlobs.current = new Map(); setShareToken(null); setDesignNo(null); setOrders({});
     setStatus("New session · paste a logo to start");
   };
   // design numbers: D1042 = a whole design project (session); D1042-C = one design in it
@@ -2618,6 +2621,11 @@ function HeadcoverStudioInner() {
       const own = p !== d.spec.product && pagesOf(d).find((x) => x.spec.product === p);
       return shortSig(picSig(own || d, true) + "|" + p + (own ? "|own" : "")).slice(1);
     };
+    // pictures saved before they carried a fingerprint (sessions from before Dec 10) are still right when the design
+    // hasn't been touched since the session was opened and the logo is the same: adding designs to an older session
+    // draws just the new ones, not every design again
+    const lb = logoBlob.current, logoSame = openedLogo.current != null && !logoDirty.current && openedLogo.current === (lb ? `${lb.size}.${lb.type}` : "");
+    const untouched = (d) => logoSame && [d, ...pagesOf(d)].every((x) => x.opened && x.opened === JSON.stringify(packSpec(x.spec)));
     const need = {};   // letter -> products to draw
     list.forEach((d) => {
       const L = letters[d.uid];
@@ -2625,6 +2633,7 @@ function HeadcoverStudioInner() {
         const have = had.pics[`${L}|${p}`];
         if (have === psigOf(d, p)) return false;   // this product's picture is current
         if (have === "" && old[L] === sigs[L]) return false;   // drawn before per-product records, and unchanged
+        if (have === "" && !old[L] && untouched(d)) return false;   // drawn before fingerprints, and untouched since opening
         return true;
       });
       // the products it's limited to changed: its main picture carries the new list
