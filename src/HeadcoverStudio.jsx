@@ -1149,7 +1149,7 @@ function HeadcoverStudioInner() {
     }));
   };
   /* Add products: the same design (style, colours, options) on other products, as new pages right after this one */
-  const SAME_KEYS_SKIP = new Set(["tpl", "product", "design", "name", "roles", "kind", "cw", "numberSlot", "custom", "logoAt"]);
+  const SAME_KEYS_SKIP = new Set(["tpl", "product", "design", "name", "roles", "kind", "cw", "numberSlot", "custom", "logoAt", "logoBack"]);
   const sameDesignOn = (src, cand) => {   // cand: the plan's version of this design on the other product
     const roles = cand.roles.map((r, i) => { const m = src.roles.find((q) => q.label === r.label) || src.roles[i]; return m && m.mat ? { ...r, mat: m.mat } : r; });
     const sp = { ...cand, roles };
@@ -3039,6 +3039,11 @@ function HeadcoverStudioInner() {
                                 <button onClick={() => nudge(0, step)} aria-label="Down">↓</button>
                               </span>
                               {(at.dx || at.dy) ? <button className="ghost" onClick={() => setDesignLogoAt(null)}>Standard spot</button> : null}
+                              {/^(Driver|Fairway|Hybrid)$/.test(cur.spec.product) && (
+                                <label className={"anyqty" + (cur.spec.logoBack ? " on" : "")} style={{ marginLeft: 6 }} title="Put the logo on the back panel instead of the front">
+                                  <input type="checkbox" checked={!!cur.spec.logoBack} onChange={() => liveSpec({ ...cur.spec, logoBack: cur.spec.logoBack ? undefined : true })} /> Logo on the back
+                                </label>
+                              )}
                             </div>
                           );
                         })()}

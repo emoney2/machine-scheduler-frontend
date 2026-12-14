@@ -2399,7 +2399,10 @@ export function createStudio({ materials, furs, templates, proofs }) {
     if (T.stitchInImg) tintDraw(ctx, T, T.stitchInImg, tonalThread((T.stitches && T.stitches.inRgb) || [23, 23, 23]));   // inside: a shade darker than the black lining
     if (T.furImg && opts.fur) maskFill(ctx, T, T.furImg, matStyle(ctx, opts.fur, ppi), true);
     if (T.handlesImg) maskFill(ctx, T, T.handlesImg, matStyle(ctx, opts.handles || mats[0], ppi), false);
-    if (T.patch && opts.patch) drawPatch(ctx, T, opts.patch, ppi);
+    // Logo on the back (Driver, Fairway, Hybrid): the back panel is the same shape as the front, this far across
+    // the sheet (centre to centre, measured on every template: Driver 10.5", Fairway and Hybrid 7")
+    const backDx = opts.logoBack ? ({ Driver: 10.5, Fairway: 7, Hybrid: 7 }[T.product] || 0) * (T.pxPerInch || 60) : 0;
+    if (T.patch && opts.patch) { ctx.save(); ctx.translate(backDx, 0); drawPatch(ctx, T, opts.patch, ppi); ctx.restore(); }
     if (T.scatter && LOGO.canvas) {   // scattered logo print (Farmington style): one colour, each mark turned
       const k = Math.min(opts.logoScale || 1, 1.15);   // the size slider can't push marks into each other
       T.scatter.forEach((m) => drawLogo(ctx, m.x, m.y, m.w * k, m.w * k, mats[0], { tint: opts.scatterTint, rot: m.rot, flat: true }));
@@ -2420,7 +2423,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
         const k = Math.min((s || 2.2) / 2.2, capW / pb.logo.w, capH / pb.logo.h);
         drawLogo(ctx, pb.cx, pb.cy, pb.logo.w * k, pb.logo.h * k, g, { tint: opts.oneColor ? pickThread({ ...c, body: g }) : null, rot: pb.logo.rot }); }
       else (T.logos || [T.logo]).forEach((L) =>
-        drawLogo(ctx, L.x + L.w / 2 + ((opts.logoAt && opts.logoAt.dx) || 0) * ppi, L.y + L.h / 2 + ((opts.logoAt && opts.logoAt.dy) || 0) * ppi, L.w * s, L.h * s, g, { tint: opts.oneColor ? pickThread({ ...c, body: g }) : null, rot: L.rot || 0, m: L.m }));
+        drawLogo(ctx, backDx + L.x + L.w / 2 + ((opts.logoAt && opts.logoAt.dx) || 0) * ppi, L.y + L.h / 2 + ((opts.logoAt && opts.logoAt.dy) || 0) * ppi, L.w * s, L.h * s, g, { tint: opts.oneColor ? pickThread({ ...c, body: g }) : null, rot: L.rot || 0, m: L.m }));
     }
     return cv;
   }
@@ -3381,7 +3384,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       logoscatter = { cfg, extras };
     }
     PXK = (T.pxPerInch || 60) / 60;
-    try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, logoAt: spec.logoAt, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, diagonal, stockPrint, number, backMat, colorblock, perf, plate, logoscatter, noLogo: !!logoscatter, handles: handleRole && handleRole.mat }); }
+    try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, logoAt: spec.logoAt, logoBack: !!spec.logoBack, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, diagonal, stockPrint, number, backMat, colorblock, perf, plate, logoscatter, noLogo: !!logoscatter, handles: handleRole && handleRole.mat }); }
     finally { ACTIVE = null; STROKE = null; PXK = 1; if (mainLogo) Object.assign(LOGO, mainLogo); }
     if (flatDpi) return { flat, dpi: T.pxPerInch };
     const canvas = P ? renderProof(P, flat, fur, handleRole && handleRole.mat, furMaskOf(T, flat), null, !!(logoscatter || pattern || diagonal)) : flat;   // all-over marks (and stripes) run over the top too
