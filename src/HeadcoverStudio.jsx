@@ -1530,12 +1530,22 @@ function HeadcoverStudioInner() {
     crumb("custom art", { files: list.length, mb: Math.round(list.reduce((a, f) => a + f.size, 0) / 1e6) });
     const added = [];
     for (const [i, file] of list.entries()) {
-      const prod = productFromName(file.name, S.customProducts()) || product, T = S.customTemplate(prod);
+      let prod = productFromName(file.name, S.customProducts()) || product, T = S.customTemplate(prod);
       if (!T) { showToast(`No ${prod} template.`); continue; }
       setCustomBusy(list.length > 1 ? `Reading ${i + 1} of ${list.length}…` : `Reading ${file.name}…`);
       const pv = await artPreview(file), tmp = `tmp-${uid()}`;
       if (pv) S.setCustomArt(tmp, pv.canvas);
-      const fit = pv ? await S.fitCustomArt(T.id, pv.canvas) : null;
+      let fit = pv ? await S.fitCustomArt(T.id, pv.canvas) : null;
+      // Mallet and Center Shaft Mallet files are the same size: when the art runs off the product we guessed but sits
+      // exactly on another product's pattern (same canvas, nothing outside), it was drawn for that one
+      if (pv) {
+        const probe = async (Tx, f) => { const sp = { tpl: Tx.id, product: Tx.product, name: "probe", design: "probe", cw: "", kind: "custom", roles: [{ label: "Leather", mat: S.WHITE }], custom: { fileId: tmp, fit: f, fit0: f } }, r = await S.renderSpec(sp, optsFor(sp)); return r && !(r.outside && r.outside.pieces); };
+        if (!(await probe(T, fit))) for (const p2 of S.customProducts()) {
+          const T2 = p2 !== prod && S.customTemplate(p2); if (!T2) continue;
+          const f2 = await S.fitCustomArt(T2.id, pv.canvas);
+          if (f2 && f2.v === 2 && (await probe(T2, f2))) { prod = p2; T = T2; fit = f2; break; }
+        }
+      }
       const base = file.name.replace(/\.[a-z0-9]{2,4}$/i, "").replace(/[_-]+/g, " ").trim();
       const name = list.length === 1 && (title || "").trim() ? title.trim() : base || "Custom art";
       const spec = { tpl: T.id, product: prod, name, design: `${prod} · ${name}`, cw: "", kind: "custom",
