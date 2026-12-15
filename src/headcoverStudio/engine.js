@@ -3494,7 +3494,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, logoAt, logoBack: !!spec.logoBack, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, diagonal, zigzag, stockPrint, number, backMat, colorblock, perf, plate, logoscatter, noLogo: !!logoscatter, handles: handleRole && handleRole.mat }); }
     finally { ACTIVE = null; STROKE = null; PXK = 1; if (mainLogo) Object.assign(LOGO, mainLogo); }
     if (flatDpi) return { flat, dpi: T.pxPerInch };
-    const canvas = P ? renderProof(P, flat, fur, handleRole && handleRole.mat, furMaskOf(T, flat), null, !!(logoscatter || pattern || diagonal)) : flat;   // all-over marks (and stripes) run over the top too
+    const canvas = P ? renderProof(P, flat, fur, handleRole && handleRole.mat, furMaskOf(T, flat), null, !!(logoscatter || pattern || diagonal || zigzag)) : flat;   // all-over marks (and stripes) run over the top too
     return { flat, canvas, proof: canvas };
   }
   const allMats = () => [...SW, ...furs, ...STOCK.values()];
