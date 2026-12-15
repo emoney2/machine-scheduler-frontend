@@ -674,7 +674,7 @@ export function camoTextFits(text) { return camoLines(text).every((l) => l.lengt
    changes how that kind of design looks: bump the kind's number (or DRAW_VER for a change to every design) with any
    change to its drawing code or its templates. Anything else (a fix elsewhere in the Studio) leaves them as they are. */
 export const DRAW_VER = 1;
-export const KIND_DRAW_VER = { riveted: 2, number: 3, camotext: 2, pattern: 2, patch: 1, diagonal: 4, custom: 2 };   // custom 2: main + secondary logo designs on every product (Dec 11)
+export const KIND_DRAW_VER = { riveted: 2, number: 3, camotext: 2, pattern: 2, patch: 1, diagonal: 4, custom: 2, zigzag: 1 };   // custom 2: main + secondary logo designs on every product (Dec 11)
 export const drawVerOf = (kind) => `${DRAW_VER}.${KIND_DRAW_VER[kind] || 1}`;
 export const NUMBER_DEFAULTS = { text: "", size: 1, outline: 0.18, band: true, font: "oldenglish" };   // Old School Number
 // number fonts (all SIL Open Font License): [id, name, font family, file]
@@ -703,6 +703,9 @@ export const COLORBLOCK_DEFAULT = { angle: 0, height: 0.56 };   // a level split
 // Diagonal Stripes (Seminole): pairs of embroidered lines across the front at an angle. angle in degrees (rising to
 // the right), spacing between groups, pair = the gap between the two lines of a group, width of a line, all inches
 export const DIAGONAL_DEFAULT = { angle: 35, spacing: 1.1, pair: 0.16, width: 0.045, lines: 2 };
+// Zigzag Logo: a big tonal zigzag over the edge of each shape of the logo. size = how wide the zigzag runs,
+// on = how much of it sits on the shape (0.9: 90% on, 10% off), step = the length of one zig, width = the thread, inches
+export const ZIGZAG_DEFAULT = { size: 0.12, on: 0.9, step: 0.09, width: 0.022 };
 export const SEAM_ALLOWANCE_IN = 0.375;
 // Perforated: light leather laser-perforated over a club-colour underlay. One hole size (0.8 mm) on a straight 1/8"
 // grid, nothing within 0.6" of a seam, never more than 1,000 holes. The grid dissolves toward the logo: up from the
@@ -959,6 +962,94 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const pool = [...CUR.mats, WHITE, BLACK];
     return pool.reduce((b, m) => (dE(m.rgb, ground.rgb) > dE(b.rgb, ground.rgb) ? m : b), pool[0]);
   }
+  /* Zigzag Logo: a big tonal zigzag stitched over the edge of every shape of the logo, 90% on the shape and 10% off
+     it, each shape in a shade of its own thread colour. Specks (a ® or TM) get none. */
+  // closed outlines of a mask (marching squares), smoothed, in the mask's own pixels
+  function maskLoops(M, W, H) {
+    const hid = (X, y) => (y * W + X) * 2, vid = (X, y) => (y * W + X) * 2 + 1;
+    const adj = new Map(), add = (a, b) => { (adj.get(a) || adj.set(a, []).get(a)).push(b); (adj.get(b) || adj.set(b, []).get(b)).push(a); };
+    const TB = { 1: [["L", "B"]], 2: [["B", "R"]], 3: [["L", "R"]], 4: [["T", "R"]], 5: [["L", "T"], ["B", "R"]], 6: [["T", "B"]], 7: [["L", "T"]], 8: [["L", "T"]], 9: [["T", "B"]], 10: [["T", "R"], ["L", "B"]], 11: [["T", "R"]], 12: [["L", "R"]], 13: [["B", "R"]], 14: [["L", "B"]] };
+    for (let y = 0; y < H - 1; y++) for (let X = 0; X < W - 1; X++) {
+      const k = M[y * W + X] * 8 + M[y * W + X + 1] * 4 + M[(y + 1) * W + X + 1] * 2 + M[(y + 1) * W + X]; if (!k || k === 15) continue;
+      const e = { T: hid(X, y), B: hid(X, y + 1), L: vid(X, y), R: vid(X + 1, y) };
+      TB[k].forEach(([a, b]) => add(e[a], e[b]));
+    }
+    const pt = (id) => { const q = id >> 1, X = q % W, y = (q - X) / W; return id & 1 ? [X, y + 0.5] : [X + 0.5, y]; };
+    const seen = new Set(), loops = [];
+    for (const start of adj.keys()) {
+      if (seen.has(start)) continue;
+      const L = []; let prev = -1, cur = start;
+      while (cur !== undefined && !seen.has(cur)) { seen.add(cur); L.push(pt(cur)); const n = adj.get(cur); const nx = n[0] !== prev ? n[0] : n[1]; prev = cur; cur = nx; }
+      if (L.length < 8) continue;
+      let P = L;
+      for (let it = 0; it < 4; it++) P = P.map((p, i) => { const a = P[(i - 1 + P.length) % P.length], b = P[(i + 1) % P.length]; return [(a[0] + 2 * p[0] + b[0]) / 4, (a[1] + 2 * p[1] + b[1]) / 4]; });
+      let area = 0; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; area += a[0] * b[1] - b[0] * a[1]; }
+      loops.push({ pts: P, area: Math.abs(area / 2) });
+    }
+    return loops;
+  }
+  // the logo's thread colours and the outlines of each, in the logo's own box (w x h, centred on 0,0); cached
+  const zigCache = new Map();
+  function logoShapes(img, w, h, key) {
+    const hit = zigCache.get(key); if (hit && hit[0] === LOGO.canvas) return hit[1];
+    const f = Math.min(1, 560 / Math.max(w, h)), pad = 2, W = Math.ceil(w * f) + 2 * pad, H = Math.ceil(h * f) + 2 * pad;
+    const c = makeCanvas(W, H), x = c.getContext("2d"); x.drawImage(img, pad, pad, w * f, h * f);
+    const d = x.getImageData(0, 0, W, H).data; freeCanvas(c);
+    // the thread colours: the commonest colours, each clearly different from the ones before it
+    const buckets = new Map(); let solid = 0;
+    for (let i = 0; i < W * H; i++) { if (d[i * 4 + 3] < 200) continue; solid++;
+      const k = ((d[i * 4] >> 4) << 8) | ((d[i * 4 + 1] >> 4) << 4) | (d[i * 4 + 2] >> 4); const b = buckets.get(k) || [0, 0, 0, 0];
+      b[0]++; b[1] += d[i * 4]; b[2] += d[i * 4 + 1]; b[3] += d[i * 4 + 2]; buckets.set(k, b); }
+    const cols = [];
+    [...buckets.values()].sort((a, b) => b[0] - a[0]).forEach((b) => {
+      if (cols.length >= 6 || b[0] < solid * 0.02) return;
+      const rgb = [b[1] / b[0], b[2] / b[0], b[3] / b[0]];
+      if (cols.every((q) => Math.hypot(q[0] - rgb[0], q[1] - rgb[1], q[2] - rgb[2]) > 60)) cols.push(rgb);
+    });
+    const own = new Int8Array(W * H).fill(-1);
+    for (let i = 0; i < W * H; i++) { if (d[i * 4 + 3] < 110) continue; let best = 0, bd = 1e9;
+      cols.forEach((q, j) => { const dd = (q[0] - d[i * 4]) ** 2 + (q[1] - d[i * 4 + 1]) ** 2 + (q[2] - d[i * 4 + 2]) ** 2; if (dd < bd) { bd = dd; best = j; } });
+      if (bd < 75 * 75) own[i] = best; }   // a soft edge pixel (thread blended with the ground) belongs to no shape
+    const shapes = cols.map((rgb, j) => {
+      const M = new Uint8Array(W * H); let n = 0; for (let i = 0; i < W * H; i++) if (own[i] === j) { M[i] = 1; n++; }
+      const loops = maskLoops(M, W, H).map(({ pts, area }) => ({ area: area / (f * f), pts: pts.map(([X, y]) => [(X - pad) / f - w / 2, (y - pad) / f - h / 2]) }));
+      const inside = (X, y) => { const px = Math.round((X + w / 2) * f + pad), py = Math.round((y + h / 2) * f + pad); return px >= 0 && py >= 0 && px < W && py < H && M[py * W + px] === 1; };
+      return { rgb, n, loops, inside };
+    }).sort((a, b) => b.n - a.n);
+    zigCache.set(key, [LOGO.canvas, shapes]); if (zigCache.size > 12) zigCache.delete(zigCache.keys().next().value);
+    return shapes;
+  }
+  const tonal = ([r, g, b]) => { const l = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    return l > 0.3 ? `rgb(${Math.round(r * 0.7)},${Math.round(g * 0.7)},${Math.round(b * 0.7)})`   // a shade darker
+      : `rgb(${Math.round(r + (255 - r) * 0.3)},${Math.round(g + (255 - g) * 0.3)},${Math.round(b + (255 - b) * 0.3)})`; };   // a dark thread: a shade lighter
+  function drawZigzag(ctx, img, w, h, Z, ppi, key) {
+    const amp = Z.size * ppi, step = Math.max(2, Z.step * ppi), on = Math.max(0, Math.min(1, Z.on == null ? 0.9 : Z.on));
+    const shapes = logoShapes(img, w, h, key);
+    ctx.save(); ctx.lineWidth = Math.max(1, Z.width * ppi); ctx.lineJoin = "miter"; ctx.miterLimit = 8;
+    shapes.forEach((S) => {
+      ctx.strokeStyle = Z.color || tonal(S.rgb);
+      S.loops.forEach(({ pts, area }) => {
+        if (area < Math.PI * (amp * 0.8) ** 2) return;   // a ® or a speck: no room for a zigzag
+        const cum = [0]; for (let i = 1; i <= pts.length; i++) { const a = pts[i - 1], b = pts[i % pts.length]; cum.push(cum[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1])); }
+        const per = cum[pts.length], n = Math.max(6, 2 * Math.round(per / step));
+        let j = 0; const at = (s) => { while (j < pts.length - 1 && cum[j + 1] < s) j++; const a = pts[j], b = pts[(j + 1) % pts.length], t = (s - cum[j]) / Math.max(1e-6, cum[j + 1] - cum[j]); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; };
+        const P = Array.from({ length: n }, (_, i) => at((i * per) / n));
+        const N = P.map((p, i) => { const a = P[(i - 1 + n) % n], b = P[(i + 1) % n]; const tx = b[0] - a[0], ty = b[1] - a[1], l = Math.hypot(tx, ty) || 1; return [-ty / l, tx / l]; });
+        // which way is out: the whole outline votes (one point can sit right on a corner), so it never flips part way
+        const e = Math.max(1, amp * 0.25); let vote = 0;
+        P.forEach((p, i) => { vote += (S.inside(p[0] - N[i][0] * e, p[1] - N[i][1] * e) ? 1 : 0) - (S.inside(p[0] + N[i][0] * e, p[1] + N[i][1] * e) ? 1 : 0); });
+        const sg = vote >= 0 ? 1 : -1;
+        ctx.beginPath();
+        P.forEach((p, i) => {
+          const nx = N[i][0] * sg, ny = N[i][1] * sg;   // pointing out of the shape
+          const o = i % 2 ? (1 - on) * amp : -on * amp;   // in by 90% of the zig, out by 10%
+          if (i) ctx.lineTo(p[0] + nx * o, p[1] + ny * o); else ctx.moveTo(p[0] + nx * o, p[1] + ny * o);
+        });
+        ctx.closePath(); ctx.stroke();
+      });
+    });
+    ctx.restore();
+  }
   function drawLogo(ctx, cx, cy, maxW, maxH, ground, opts) {
     if (!LOGO.canvas) return;
     const r = Math.min(maxW / LOGO.canvas.width, maxH / LOGO.canvas.height), w = LOGO.canvas.width * r, h = LOGO.canvas.height * r;
@@ -973,7 +1064,9 @@ export function createStudio({ materials, furs, templates, proofs }) {
     let draw = img, dx = x, dy = y;
     if (STROKE && STROKE.width > 0) { const k = stroked(img, STROKE.color, STROKE.width * PPI); draw = k.img; dx = x - k.pad; dy = y - k.pad; }
     if (!opts.flat) { ctx.shadowColor = "rgba(0,0,0,.5)"; ctx.shadowBlur = pxk(3); ctx.shadowOffsetX = pxk(1.2); ctx.shadowOffsetY = pxk(2.2); }
-    ctx.drawImage(draw, dx, dy); ctx.restore();
+    ctx.drawImage(draw, dx, dy);
+    if (opts.zigzag) { ctx.shadowColor = "transparent"; drawZigzag(ctx, img, w, h, opts.zigzag, PPI, [Math.round(w), Math.round(h), tint ? tint.hex || tint : ""].join(":")); }
+    ctx.restore();
   }
   // logo pattern (Atlanta Athletic Club / Wade Hampton style): along each row the logo alternates
   // 180°, 0°, 180°, 0°; every other row is shifted by half the spacing; size and spacing in inches, set per design in Edit
@@ -2411,7 +2504,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       const G = numberLogoPlace(T, opts.number, T.pxPerInch || 60, opts.logoScale);
       drawLogo(ctx, G.x, G.y, G.w, G.h, mats[0], { rot: G.rot, m: G.m, tint: opts.oneColor ? pickThread({ body: mats[0], accent: mats[1], trim: mats[2], extra: mats[3] }) : null });
     }
-    if (T.logo && LOGO.canvas && (!T.patternImgs || (opts.pattern && opts.pattern.emboss) || opts.diagonal) && !opts.noLogo && (!T.patch || opts.perf || opts.plate || opts.colorblock)) {
+    if (T.logo && LOGO.canvas && (!T.patternImgs || (opts.pattern && opts.pattern.emboss) || opts.diagonal || opts.zigzag) && !opts.noLogo && (!T.patch || opts.perf || opts.plate || opts.colorblock)) {
       const s = opts.logoScale, g = T.logoGround >= 0 ? mats[(T.logoGround + 1) % mats.length] : mats[0];
       const c = { body: mats[0], accent: mats[1], trim: mats[2], extra: mats[3] };
       // T.logos: more than one logo spot (painted blade: one on each side; painted mallet: on the tab, upside down)
@@ -2423,7 +2516,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
         const k = Math.min((s || 2.2) / 2.2, capW / pb.logo.w, capH / pb.logo.h);
         drawLogo(ctx, pb.cx, pb.cy, pb.logo.w * k, pb.logo.h * k, g, { tint: opts.oneColor ? pickThread({ ...c, body: g }) : null, rot: pb.logo.rot }); }
       else (T.logos || [T.logo]).forEach((L) =>
-        drawLogo(ctx, backDx + L.x + L.w / 2 + ((opts.logoAt && opts.logoAt.dx) || 0) * ppi, L.y + L.h / 2 + ((opts.logoAt && opts.logoAt.dy) || 0) * ppi, L.w * s, L.h * s, g, { tint: opts.oneColor ? pickThread({ ...c, body: g }) : null, rot: L.rot || 0, m: L.m }));
+        drawLogo(ctx, backDx + L.x + L.w / 2 + ((opts.logoAt && opts.logoAt.dx) || 0) * ppi, L.y + L.h / 2 + ((opts.logoAt && opts.logoAt.dy) || 0) * ppi, L.w * s, L.h * s, g, { tint: opts.oneColor ? pickThread({ ...c, body: g }) : null, rot: L.rot || 0, m: L.m, zigzag: opts.zigzag }));
     }
     return cv;
   }
@@ -2712,6 +2805,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     quilted: () => ["Leather", "Quilt thread"],
     pinstripe: () => ["Leather", "Pinstripe"],
     diagonal: () => ["Leather", "Line 1", "Line 2"],
+    zigzag: () => ["Leather"],
     argyle: () => ["Leather", "Diamonds", "Overcheck"],
     houndstooth: () => ["Ground", "Tooth"],
     racing: () => ["Leather", "Stripes", "Pinline"],
@@ -2873,6 +2967,11 @@ export function createStudio({ materials, furs, templates, proofs }) {
           const l1 = rest[0] || (isLight(body) ? NAVY : WHITE), l2 = rest[1] || l1;
           specs.push({ tpl: T.id, product: T.product, name: "Diagonal Stripes", design: `${T.product} · Diagonal Stripes`, cw, kind: "diagonal",
             roles: [{ label: "Leather", mat: body }, { label: "Line 1", mat: l1 }, { label: "Line 2", mat: l2 }], diagonal: { ...DIAGONAL_DEFAULT } });
+        }
+        if (cw === tways[0][0] && T.logo && !/^(Valuables Pouch|Wine Tote|Barrel)$/.test(T.product)) {   // Zigzag Logo: a tonal zigzag over each shape's edge
+          const body = special.scatter.A.body;   // the light leather the logo reads best on (as Pinstripe A)
+          specs.push({ tpl: T.id, product: T.product, name: "Zigzag Logo", design: `${T.product} · Zigzag Logo`, cw, kind: "zigzag",
+            roles: [{ label: "Leather", mat: body }], zigzag: { ...ZIGZAG_DEFAULT } });
         }
         if (T.numberOnly) return;   // barrel, alignment stick: Old School only, no logo pattern
         if (MONOGRAM_ON) specs.push({ tpl: T.id, product: T.product, name: "Monogram", design: `${T.product} · Monogram`, cw, kind: "monogram",
@@ -3331,7 +3430,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     if (spec.kind === "custom") return renderCustom(T, P, spec, fur, flatDpi);
     if (flatDpi) T = await hiTemplate(T60, flatDpi);
     CUR = { mats: r };
-    let mats, thread = null, stripes = null, tartan = null, pattern = null, paint = null, camotext = null, patch = null, quilt = null, pinstripe = null, diagonal = null, stockPrint = null, number = null, backMat = null, colorblock = null, perf = null, plate = null;
+    let mats, thread = null, stripes = null, tartan = null, pattern = null, paint = null, camotext = null, patch = null, quilt = null, pinstripe = null, diagonal = null, zigzag = null, stockPrint = null, number = null, backMat = null, colorblock = null, perf = null, plate = null;
     switch (spec.kind) {
       case "quilted": mats = [r[0], r[0], r[0], r[0]]; thread = r[1].hex; quilt = { pattern: "diamond", size: 1, ...(spec.quilt || {}) }; break;
       case "pinstripe": mats = [r[0], r[0], r[0], r[0]]; pinstripe = { gap: 0.4, width: 0.025, ...(spec.pinstripe || {}), color: r[1].hex }; break;
@@ -3339,6 +3438,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
         if (/^(Blade|Mid Mallet)$/.test(T.product) && !spec.logoScale) logoScale = (logoScale || 2.2) * 0.62;   // the narrow top: the logo stays on it, clear of the sides
         break;
       case "exotic": mats = [r[0], r[0], r[0], r[0]]; break;
+      case "zigzag": mats = [r[0], r[0], r[0], r[0]]; zigzag = { ...ZIGZAG_DEFAULT, ...(spec.zigzag || {}) }; break;
       case "riveted": mats = [r[0], r[0], r[0], r[0]]; plate = { ...PLATE_DEFAULT, ...(spec.plate || {}), plate: r[1] || NAVY }; break;
       case "perforated": mats = [r[0], r[0], r[0], r[0]]; perf = { ...PERF_DEFAULT, ...(spec.perf || {}), under: r[1] || NAVY, logoScale: spec.logoScale || logoScale || 2.2 }; break;
       case "colorblock": { const bk = r[2] || r[0]; mats = [bk, bk, bk, bk]; colorblock = { ...COLORBLOCK_DEFAULT, ...(spec.colorblock || {}), top: r[0], bottom: r[1] || r[0], logoScale: spec.logoScale || logoScale || 1 };
@@ -3384,7 +3484,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       logoscatter = { cfg, extras };
     }
     PXK = (T.pxPerInch || 60) / 60;
-    try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, logoAt: spec.logoAt, logoBack: !!spec.logoBack, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, diagonal, stockPrint, number, backMat, colorblock, perf, plate, logoscatter, noLogo: !!logoscatter, handles: handleRole && handleRole.mat }); }
+    try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, logoAt: spec.logoAt, logoBack: !!spec.logoBack, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, diagonal, zigzag, stockPrint, number, backMat, colorblock, perf, plate, logoscatter, noLogo: !!logoscatter, handles: handleRole && handleRole.mat }); }
     finally { ACTIVE = null; STROKE = null; PXK = 1; if (mainLogo) Object.assign(LOGO, mainLogo); }
     if (flatDpi) return { flat, dpi: T.pxPerInch };
     const canvas = P ? renderProof(P, flat, fur, handleRole && handleRole.mat, furMaskOf(T, flat), null, !!(logoscatter || pattern || diagonal)) : flat;   // all-over marks (and stripes) run over the top too

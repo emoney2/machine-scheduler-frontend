@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import axios from "axios";
 import { API_ROOT } from "./apiRoot";
 import {
-  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, COLORBLOCK_DEFAULT, PERF_DEFAULT, PLATE_DEFAULT, PATCH_LINE, roleLine, roleAllowsPatchLeather, PAINT_DEFAULT, CAMOTEXT_DEFAULT, SCATTER_DEFAULT, PATCH_DEFAULT, PATCH_ENGRAVE_DEFAULT, drawVerOf, DIAGONAL_DEFAULT, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
+  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, COLORBLOCK_DEFAULT, PERF_DEFAULT, PLATE_DEFAULT, PATCH_LINE, roleLine, roleAllowsPatchLeather, PAINT_DEFAULT, CAMOTEXT_DEFAULT, SCATTER_DEFAULT, PATCH_DEFAULT, PATCH_ENGRAVE_DEFAULT, drawVerOf, DIAGONAL_DEFAULT, ZIGZAG_DEFAULT, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
 } from "./headcoverStudio/engine";
 import { studioDataBase, picturesVersion } from "./headcoverStudio/dataBase";
 import { howItsMade, drawHowMade } from "./headcoverStudio/howmade";
@@ -3312,6 +3312,24 @@ function HeadcoverStudioInner() {
                         <label className="patrow"><span>Line width<b>{P.width.toFixed(3)}"</b></span>
                           <input type="range" min="0.02" max="0.1" step="0.005" value={P.width} onChange={(e) => setP({ width: +e.target.value })} /></label>
                         <button className="ghost" onClick={() => setP({ ...DIAGONAL_DEFAULT })}>Reset stripes</button>
+                      </div>
+                    );
+                  })()}
+                  {cur.spec.kind === "zigzag" && (() => {   // Zigzag Logo: a tonal zigzag over the edge of each shape of the logo
+                    const P = { ...ZIGZAG_DEFAULT, ...(cur.spec.zigzag || {}) };
+                    const setP = (q) => liveSpec({ ...cur.spec, zigzag: { ...P, ...q } });
+                    return (
+                      <div className="patctl">
+                        <div className="small">A zigzag over the edge of every shape of the logo, each in a shade of its own thread color. Specks like a ® get none.</div>
+                        <label className="patrow"><span>Zigzag width<b>{P.size.toFixed(2)}"</b></span>
+                          <input type="range" min="0.04" max="0.3" step="0.01" value={P.size} onChange={(e) => setP({ size: +e.target.value })} /></label>
+                        <label className="patrow"><span>On the shape<b>{Math.round(P.on * 100)}%</b></span>
+                          <input type="range" min="0.5" max="1" step="0.05" value={P.on} onChange={(e) => setP({ on: +e.target.value })} /></label>
+                        <label className="patrow"><span>Zig length<b>{P.step.toFixed(2)}"</b></span>
+                          <input type="range" min="0.04" max="0.3" step="0.01" value={P.step} onChange={(e) => setP({ step: +e.target.value })} /></label>
+                        <label className="patrow"><span>Thread<b>{P.width.toFixed(3)}"</b></span>
+                          <input type="range" min="0.01" max="0.06" step="0.002" value={P.width} onChange={(e) => setP({ width: +e.target.value })} /></label>
+                        <button className="ghost" onClick={() => setP({ ...ZIGZAG_DEFAULT })}>Reset zigzag</button>
                       </div>
                     );
                   })()}
