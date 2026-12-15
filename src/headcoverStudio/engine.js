@@ -706,6 +706,8 @@ export const DIAGONAL_DEFAULT = { angle: 35, spacing: 1.1, pair: 0.16, width: 0.
 // Zigzag Logo: a big tonal zigzag over the edge of each shape of the logo. size = how wide the zigzag runs,
 // on = how much of it sits on the shape (0.9: 90% on, 10% off), step = the length of one zig, width = the thread, inches
 export const ZIGZAG_DEFAULT = { size: 0.12, on: 0.9, step: 0.09, width: 0.022 };
+// how much bigger than the usual logo the Zigzag Logo's logo is, by product (as big as the front takes)
+const ZIG_BIG = { Driver: 2.4, Fairway: 1.9, Hybrid: 1.8, Blade: 1, "Mid Mallet": 1 };   // putters: the narrow top already takes the biggest logo it can
 export const SEAM_ALLOWANCE_IN = 0.375;
 // Perforated: light leather laser-perforated over a club-colour underlay. One hole size (0.8 mm) on a straight 1/8"
 // grid, nothing within 0.6" of a seam, never more than 1,000 holes. The grid dissolves toward the logo: up from the
@@ -1029,7 +1031,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     shapes.forEach((S) => {
       ctx.strokeStyle = Z.color || tonal(S.rgb);
       S.loops.forEach(({ pts, area }) => {
-        if (area < Math.PI * (amp * 0.8) ** 2) return;   // a ® or a speck: no room for a zigzag
+        if (area < Math.PI * (amp * 0.8) ** 2 || area < w * h * 0.004) return;   // a ® or a speck: no zigzag
         const cum = [0]; for (let i = 1; i <= pts.length; i++) { const a = pts[i - 1], b = pts[i % pts.length]; cum.push(cum[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1])); }
         const per = cum[pts.length], n = Math.max(6, 2 * Math.round(per / step));
         let j = 0; const at = (s) => { while (j < pts.length - 1 && cum[j + 1] < s) j++; const a = pts[j], b = pts[(j + 1) % pts.length], t = (s - cum[j]) / Math.max(1e-6, cum[j + 1] - cum[j]); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; };
@@ -3438,7 +3440,9 @@ export function createStudio({ materials, furs, templates, proofs }) {
         if (/^(Blade|Mid Mallet)$/.test(T.product) && !spec.logoScale) logoScale = (logoScale || 2.2) * 0.62;   // the narrow top: the logo stays on it, clear of the sides
         break;
       case "exotic": mats = [r[0], r[0], r[0], r[0]]; break;
-      case "zigzag": mats = [r[0], r[0], r[0], r[0]]; zigzag = { ...ZIGZAG_DEFAULT, ...(spec.zigzag || {}) }; break;
+      case "zigzag": mats = [r[0], r[0], r[0], r[0]]; zigzag = { ...ZIGZAG_DEFAULT, ...(spec.zigzag || {}) };
+        if (!spec.logoScale) logoScale = (logoScale || 2.2) * (ZIG_BIG[T.product] || 1.6);   // an oversized logo: the zigzag is the design
+        break;
       case "riveted": mats = [r[0], r[0], r[0], r[0]]; plate = { ...PLATE_DEFAULT, ...(spec.plate || {}), plate: r[1] || NAVY }; break;
       case "perforated": mats = [r[0], r[0], r[0], r[0]]; perf = { ...PERF_DEFAULT, ...(spec.perf || {}), under: r[1] || NAVY, logoScale: spec.logoScale || logoScale || 2.2 }; break;
       case "colorblock": { const bk = r[2] || r[0]; mats = [bk, bk, bk, bk]; colorblock = { ...COLORBLOCK_DEFAULT, ...(spec.colorblock || {}), top: r[0], bottom: r[1] || r[0], logoScale: spec.logoScale || logoScale || 1 };
