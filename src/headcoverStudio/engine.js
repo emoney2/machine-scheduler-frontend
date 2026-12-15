@@ -707,7 +707,9 @@ export const DIAGONAL_DEFAULT = { angle: 35, spacing: 1.1, pair: 0.16, width: 0.
 // on = how much of it sits on the shape (0.9: 90% on, 10% off), step = the length of one zig, width = the thread, inches
 export const ZIGZAG_DEFAULT = { size: 0.12, on: 0.9, step: 0.09, width: 0.022 };
 // how much bigger than the usual logo the Zigzag Logo's logo is, by product (as big as the front takes)
-const ZIG_BIG = { Driver: 2.4, Fairway: 1.9, Hybrid: 1.8, Blade: 1, "Mid Mallet": 1 };   // putters: the narrow top already takes the biggest logo it can
+const ZIG_BIG = { Driver: 2.9, Fairway: 2.1, Hybrid: 1.8, Mallet: 1.9, "DF3 Mallet": 1.9, "Center Shaft Mallet": 1.9, "Valuables Pouch": 1.9, Blade: 1, "Mid Mallet": 1 };   // putters with a narrow top: the biggest logo it can take
+// and how far down it sits from the usual spot, inches (a bigger logo sits lower on the front)
+const ZIG_DOWN = { Driver: 0.8, Fairway: 1.0, Hybrid: 1.1 };
 export const SEAM_ALLOWANCE_IN = 0.375;
 // Perforated: light leather laser-perforated over a club-colour underlay. One hole size (0.8 mm) on a straight 1/8"
 // grid, nothing within 0.6" of a seam, never more than 1,000 holes. The grid dissolves toward the logo: up from the
@@ -2970,7 +2972,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
           specs.push({ tpl: T.id, product: T.product, name: "Diagonal Stripes", design: `${T.product} · Diagonal Stripes`, cw, kind: "diagonal",
             roles: [{ label: "Leather", mat: body }, { label: "Line 1", mat: l1 }, { label: "Line 2", mat: l2 }], diagonal: { ...DIAGONAL_DEFAULT } });
         }
-        if (cw === tways[0][0] && T.logo && !/^(Valuables Pouch|Wine Tote|Barrel)$/.test(T.product)) {   // Zigzag Logo: a tonal zigzag over each shape's edge
+        if (cw === tways[0][0] && T.logo && !/^(Wine Tote|Barrel)$/.test(T.product)) {   // Zigzag Logo: a tonal zigzag over each shape's edge
           const body = special.scatter.A.body;   // the light leather the logo reads best on (as Pinstripe A)
           specs.push({ tpl: T.id, product: T.product, name: "Zigzag Logo", design: `${T.product} · Zigzag Logo`, cw, kind: "zigzag",
             roles: [{ label: "Leather", mat: body }], zigzag: { ...ZIGZAG_DEFAULT } });
@@ -3432,7 +3434,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     if (spec.kind === "custom") return renderCustom(T, P, spec, fur, flatDpi);
     if (flatDpi) T = await hiTemplate(T60, flatDpi);
     CUR = { mats: r };
-    let mats, thread = null, stripes = null, tartan = null, pattern = null, paint = null, camotext = null, patch = null, quilt = null, pinstripe = null, diagonal = null, zigzag = null, stockPrint = null, number = null, backMat = null, colorblock = null, perf = null, plate = null;
+    let mats, thread = null, stripes = null, tartan = null, pattern = null, paint = null, camotext = null, patch = null, quilt = null, pinstripe = null, diagonal = null, zigzag = null, logoAt = spec.logoAt, stockPrint = null, number = null, backMat = null, colorblock = null, perf = null, plate = null;
     switch (spec.kind) {
       case "quilted": mats = [r[0], r[0], r[0], r[0]]; thread = r[1].hex; quilt = { pattern: "diamond", size: 1, ...(spec.quilt || {}) }; break;
       case "pinstripe": mats = [r[0], r[0], r[0], r[0]]; pinstripe = { gap: 0.4, width: 0.025, ...(spec.pinstripe || {}), color: r[1].hex }; break;
@@ -3442,6 +3444,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       case "exotic": mats = [r[0], r[0], r[0], r[0]]; break;
       case "zigzag": mats = [r[0], r[0], r[0], r[0]]; zigzag = { ...ZIGZAG_DEFAULT, ...(spec.zigzag || {}) };
         if (!spec.logoScale) logoScale = (logoScale || 2.2) * (ZIG_BIG[T.product] || 1.6);   // an oversized logo: the zigzag is the design
+        if (ZIG_DOWN[T.product]) logoAt = { dx: (logoAt && logoAt.dx) || 0, dy: ((logoAt && logoAt.dy) || 0) + ZIG_DOWN[T.product] };
         break;
       case "riveted": mats = [r[0], r[0], r[0], r[0]]; plate = { ...PLATE_DEFAULT, ...(spec.plate || {}), plate: r[1] || NAVY }; break;
       case "perforated": mats = [r[0], r[0], r[0], r[0]]; perf = { ...PERF_DEFAULT, ...(spec.perf || {}), under: r[1] || NAVY, logoScale: spec.logoScale || logoScale || 2.2 }; break;
@@ -3488,7 +3491,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       logoscatter = { cfg, extras };
     }
     PXK = (T.pxPerInch || 60) / 60;
-    try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, logoAt: spec.logoAt, logoBack: !!spec.logoBack, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, diagonal, zigzag, stockPrint, number, backMat, colorblock, perf, plate, logoscatter, noLogo: !!logoscatter, handles: handleRole && handleRole.mat }); }
+    try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, logoAt, logoBack: !!spec.logoBack, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, diagonal, zigzag, stockPrint, number, backMat, colorblock, perf, plate, logoscatter, noLogo: !!logoscatter, handles: handleRole && handleRole.mat }); }
     finally { ACTIVE = null; STROKE = null; PXK = 1; if (mainLogo) Object.assign(LOGO, mainLogo); }
     if (flatDpi) return { flat, dpi: T.pxPerInch };
     const canvas = P ? renderProof(P, flat, fur, handleRole && handleRole.mat, furMaskOf(T, flat), null, !!(logoscatter || pattern || diagonal)) : flat;   // all-over marks (and stripes) run over the top too
