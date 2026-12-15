@@ -2590,11 +2590,12 @@ export function createStudio({ materials, furs, templates, proofs }) {
     });
     return P._own;
   }
-  function renderProof(P, flat, fur, handleMat, furMask, under, whole) {
+  function renderProof(P, flat, fur, handleMat, furMask, under, whole, bare) {
     const cv = makeCanvas(P.w, P.h), ctx = cv.getContext("2d");
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, P.w, P.h);
 
-    const fw = flat.width, fh = flat.height, fd = flat.getContext("2d").getImageData(0, 0, fw, fh).data, sx = fw / P.contentW, sy = fh / P.contentH;
+    const fw = flat.width, fh = flat.height, fd0 = flat.getContext("2d").getImageData(0, 0, fw, fh).data,
+      bd = bare && bare.width === fw && bare.height === fh ? bare.getContext("2d").getImageData(0, 0, fw, fh).data : null, sx = fw / P.contentW, sy = fh / P.contentH;
     const tmp = makeCanvas(1, 1), tx = tmp.getContext("2d");
     // fur sits where it does in the 3Draw's layer stack (fur.order = views drawn beneath it; old files: on top)
     const furAt = P.fur && Number.isInteger(P.fur.order) ? P.fur.order : P.views.length;
@@ -2632,7 +2633,9 @@ export function createStudio({ materials, furs, templates, proofs }) {
         const a = b[i * 4 + 3];
         if (!a) continue;
         const u = uv[i * 2];
-        if (blk && blk[i]) continue;
+        // the strip: the same leather and pattern as the flat, only without the top's logo (so it runs to the edge cleanly)
+        let fd = fd0;
+        if (blk && blk[i]) { if (!bd) continue; fd = bd; }
         if (u === 65535) { o[i * 4] = b[i * 4]; o[i * 4 + 1] = b[i * 4 + 1]; o[i * 4 + 2] = b[i * 4 + 2]; o[i * 4 + 3] = a; continue; }
         // bilinear: the flat is ~60 px per inch and the 3D view is drawn larger, so nearest-pixel sampling turned fine
         // detail (patch lettering, grain) into speckle
@@ -2654,7 +2657,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
         }
         o[i * 4] = (s0 * fr * fk) / 255; o[i * 4 + 1] = (s1 * fgc * fk) / 255; o[i * 4 + 2] = (s2 * fb * fk) / 255; o[i * 4 + 3] = a;
       }
-      if (blk) {   // fill the blocked strip with the leather just below it, moved up by the strip's height, keeping the
+      if (blk && !bd) {   // fill the blocked strip with the leather just below it, moved up by the strip's height, keeping the
         // view's own shading (copying the one row below straight up turned any pattern or logo into vertical streaks)
         // one shift for the whole view (the strip's usual height): a shift that changed from column to column tore the copy
         const edges = new Int32Array(w).fill(-1), hs = [];
@@ -3494,7 +3497,19 @@ export function createStudio({ materials, furs, templates, proofs }) {
     try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, logoAt, logoBack: !!spec.logoBack, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, diagonal, zigzag, stockPrint, number, backMat, colorblock, perf, plate, logoscatter, noLogo: !!logoscatter, handles: handleRole && handleRole.mat }); }
     finally { ACTIVE = null; STROKE = null; PXK = 1; if (mainLogo) Object.assign(LOGO, mainLogo); }
     if (flatDpi) return { flat, dpi: T.pxPerInch };
-    const canvas = P ? renderProof(P, flat, fur, handleRole && handleRole.mat, furMaskOf(T, flat), null, !!(logoscatter || pattern || diagonal || zigzag)) : flat;   // all-over marks (and stripes) run over the top too
+    const whole = !!(logoscatter || pattern || diagonal || zigzag);
+    // Mid Mallet: the side views' top strip shows the flat without what sits on the top (logo, patch, plate, lettering),
+    // so the same leather, pattern and art run right up to the edge
+    let bare = null;
+    if (P && !zigzag && /mid mallet/i.test(P.name || "")) {   // (Zigzag Logo: the big logo is meant to wrap onto the sides)
+      if (alt) Object.assign(LOGO, alt);
+      PXK = (T.pxPerInch || 60) / 60;
+      try { bare = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, logoAt, logoBack: !!spec.logoBack, thread, stripes, tartan, pattern, paint, camotext: null, patch: null, quilt, pinstripe, diagonal, zigzag, stockPrint, number: null, backMat, colorblock, perf, plate: null, logoscatter, noLogo: true, handles: handleRole && handleRole.mat }); }
+      catch { bare = null; }
+      finally { PXK = 1; if (mainLogo) Object.assign(LOGO, mainLogo); }
+    }
+    const canvas = P ? renderProof(P, flat, fur, handleRole && handleRole.mat, furMaskOf(T, flat), null, whole && !bare, bare) : flat;
+    if (bare) bare.width = bare.height = 0;   // all-over marks (and stripes) run over the top too
     return { flat, canvas, proof: canvas };
   }
   const allMats = () => [...SW, ...furs, ...STOCK.values()];
