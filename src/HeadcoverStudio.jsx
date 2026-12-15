@@ -1222,12 +1222,9 @@ function HeadcoverStudioInner() {
     return sp;
   };
   const sameDesignFor = async (src, p, ctx) => {   // this design on product p, or null when the plan has no match
-    if (src.kind === "custom") {   // main + secondary logo art is laid out on the product; anything else stays on request
-      const sp = S.autoSpecFor(src, p);
-      if (!sp) return null;
-      const ck = await S.autoCheck(src, p).catch(() => ({ ok: false }));
-      return ck.ok ? sp : null;
-    }
+    // uploaded custom art stays on the product it was made for: other products are drawn by hand when the club asks
+    // ("we'll draw it for you"). The automatic main + secondary logo layout is off (Justin, Dec 15: not doing it right)
+    if (src.kind === "custom") return null;
     const plan = await S.plan({ slots: ctx ? ctx.slots : slots, swapped: ctx ? ctx.swapped : swapped, products: [p], variant: 0 });
     const same = (x) => x.kind === src.kind && (src.kind !== "quilted" || (x.quilt && src.quilt && x.quilt.pattern === src.quilt.pattern))
       && (!["stockcamo", "camotext"].includes(src.kind) || x.name === src.name);
@@ -1327,7 +1324,7 @@ function HeadcoverStudioInner() {
   const openAddProducts = async () => {
     if (!cur || !S) return;
     const src = cur.spec;
-    if (src.kind === "custom" && S.isNeedlepoint(src.product)) return showToast("Needlepoint art is drawn for one product.");
+    if (src.kind === "custom") return showToast("Custom art is drawn for one product. Add another with + Custom design, or the club can ask for it and we'll draw it.");
     setAddProd({ uid: cur.uid, options: null, sel: [], custom: src.kind === "custom" });
     const options = [];
     for (const p of S.products) {
@@ -1702,7 +1699,7 @@ function HeadcoverStudioInner() {
     }
     const C = cur.spec.custom || {}, F = C.fit || { x: 0, y: 0, w: 100, rot: 0 }, T = S.templates.find((t) => t.id === cur.spec.tpl) || { w: 1000, h: 1000 };
     const kindNow = artKind && artKind.id === (C.auto ? C.auto.from : C.fileId) ? artKind : null;
-    const kindBox = (
+    const kindBox = !C.auto ? null : (
       <div className="shapebox">
         <b>{!kindNow ? "Reading the art…" : kindNow.ok ? (kindNow.kind === "main+secondary" ? "Main + secondary logo design" : "Main logo design") : "Full custom art"}</b>
         <div className="small">{!kindNow ? "" : kindNow.ok
@@ -2002,6 +1999,9 @@ function HeadcoverStudioInner() {
     setOrders(st.orders || {});
     let list = (x.designs || []).map((d) => { const sp = unpackSpec(d.spec, S.matById); return { uid: uid(), spec: sp, orig: (d.orig && unpackSpec(d.orig, S.matById)) || sp, locked: d.locked, order: d.order || null, letter: d.letter || null, anyQty: !!d.anyQty,
       ...(d.variant ? { variant: true, follow: !!d.follow } : {}), ...(d.wants ? { wants: d.wants } : {}), ...(d.wantsAll ? { wantsAll: true } : {}) }; }).filter((d) => d.spec);
+    // pages the studio laid out by itself from uploaded custom art (Dec 11 to 15) go: custom art stays on its own product
+    // and the rest is drawn by hand on request. One that became an order stays.
+    list = list.filter((d) => !(d.spec.kind === "custom" && d.spec.custom && d.spec.custom.auto && !d.order));
     list.forEach((d) => { if (d.variant && d.follow) { d.followSig = specSig(d.spec); const b = list.find((q) => q.letter === d.letter && !q.variant); d.baseSig = b ? specSig(b.spec) : ""; } });
     // designs added from another product used to copy that product's logo nudge (the Driver's ⅛" left, ⅜" down landed on the
     // Mid Mallet too). A nudge identical to one on the same design on another product was copied, not set: drop it.
@@ -2763,12 +2763,13 @@ function HeadcoverStudioInner() {
        session. Then only the pictures that changed are drawn: each product picture keeps what it was drawn from, so
        editing one design, or adding a product to the session, draws just those pictures (not every design again). */
     const prodsFor = (d) => {
+      if (d.spec.kind === "custom") return [d.spec.product];   // custom art: just its own product (the rest we draw on request)
       if (d.wants && !d.wantsAll) return d.wants.map((w) => w.product);
       const pages = pagesOf(d);
       if (pages.length) return [...new Set([d.spec.product, ...pages.map((x) => x.spec.product)])];
       return [...new Set([d.spec.product, ...covers, ...(d.wants || []).map((w) => w.product)])];
     };
-    const onlyFor = (d) => (d.wants && !d.wantsAll) || pagesOf(d).length ? prodsFor(d).join(",") : "";
+    const onlyFor = (d) => d.spec.kind === "custom" || (d.wants && !d.wantsAll) || pagesOf(d).length ? prodsFor(d).join(",") : "";
     const psigOf = (d, p) => {
       const own = p !== d.spec.product && pagesOf(d).find((x) => x.spec.product === p);
       return shortSig(picSig(own || d, true) + "|" + p + (own ? "|own" : "")).slice(1);
