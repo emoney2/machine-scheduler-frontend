@@ -13,6 +13,7 @@ import { NAV_LINKS } from "./navLinks";
 import { matchInventory } from "./headcoverStudio/inventory";
 import { startTvMirror } from "./headcoverStudio/tvMirror";
 import { saveSession, getSession, deleteSession, listSessions, newId, packSpec, unpackSpec, thumbOf } from "./headcoverStudio/sessions";
+import { pushDraft, markPushed, fetchDraft, deleteDraft, fetchCloudLists, mergeSessions, jsonToRecord } from "./headcoverStudio/cloudSessions";
 import { putJob, deleteJob, listJobs, shareToken as shareToken_, isOffline } from "./headcoverStudio/outbox";
 import { qrSvg } from "./headcoverStudio/qrcode";
 import NeedlepointAiModal, { NP_LAYER_CLIPBOARD } from "./headcoverStudio/NeedlepointAiModal";
@@ -260,6 +261,19 @@ function DesignThumb({ number }) {
   return <div className="dl-th" style={url ? { backgroundImage: `url(${url})` } : {}} />;
 }
 
+// the picture on a Sessions card made on another device (a draft, or a saved design number)
+function CloudThumb({ item }) {
+  const [url, setUrl] = useState(null);
+  useEffect(() => {
+    let u = null, live = true;
+    const path = item.kind === "saved" ? `studio-session/${item.designNo}/thumb` : `draft/${encodeURIComponent(item.id)}/thumb`;
+    axios.get(`${API_ROOT}/headcover-studio/${path}`, { responseType: "blob", withCredentials: true })
+      .then((r) => { if (live && r.data && r.data.size) { u = URL.createObjectURL(r.data); setUrl(u); } }).catch(() => {});
+    return () => { live = false; if (u) URL.revokeObjectURL(u); };
+  }, [item.id, item.kind, item.designNo]);
+  return <div className="th" style={url ? { backgroundImage: `url(${url})` } : {}} />;
+}
+
 class StudioBoundary extends React.Component {
   constructor(p) { super(p); this.state = { err: null }; }
   static getDerivedStateFromError(err) { return { err }; }
@@ -501,6 +515,7 @@ function HeadcoverStudioInner() {
   const [view, setView] = useState("setup");          // setup | review
   const [sessionId, setSessionId] = useState(null);
   const [sessions, setSessions] = useState([]);
+  const [cloud, setCloud] = useState(null);   // every device's drafts and saved designs (null until loaded / offline)
   const [designs, setDesigns] = useState([]);         // [{uid, spec, locked, canvas, flat, thumb}]
   const [idx, setIdx] = useState(0);
   const idxRef = useRef(0); idxRef.current = idx;
@@ -1908,19 +1923,61 @@ function HeadcoverStudioInner() {
         if (logoDirty.current || !logoBlob.current) { logoBlob.current = S.hasLogo() ? await canvasToBlob(S.logoCanvas()) : null; logoDirty.current = false; }
         const first = designs.find((d) => d.locked && drawn(d)) || designs.find(drawn);
         const prev = sessions.find((x) => x.id === sessionId);
-        await saveSession({
+        const rec = {
           id: sessionId, name: club.trim() || "Untitled session", createdAt: prev?.createdAt || Date.now(), updatedAt: Date.now(),
           count: designs.length, locked: designs.filter((d) => d.locked).length, thumb: first ? first.thumb : prev?.thumb || null,
           logo: logoBlob.current, course: courseBlob.current, photos: usedPhotos(designs),
           settings: { logoMap, slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken, designNo, orders },
           designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: d.letter || null, anyQty: !!d.anyQty })),
-        });
+        };
+        await saveSession(rec);
         setSessions(await listSessions());
+        queueDraft(rec);
       } catch (e) { console.warn("[HeadcoverStudio] session not saved", e); }
     }, 600);
   }, [designs, club, slots, furId, logoSize, oneColor, products, swapped, variant, logoMap, shareToken, designNo, orders]);
 
+  /* every device: each change also goes up as a draft (a few seconds after the last change, so one edit spree is one
+     upload), and the Sessions list shows every device's drafts and saved designs */
+  const draftTimer = useRef(null), draftNext = useRef(null);
+  const sendDraft = useCallback(async () => {
+    clearTimeout(draftTimer.current);
+    const rec = draftNext.current; draftNext.current = null;
+    if (!rec || BG_REDRAW) return;
+    try { await pushDraft(rec, shrinkPhoto); }
+    catch (e) { if (!draftNext.current) draftNext.current = rec; console.warn("[HeadcoverStudio] draft not sent yet", e?.message); }   // next change sends it
+  }, []);
+  const queueDraft = (rec) => { draftNext.current = rec; clearTimeout(draftTimer.current); draftTimer.current = setTimeout(sendDraft, 8000); };
+  useEffect(() => {
+    const flush = () => { if (document.visibilityState === "hidden" && draftNext.current) sendDraft(); };
+    document.addEventListener("visibilitychange", flush);
+    return () => document.removeEventListener("visibilitychange", flush);
+  }, [sendDraft]);
+  const loadCloud = useCallback(async () => {
+    if (BG_REDRAW) return;
+    const c = await fetchCloudLists().catch(() => null);
+    if (c && (c.drafts || c.saved)) setCloud((old) => ({ drafts: c.drafts || (old && old.drafts) || [], saved: c.saved || (old && old.saved) || [] }));
+  }, []);
+  useEffect(() => { if (view === "setup") loadCloud(); }, [view, loadCloud]);
+  const sessionList = useMemo(() => mergeSessions(sessions, cloud), [sessions, cloud]);
+
+  const openDraft = async (id) => {
+    setStatus("Opening…");
+    try {
+      const d = await fetchDraft(id);
+      const rec = await jsonToRecord(d, id);
+      await saveSession(rec); markPushed(rec);
+      setSessions(await listSessions());
+      await openRecord(rec);
+    } catch (e) {
+      setStatus("");
+      showToast(e?.response?.data?.error || "Couldn't open that session. Check the internet and try again.");
+    }
+  };
   const openSession = async (id) => {
+    const item = sessionList.find((x) => x.id === id);
+    if (item && item.kind === "saved") return openByNumber(item.designNo);
+    if (item && (item.kind === "draft" || item.newer)) return openDraft(id);   // changed on another device since
     const x = await getSession(id);
     if (!x) return showToast("That session couldn't be found.");
     return openRecord(x);
@@ -2289,6 +2346,8 @@ function HeadcoverStudioInner() {
   };
   const removeSession = async (id) => {
     await deleteSession(id);
+    await deleteDraft(id);   // gone from the Sessions list on every device (a saved design number stays)
+    setCloud((c) => (c ? { ...c, drafts: (c.drafts || []).filter((d) => d.id !== id) } : c));
     setSessions(await listSessions());
     if (id === sessionId) newSession();
   };
@@ -3891,21 +3950,21 @@ function HeadcoverStudioInner() {
                 </form>
                 <button onClick={() => { setDesignList(designList || []); loadDesignList(); }}>All designs</button>
               </div>
-              {!sessions.length ? (
+              {!sessionList.length ? (
                 <div className="empty-state">
                   <div className="big">Paste a club logo, pick colors, hit Enter.</div>
-                  <div>Each batch of designs is saved as a session in this browser. Swipe through them, then edit, delete or lock each one.</div>
+                  <div>Each batch of designs is saved as a session you can open on any device. Swipe through them, then edit, delete or lock each one.</div>
                 </div>
               ) : (
                 <div className="sgrid">
-                  {sessions.map((x) => (
+                  {sessionList.map((x) => (
                     <div key={x.id} className={"scard" + (x.id === sessionId ? " cur" : "")} onClick={() => openSession(x.id)}>
-                      <div className="th" style={x.thumb ? { backgroundImage: `url(${x.thumb})` } : {}} />
+                      {x.kind === "local" && x.thumb ? <div className="th" style={{ backgroundImage: `url(${x.thumb})` }} /> : <CloudThumb item={x} />}
                       <div className="sm">
-                        <b>{x.name}</b>
-                        <span className="small">{x.count} designs{x.locked ? ` · ${x.locked} locked` : ""} · {ago(x.updatedAt)}</span>
+                        <b>{x.name}{x.designNo ? ` · ${x.designNo}` : ""}</b>
+                        <span className="small">{x.count} designs{x.locked ? ` · ${x.locked} locked` : ""} · {ago(x.updatedAt)}{x.newer ? " · changed on another device" : ""}</span>
                       </div>
-                      <button className="del" title="Delete session" onClick={(e) => { e.stopPropagation(); if (window.confirm(`Delete the session “${x.name}”?`)) removeSession(x.id); }}>×</button>
+                      {x.kind !== "saved" && <button className="del" title="Delete session" onClick={(e) => { e.stopPropagation(); if (window.confirm(`Delete the session “${x.name}” on every device?${x.designNo ? ` The saved design ${x.designNo} stays.` : ""}`)) removeSession(x.id); }}>×</button>}
                     </div>
                   ))}
                 </div>

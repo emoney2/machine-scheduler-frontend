@@ -27,7 +27,7 @@ export const deleteSession = (id) => tx("readwrite", (st) => st.delete(id));
 export async function listSessions() {
   const all = (await tx("readonly", (st) => st.getAll())) || [];
   // the list only needs the summary; the logo blob and design data stay in storage
-  return all.map(({ id, name, updatedAt, createdAt, count, locked, thumb }) => ({ id, name, updatedAt, createdAt, count, locked, thumb }))
+  return all.map(({ id, name, updatedAt, createdAt, count, locked, thumb, settings }) => ({ id, name, updatedAt, createdAt, count, locked, thumb, designNo: (settings && settings.designNo) || null }))
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
