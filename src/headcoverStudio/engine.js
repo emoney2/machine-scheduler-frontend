@@ -707,7 +707,7 @@ export const DIAGONAL_DEFAULT = { angle: 35, spacing: 1.1, pair: 0.16, width: 0.
 // on = how much of it sits on the shape (0.9: 90% on, 10% off), step = the length of one zig, width = the thread, inches
 export const ZIGZAG_DEFAULT = { size: 0.12, on: 0.9, step: 0.09, width: 0.022 };
 // how much bigger than the usual logo the Zigzag Logo's logo is, by product (as big as the front takes)
-const ZIG_BIG = { Driver: 2.9, Fairway: 2.1, Hybrid: 1.8, Mallet: 2.3, "DF3 Mallet": 2.6, "Center Shaft Mallet": 2.6, "Valuables Pouch": 3.1, Blade: 1.35, "Mid Mallet": 1.35 };   // the logo runs the whole width of the front
+const ZIG_BIG = { Driver: 2.9, Fairway: 2.1, Hybrid: 1.8, Mallet: 2.3, "DF3 Mallet": 2.6, "Center Shaft Mallet": 2.6, "Valuables Pouch": 3.1, Blade: 2.7, "Mid Mallet": 2.7 };   // the logo runs the whole width of the front
 // and how far down it sits from the usual spot, inches (a bigger logo sits lower on the front)
 const ZIG_DOWN = { Driver: 0.8, Fairway: 1.0, Hybrid: 1.1, "Valuables Pouch": 0.35 };
 export const SEAM_ALLOWANCE_IN = 0.375;
