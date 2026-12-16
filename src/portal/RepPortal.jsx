@@ -291,8 +291,127 @@ const CUSTOMER_FILTERS = [
   ["new", "New, no orders yet"],
 ];
 
+/* One customer, opened from the Customers page: their open designs and every order (how many, when, where it is). */
+function CustomerView({ name, onBack }) {
+  const { data, error } = useLoad(`rep/customer?name=${encodeURIComponent(name)}`);
+  const [design, setDesign] = useState(null);
+  const [big, setBig] = useState(null);
+  const [show, setShow] = useState("all");
+  if (design) return <DesignView number={design} onBack={() => setDesign(null)} />;
+  const c = (data && data.customer) || { name };
+  const designs = (data && data.designs) || [];
+  const orders = (data && data.orders) || [];
+  const list = orders.filter((o) => show === "all" || (show === "open" ? o.open : !o.open));
+  const pieces = orders.reduce((n, o) => n + (Number(o.quantity) || 0), 0);
+  return (
+    <div className="pt-rep-view">
+      <button type="button" className="pt-link pt-back" onClick={onBack}>Back to customers</button>
+      <h2 className="pt-rep-h2">{c.name}</h2>
+      <p className="pt-meta">{[c.city, c.state].filter(Boolean).join(", ")}</p>
+      {c.contact || c.email || c.phone ? (
+        <p className="pt-rep-contact">
+          {c.contact ? <b>{c.contact}</b> : null}
+          {c.email ? <a href={`mailto:${c.email}`}>{c.email}</a> : null}
+          {c.phone ? <a href={`tel:${c.phone}`}>{c.phone}</a> : null}
+        </p>
+      ) : null}
+      {!data ? <LoadingCards label={`Loading ${name}`} /> : (
+        <>
+          <dl className="pt-rep-stats">
+            <div><dt>Orders</dt><dd>{c.orders || 0}</dd></div>
+            <div><dt>Pieces</dt><dd>{pieces}</dd></div>
+            <div><dt>Open orders</dt><dd>{c.openOrders || 0}</dd></div>
+            <div><dt>Sales this year</dt><dd>{money(c.salesThisYear)}</dd></div>
+            <div><dt>All time</dt><dd>{money(c.salesAllTime)}</dd></div>
+            <div><dt>First order</dt><dd>{c.firstOrder ? when(c.firstOrder) : "None yet"}</dd></div>
+          </dl>
+
+          <section className="pt-rep-group">
+            <h2 className="pt-rep-h2">Open designs</h2>
+            {!designs.length ? <p className="pt-meta">No open designs right now.</p> : (
+              <div className="pt-designs">
+                {designs.map((d) => (
+                  <article className="pt-design" key={d.number}>
+                    <button type="button" className="pt-design-pic" onClick={() => setDesign(d.number)} aria-label={`See ${d.number}`}>
+                      {d.thumbUrl ? <img src={d.thumbUrl} alt={`${d.company} design`} loading="lazy" /> : <span>{d.count} designs</span>}
+                    </button>
+                    <div className="pt-design-body">
+                      <div className="pt-design-head">
+                        <h3 className="pt-design-no">{d.number}</h3>
+                        <span className={`pt-badge pt-badge-${d.status === "account" ? "approved" : d.status}`}>{DESIGN_STATUS[d.status] || d.status}</span>
+                      </div>
+                      <p className="pt-meta">{d.count} design{d.count === 1 ? "" : "s"}. Saved {ago(d.sent)}</p>
+                      <p className="pt-meta">
+                        {!d.onPortal ? "Not in the club's portal yet" : d.opens
+                          ? `Opened ${d.opens} time${d.opens === 1 ? "" : "s"}, last ${ago(d.lastOpened)}${d.lastBy ? ` by ${d.lastBy}` : ""}`
+                          : "The club hasn't opened it yet"}
+                      </p>
+                      {d.status === "changes" && d.note ? <p className="pt-design-note">{d.note}</p> : null}
+                      <div className="pt-design-actions">
+                        <button type="button" className="pt-btn pt-btn-small pt-btn-quiet" onClick={() => setDesign(d.number)}>See the designs</button>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="pt-rep-group">
+            <h2 className="pt-rep-h2">Orders</h2>
+            {orders.length ? (
+              <div className="pt-chips pt-rep-filters" role="radiogroup" aria-label="Show">
+                {[["all", `All (${orders.length})`], ["open", `Being made (${orders.filter((o) => o.open).length})`], ["done", `Shipped (${orders.filter((o) => !o.open).length})`]].map(([v, l]) => (
+                  <button type="button" key={v} role="radio" aria-checked={show === v} className={`pt-chip${show === v ? " is-on" : ""}`} onClick={() => setShow(v)}>{l}</button>
+                ))}
+              </div>
+            ) : null}
+            {!orders.length ? <p className="pt-meta">No orders yet.</p> : (
+              <div className="pt-orders">
+                {list.map((o) => (
+                  <article className={`pt-order${o.imageUrl ? "" : " pt-order-nopic"}`} key={o.number}>
+                    {o.imageUrl ? (
+                      <button type="button" className="pt-order-pic" onClick={() => setBig(o)} aria-label={`Enlarge ${o.design || o.product}`}>
+                        <img src={o.imageUrl} alt={o.design || o.product} loading="lazy" />
+                      </button>
+                    ) : null}
+                    <div className="pt-order-body">
+                      <h3 className="pt-order-name">{o.design || o.product}</h3>
+                      <p className="pt-meta">
+                        {[o.design ? o.product : "", `${o.quantity} pcs`, o.total ? money(o.total) : "", `Order ${o.number}`].filter(Boolean).join(", ")}
+                      </p>
+                      <p className="pt-meta">
+                        {o.date ? `Ordered ${when(o.date)}` : ""}
+                        {o.open && o.due ? `${o.date ? ". " : ""}Due ${when(o.due)}` : ""}
+                        {!o.open ? `${o.date ? ". " : ""}Shipped${o.shipped && o.shipped !== o.quantity ? ` ${o.shipped} pcs` : ""}` : ""}
+                      </p>
+                      {o.open ? <Progress step={o.step} steps={o.steps} /> : null}
+                    </div>
+                  </article>
+                ))}
+                {!list.length ? <div className="pt-empty-state">Nothing here.</div> : null}
+              </div>
+            )}
+          </section>
+        </>
+      )}
+      <ErrorLine error={error} />
+      {big ? (
+        <div className="pt-modal-back" onClick={() => setBig(null)}>
+          <div className="pt-modal pt-modal-pic" role="dialog" aria-modal="true" aria-label={big.design} onClick={(e) => e.stopPropagation()}>
+            <button type="button" className="pt-modal-x" onClick={() => setBig(null)} aria-label="Close">×</button>
+            <img src={big.imageUrl} alt={big.design} />
+            <div className="pt-modal-pic-foot"><div><h2>{big.design || big.product}</h2><p className="pt-meta">{c.name}, {big.product}</p></div></div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function Customers() {
   const { data, error } = useLoad("rep/customers");
+  const [open, setOpen] = useState(null);
   const [q, setQ] = useState("");
   const [sort, setSort] = useState("name");
   const [filter, setFilter] = useState("all");
@@ -317,6 +436,7 @@ function Customers() {
     }[sort];
     return [...keep].sort(by);
   }, [data, q, sort, filter]);
+  if (open) return <CustomerView name={open} onBack={() => setOpen(null)} />;
   if (!data) return <LoadingCards label="Loading your customers" />;
   const all = data.customers || [];
   return (
@@ -341,7 +461,9 @@ function Customers() {
       ) : (
         <div className="pt-rep-cards">
           {list.map((c) => (
-            <article className="pt-rep-card" key={c.name}>
+            <article className="pt-rep-card" key={c.name} onClick={(e) => { if (!e.target.closest("a")) setOpen(c.name); }}
+              style={{ cursor: "pointer" }} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter") setOpen(c.name); }}
+              aria-label={`Open ${c.name}`}>
               <div className="pt-rep-card-head">
                 <h3>{c.name}</h3>
                 {c.isNew ? <span className="pt-badge">New</span> : null}
@@ -362,6 +484,7 @@ function Customers() {
                 <div><dt>All time</dt><dd>{money(c.salesAllTime)}</dd></div>
                 <div><dt>Orders</dt><dd>{c.orders}</dd></div>
               </dl>
+              <p className="pt-meta" style={{ marginTop: 8, fontWeight: 600 }}>See designs and orders ›</p>
             </article>
           ))}
           {!list.length ? <div className="pt-empty-state">Nothing matches. Clear the search or pick All.</div> : null}
