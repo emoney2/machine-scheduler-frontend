@@ -751,6 +751,7 @@ function Clubs({ clubs, onRemove, onSaved }) {
           .join(", ")}
       </p>
       {c.status === "approved" ? <StudioName club={c} onSaved={onSaved} /> : null}
+      {c.status === "approved" ? <ClubRep club={c} /> : null}
       {c.status === "approved" ? <AddPerson clubId={c.id} onAdded={() => onSaved()} /> : null}
       {(c.interests || []).length ? <p style={S.meta}>Interested in: {c.interests.join(", ")}</p> : null}
       {(c.buy_seasons || []).length ? <p style={S.meta}>Buys: {c.buy_seasons.join(", ")}</p> : null}
@@ -830,6 +831,51 @@ function Clubs({ clubs, onRemove, onSaved }) {
     </div>
       ))}
     </>
+  );
+}
+
+/* The club's sales rep: the Directory's Sales Rep column (or the portal's, for a club not in the Directory yet). */
+function ClubRep({ club }) {
+  const name = club.studio_name || club.name;
+  const [info, setInfo] = useState(null);
+  const [state, setState] = useState("");
+  const [seen, setSeen] = useState(false);
+  const ref = React.useRef(null);
+  useEffect(() => {   // only ask the server once the card is on screen (there are 100+ clubs)
+    const el = ref.current;
+    if (!el || seen) return undefined;
+    if (typeof IntersectionObserver === "undefined") { setSeen(true); return undefined; }
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { setSeen(true); io.disconnect(); } });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [seen]);
+  useEffect(() => {
+    if (!seen) return;
+    axios.get(`${API_ROOT}/portal/admin/club-rep`, { params: { club: name } })
+      .then((r) => setInfo({ rep: r.data.rep || "", reps: r.data.reps || [] }))
+      .catch(() => setInfo({ rep: "", reps: [] }));
+  }, [name, seen]);
+  if (!info) return <span ref={ref} />;
+  async function pick(rep) {
+    if (!rep) return;
+    setState("Saving");
+    try {
+      const r = await axios.post(`${API_ROOT}/portal/admin/club-rep`, { club: name, rep });
+      setInfo({ ...info, rep: r.data.rep || rep });
+      setState("Saved");
+    } catch (e) {
+      setState((e.response && e.response.data && e.response.data.error) || "Didn't save. Try again.");
+    }
+  }
+  return (
+    <p style={{ ...S.meta, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+      Sales rep:
+      <select value={info.rep} onChange={(e) => pick(e.target.value)} style={{ padding: "6px 8px", border: "1px solid #999", font: "inherit" }}>
+        <option value="">None</option>
+        {info.reps.map((r) => <option key={r} value={r}>{r}</option>)}
+      </select>
+      <span>{state}</span>
+    </p>
   );
 }
 
