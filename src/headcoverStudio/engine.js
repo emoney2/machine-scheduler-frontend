@@ -674,7 +674,7 @@ export function camoTextFits(text) { return camoLines(text).every((l) => l.lengt
    changes how that kind of design looks: bump the kind's number (or DRAW_VER for a change to every design) with any
    change to its drawing code or its templates. Anything else (a fix elsewhere in the Studio) leaves them as they are. */
 export const DRAW_VER = 1;
-export const KIND_DRAW_VER = { riveted: 2, number: 3, camotext: 2, pattern: 2, patch: 1, diagonal: 4, custom: 2, zigzag: 1 };   // custom 2: main + secondary logo designs on every product (Dec 11)
+export const KIND_DRAW_VER = { riveted: 2, number: 3, camotext: 2, pattern: 2, patch: 1, diagonal: 4, custom: 2, zigzag: 2 };   // custom 2: main + secondary logo designs on every product (Dec 11)
 export const drawVerOf = (kind) => `${DRAW_VER}.${KIND_DRAW_VER[kind] || 1}`;
 export const NUMBER_DEFAULTS = { text: "", size: 1, outline: 0.18, band: true, font: "oldenglish" };   // Old School Number
 // number fonts (all SIL Open Font License): [id, name, font family, file]
