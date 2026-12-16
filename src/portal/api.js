@@ -51,3 +51,28 @@ export async function api(path, { method = "GET", body } = {}) {
   }
   return data;
 }
+
+/** Send one file (multipart) to a portal route. onProgress(0..1) while it goes up. */
+export function apiUpload(path, file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${getApiRoot()}/portal/${path}`);
+    const session = getSession();
+    if (session) xhr.setRequestHeader("Authorization", `Portal ${session}`);
+    xhr.setRequestHeader("Accept", "application/json");
+    if (xhr.upload && onProgress) xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    xhr.onload = () => {
+      let data = {};
+      try { data = JSON.parse(xhr.responseText || "{}"); } catch (_) {}
+      if (xhr.status >= 200 && xhr.status < 300 && data.ok !== false) resolve(data);
+      else {
+        if (xhr.status === 401) setSession("");
+        reject(new PortalApiError(data.error || "That file didn't go up. Try again.", xhr.status));
+      }
+    };
+    xhr.onerror = () => reject(new PortalApiError("Can't reach JR & Co. right now. Check your connection and try again.", 0));
+    const fd = new FormData();
+    fd.append("file", file, file.name || "file");
+    xhr.send(fd);
+  });
+}

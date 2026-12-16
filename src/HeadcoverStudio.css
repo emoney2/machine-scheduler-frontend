@@ -558,3 +558,11 @@
 .hcs .acts .anyqty,.hcs .logomove .anyqty{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border:1px solid #ccc;border-radius:6px;font-size:13px;cursor:pointer;background:#fff}
 .hcs .acts .anyqty.on,.hcs .logomove .anyqty.on{border-color:#2f6b3a;color:#2f6b3a;background:#eef6ef;font-weight:600}
 .hcs .acts .anyqty input{margin:0}
+
+/* sales rep: picker under the customer name, and the rep's design request card */
+.hcs .rep-pick{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.hcs .rep-pick select{min-width:180px;padding:6px 8px;border:1px solid #bbb;border-radius:6px;font:inherit;background:#fff}
+.hcs .req-card button.club-ask-head b{overflow:hidden;text-overflow:ellipsis}
+.hcs .req-pics{display:flex;gap:6px;flex-wrap:wrap}
+.hcs .req-pic{width:72px;height:72px;padding:0;border:1px solid #ddd;border-radius:6px;background:#f6f6f4;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:0;font-size:11px;word-break:break-all;text-align:center}
+.hcs .req-pic img{width:100%;height:100%;object-fit:cover}

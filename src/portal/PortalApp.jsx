@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { api, getSession, setSession } from "./api";
+import RepPortal from "./RepPortal";
 import "./portal.css";
 
 // On jrclientportal.com the portal is the whole site; on the shop app's domain it lives under /portal.
@@ -31,7 +32,7 @@ function Bar({ onSignOut }) {
   );
 }
 
-function Shell({ children, onSignOut, wide }) {
+export function Shell({ children, onSignOut, wide }) {
   return (
     <div className="pt-page" data-theme={THEME}>
       <Bar onSignOut={onSignOut} />
@@ -40,7 +41,7 @@ function Shell({ children, onSignOut, wide }) {
   );
 }
 
-function Field({ label, hint, children }) {
+export function Field({ label, hint, children }) {
   return (
     <label className="pt-field">
       <span className="pt-label">{label}</span>
@@ -50,7 +51,7 @@ function Field({ label, hint, children }) {
   );
 }
 
-function Choices({ label, options, value, onChange, multi = false, all = false, hint }) {
+export function Choices({ label, options, value, onChange, multi = false, all = false, hint }) {
   const selected = multi ? value || [] : [value];
   const allOn = multi && options.every((o) => selected.includes(o));
   function toggle(opt) {
@@ -92,7 +93,7 @@ function Choices({ label, options, value, onChange, multi = false, all = false, 
   );
 }
 
-function ErrorLine({ error }) {
+export function ErrorLine({ error }) {
   return error ? (
     <p className="pt-error" role="alert">
       {error}
@@ -100,7 +101,7 @@ function ErrorLine({ error }) {
   ) : null;
 }
 
-function useSubmit() {
+export function useSubmit() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const run = useCallback(async (fn) => {
@@ -367,7 +368,7 @@ const EMPTY_ACCOUNT = {
   billPhone: "", billEmail1: "", billEmail2: "", billEmail3: "", paymentPreference: "", notTaxExempt: false, taxFile: null,
 };
 
-function StateSelect({ value, onChange, states, label = "State" }) {
+export function StateSelect({ value, onChange, states, label = "State" }) {
   return (
     <select className="pt-input" value={value} onChange={onChange} aria-label={label}>
       <option value="">{label}</option>
@@ -654,7 +655,7 @@ const SECTIONS = [
   ["details", "Club details"],
 ];
 
-function Modal({ title, children, onClose }) {
+export function Modal({ title, children, onClose }) {
   useEffect(() => {
     const k = (e) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", k);
@@ -737,7 +738,7 @@ const STATUS = {
   ordered: "Ordered",
 };
 
-function when(v) {
+export function when(v) {
   if (!v) return "";
   try {
     // "2026-09-28" is a calendar day: read it as local, or US time zones show the day before.
@@ -1758,7 +1759,7 @@ function loadOrders(fresh) {
   return promise;
 }
 
-function LoadingCards({ label }) {
+export function LoadingCards({ label }) {
   return (
     <div className="pt-loading" role="status" aria-live="polite">
       <p className="pt-loading-label">
@@ -2351,5 +2352,6 @@ export default function PortalApp() {
   if (me.step === "profile") return <Profile {...props} />;
   if (me.step === "club") return <ClubStep {...props} />;
   if (me.step === "pending") return <Pending {...props} />;
+  if (me.step === "rep") return <RepPortal {...props} />;
   return <Dashboard {...props} />;
 }

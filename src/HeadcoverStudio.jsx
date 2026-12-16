@@ -328,6 +328,69 @@ async function vectorLogo(blob) {
   } catch (e) { throw new Error((e.response && e.response.data && e.response.data.error) || e.message || "That file couldn't be read."); }
 }
 
+/* The customer's sales rep, under the customer name: theirs from the Directory, or picked here for a new customer. */
+function RepPicker({ rep, names, info, onPick }) {
+  const list = [...new Set([...(names || []), rep].filter(Boolean))];
+  if (!list.length) return null;
+  const from = info && info.rep && info.rep === rep ? (info.source === "directory" ? "the customer's rep" : "set for this club") : rep ? "picked here" : "";
+  return (
+    <div className="row rep-pick">
+      <label className="small" htmlFor="hcs-rep"><b>Sales rep</b></label>
+      <select id="hcs-rep" value={rep || ""} onChange={(e) => onPick(e.target.value)}>
+        <option value="">None (house)</option>
+        {list.map((n) => <option key={n} value={n}>{n}</option>)}
+      </select>
+      {from ? <span className="small">{from}</span> : null}
+    </div>
+  );
+}
+
+/* A picture the rep sent with the request (a course photo, a cover they liked): fetched with the Studio's login. */
+function ReqPic({ file }) {
+  const [url, setUrl] = useState(null);
+  useEffect(() => {
+    let gone = false, made = null;
+    axios.get(`${API_ROOT}/portal/admin/rep-file/${encodeURIComponent(file.id)}`, { params: { studio: 1 }, responseType: "blob", withCredentials: true, timeout: 120000 })
+      .then((r) => { if (!gone) { made = URL.createObjectURL(r.data); setUrl(made); } })
+      .catch(() => {});
+    return () => { gone = true; if (made) URL.revokeObjectURL(made); };
+  }, [file.id]);
+  return url
+    ? <button className="req-pic" title={file.name} onClick={() => window.open(url, "_blank", "noopener")}><img src={url} alt={file.name} /></button>
+    : <span className="req-pic small" title={file.name}>{file.name}</span>;
+}
+
+/* A sales rep's design request, beside the session it built: who it's for and what they asked. */
+function RequestCard({ request: r, raised, onClose }) {
+  const b = r.buyer || {};
+  const notes = (r.notes || []).map((n) => n.text).filter(Boolean);
+  const other = (r.products || []).filter((p) => /needlepoint|towel/i.test(p));
+  return (
+    <div className={`club-ask req-card${r.hidden ? " closed" : ""}`} style={raised ? { bottom: 96 } : null}>
+      <button className="club-ask-head" onClick={onClose}>
+        <b>{r.rep}'s request: {r.club}</b>
+        <span>{r.hidden ? "Show" : "Hide"}</span>
+      </button>
+      {!r.hidden ? (
+        <div className="club-ask-body">
+          <p className="club-ask-note">For <b>{[b.firstName, b.lastName].filter(Boolean).join(" ")}</b>{b.email ? `, ${b.email}` : ""}</p>
+          <p className="club-ask-note">{(r.products || []).join(", ")}</p>
+          {other.length ? <p className="club-ask-tip">Not drawn here: {other.join(", ")}</p> : null}
+          {r.quantity ? <p className="club-ask-note">About {String(r.quantity).replace(/^about\s+/i, "")}</p> : null}
+          {r.neededBy ? <p className="club-ask-note">Needed by {r.neededBy}</p> : null}
+          {r.colors ? <p className="club-ask-note">Colors: {r.colors}</p> : null}
+          {notes.map((n, i) => <p key={i} className="club-ask-note">"{n}"</p>)}
+          {(r.pictures || []).length ? (
+            <div className="req-pics">{r.pictures.map((p) => <ReqPic key={p.id} file={p} />)}</div>
+          ) : null}
+          {r.folder && r.folder.url ? <a className="club-ask-tip" href={r.folder.url} target="_blank" rel="noopener noreferrer">Open their design folder</a> : null}
+          <p className="club-ask-tip">Save and email sends it to the buyer with {r.rep} copied.</p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /* Customer name with type-ahead: the Client Portal's accounts as you type (pick one so designs land in that account);
    a name that isn't there yet is typed in as a new customer. */
 let CUSTOMERS_P = null;
@@ -573,6 +636,11 @@ function HeadcoverStudioInner() {
   const [designNo, setDesignNo] = useState(null);      // the session's design number (D1042): open it again on any device
   const [openNo, setOpenNo] = useState("");
   const [orders, setOrders] = useState({});            // design letter -> order # (designs that became orders)
+  const [rep, setRep] = useState("");                  // the session's sales rep: the customer's own, or picked for a new one
+  const repAuto = useRef(true);                        // still the customer's own rep (not picked by hand)
+  const [repNames, setRepNames] = useState([]);        // the Sales Rep tab
+  const [repInfo, setRepInfo] = useState(null);        // { rep, source } for the customer typed in
+  const [request, setRequest] = useState(null);        // the sales rep's design request this session answers
   const [artKind, setArtKind] = useState(null);       // the current custom design's art: { id, ok, kind, reason } (main + secondary logo, or full art)
   const [addProd, setAddProd] = useState(null);       // "Add products" pop-up: { uid, options: [{product, spec|null}], sel: [] }
   const [designList, setDesignList] = useState(null);  // the Designs list (saved design projects)
@@ -1924,7 +1992,7 @@ function HeadcoverStudioInner() {
           id: sessionId, name: club.trim() || "Untitled session", createdAt: prev?.createdAt || Date.now(), updatedAt: Date.now(),
           count: designs.length, locked: designs.filter((d) => d.locked).length, thumb: first ? first.thumb : prev?.thumb || null,
           logo: logoBlob.current, course: courseBlob.current, photos: usedPhotos(designs),
-          settings: { logoMap, slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken, designNo, orders },
+          settings: { logoMap, slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken, designNo, orders, rep, request },
           designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: d.letter || null, anyQty: !!d.anyQty })),
         };
         await saveSession(rec);
@@ -1932,7 +2000,7 @@ function HeadcoverStudioInner() {
         queueDraft(rec);
       } catch (e) { console.warn("[HeadcoverStudio] session not saved", e); }
     }, 600);
-  }, [designs, club, slots, furId, logoSize, oneColor, products, swapped, variant, logoMap, shareToken, designNo, orders]);
+  }, [designs, club, slots, furId, logoSize, oneColor, products, swapped, variant, logoMap, shareToken, designNo, orders, rep, request]);
 
   /* every device: each change also goes up as a draft (a few seconds after the last change, so one edit spree is one
      upload), and the Sessions list shows every device's drafts and saved designs */
@@ -1981,6 +2049,7 @@ function HeadcoverStudioInner() {
   };
   const openRecord = async (x, opts = {}) => {
     const st = x.settings || {};
+    if (st.request && !(x.designs || []).length && !x.logo) return buildFromRequest(st.request, x.id, st.rep);   // a rep's request, not started yet
     if (x.logo) { await S.restoreLogo(x.logo); applyLogoResult(S.setLogoColors(st.logoMap || []), false); }
     logoBlob.current = x.logo || null; logoDirty.current = false;
     openedLogo.current = x.logo ? `${x.logo.size}.${x.logo.type}` : "";
@@ -1997,6 +2066,7 @@ function HeadcoverStudioInner() {
     setShareToken(st.shareToken || null);
     setDesignNo(st.designNo || null);
     setOrders(st.orders || {});
+    setRep(st.rep || ""); repAuto.current = !st.rep; setRequest(st.request || null);
     let list = (x.designs || []).map((d) => { const sp = unpackSpec(d.spec, S.matById); return { uid: uid(), spec: sp, orig: (d.orig && unpackSpec(d.orig, S.matById)) || sp, locked: d.locked, order: d.order || null, letter: d.letter || null, anyQty: !!d.anyQty,
       ...(d.variant ? { variant: true, follow: !!d.follow } : {}), ...(d.wants ? { wants: d.wants } : {}), ...(d.wantsAll ? { wantsAll: true } : {}) }; }).filter((d) => d.spec);
     // pages the studio laid out by itself from uploaded custom art (Dec 11 to 15) go: custom art stays on its own product
@@ -2039,8 +2109,105 @@ function HeadcoverStudioInner() {
     setSessionId(null); setDesigns([]); setIdx(0); setView("setup"); setEditing(false); setVariant(0);
     setClub(""); setLogoView(null); setSuggestions([]); setSlots([null, null, null, null]); setActive(0);
     logoBlob.current = null; openedLogo.current = null; loadCourse(null, true); photoBlobs.current = new Map(); setShareToken(null); setDesignNo(null); setOrders({});
+    setRep(""); repAuto.current = true; setRequest(null); reqBuild.current = null;
     setStatus("New session · paste a logo to start");
   };
+  /* ---------- sales reps ---------- */
+  // The customer's rep shows next to the customer name: the Directory's (or the portal's for a new club). For a new
+  // customer pick one; saving the designs puts that rep on the club, and the rep is CC'd on the designs email.
+  useEffect(() => {
+    const name = club.trim();
+    if (!ready || BG_REDRAW) return undefined;
+    const t = setTimeout(() => {
+      axios.get(`${API_ROOT}/portal/admin/club-rep`, { params: { club: name }, withCredentials: true, timeout: 30000 })
+        .then((r) => {
+          setRepNames(r.data.reps || []);
+          setRepInfo(name ? { rep: r.data.rep || "", source: r.data.source || "" } : null);
+          if (repAuto.current && name) setRep(r.data.rep || "");
+        })
+        .catch(() => {});
+    }, name ? 700 : 0);
+    return () => clearTimeout(t);
+  }, [club, ready]);
+  const pickRep = (v) => { repAuto.current = false; setRep(v); };
+
+  /* A sales rep's "Request new design" (Client Portal): it waits in the Sessions list with the club, the products and the
+     logos. Opening it (or the link in the request email, ?request=<id>) builds the designs: the first logo is the
+     session's, colors from it, every product they asked for, and the other logos spread across the designs (one per
+     design style, so a style keeps the same logo on every product). */
+  const reqBuild = useRef(null);
+  const REQ_PRODUCT = { "Center Shaft Mallet": ["Center Shaft Mallet", "Center Shafted Mallet"] };
+  const buildFromRequest = async (req, id, repName) => {
+    newSession();
+    const sid = id || newId();
+    setSessionId(sid);
+    setStudioKind("headcovers");
+    setView("setup");
+    setClub(req.club || "");
+    setRequest(req);
+    setRep(repName || req.rep || ""); repAuto.current = !(repName || req.rep);
+    const have = (S && S.products) || [];
+    const want = [...new Set((req.products || []).flatMap((p) => (REQ_PRODUCT[p] || [p]).filter((x) => have.includes(x)).slice(0, 1)))];
+    if (want.length) setProducts(want);
+    axios.post(`${API_ROOT}/portal/admin/rep-request/${encodeURIComponent(req.id)}/start`, { sessionId: sid }, { withCredentials: true })
+      .then((r) => { if (r.data && r.data.buyerNote) showToast(`The buyer wasn't added to the club: ${r.data.buyerNote}`, null, null, 9000); })
+      .catch(() => {});
+    const logos = req.logos || [], blobs = [], missed = [];
+    if (!logos.length) { setStatus(`${req.club}: no logo came with the request. Paste one to start.`); return; }
+    setStatus(`Loading ${req.club}'s logos…`);
+    for (const l of logos) {
+      try {
+        const r = await axios.get(`${API_ROOT}/portal/admin/rep-file/${encodeURIComponent(l.id)}`, { params: { studio: 1 }, responseType: "blob", withCredentials: true, timeout: 120000 });
+        blobs.push(new File([r.data], (l.name || "logo").replace(/\.\w+$/, "") + (/svg/.test(r.data.type) ? ".svg" : ".png"), { type: r.data.type || "image/png" }));
+      } catch { missed.push(l.name); }
+    }
+    if (missed.length) showToast(`Couldn't open ${missed.join(", ")} here. ${missed.length > 1 ? "They're" : "It's"} in the club's design folder.`, null, null, 12000);
+    if (!blobs.length) { setStatus(`${req.club}: paste a logo to start (the files are in their design folder).`); return; }
+    reqBuild.current = { stage: "colors", extra: blobs.slice(1), design: want.length > 0, club: req.club };
+    await loadBlob(blobs[0]);
+  };
+  useEffect(() => {   // the logo is in and its colors are picked: design every product they asked for
+    const rb = reqBuild.current;
+    if (!rb || rb.stage !== "colors" || !slots.some(Boolean)) return;
+    if (!rb.design) { reqBuild.current = null; setStatus(`${rb.club}: logo ready. Pick the products, then press Enter.`); return; }
+    rb.stage = "designs";
+    buildBatch({ fresh: true });
+  }, [slots]);
+  useEffect(() => {   // the designs are made: spread the other logos across them
+    const rb = reqBuild.current;
+    if (!rb || rb.stage !== "designs" || !designs.length) return;
+    rb.stage = "logos";
+    (async () => {
+      const extra = [];
+      for (const b of rb.extra) { try { extra.push(await S.makeAltLogo(await vectorLogo(b), tol, inside)); } catch (e) { console.warn("[HeadcoverStudio] request logo", e); } }
+      reqBuild.current = null;
+      if (!extra.length) return showToast(`${designs.length} designs for ${rb.club}, ready to tidy up.`, null, null, 8000);
+      const all = [null, ...extra];   // null: the session's own logo
+      const styleOf = (d) => baseName(d.spec.design || d.spec.name || d.spec.kind || "");
+      const styles = [...new Set(designs.map(styleOf))];
+      const next = designs.map((d) => { const a = all[styles.indexOf(styleOf(d)) % all.length]; return a ? { ...d, spec: { ...d.spec, altLogo: a } } : d; });
+      setDesigns(next);
+      renderAll(next, new Set(next.filter((d) => d.spec.altLogo).map((d) => d.uid)));
+      showToast(`${next.length} designs for ${rb.club}, with their ${all.length} logos spread across them. Ready to tidy up.`, null, null, 9000);
+    })();
+  }, [designs]);
+  const openRequest = async (requestId) => {
+    try {
+      const r = await axios.get(`${API_ROOT}/portal/admin/rep-request/${encodeURIComponent(requestId)}`, { withCredentials: true });
+      const req = r.data.request;
+      if (req.designNo) return openByNumber(req.designNo);   // already designed and saved
+      if (req.draftId) {
+        try {   // worked on already (on this or another device): open that session as it is
+          const d = await fetchDraft(req.draftId);
+          if ((d.designs || []).length) return openDraft(req.draftId);
+        } catch { /* not in the list yet: build it here */ }
+      }
+      return buildFromRequest({ ...req, logos: req.logos || [] }, req.draftId || undefined, req.clubRep || req.rep);
+    } catch (e) {
+      showToast(e?.response?.data?.error || "Couldn't open that request. Try again.");
+    }
+  };
+
   // design numbers: D1042 = a whole design project (session); D1042-C = one design in it
   const normNo = (v) => { const t = String(v || "").replace(/\s+/g, "").toUpperCase().replace(/-[A-Z]+$/, ""); return /^\d{6}$/.test(t) ? t : /^D?\d{3,5}$/.test(t) ? "D" + parseInt(t.replace("D", ""), 10) : ""; };
   const designLabel = (d) => (designNo && d && d.letter ? `${designNo}-${d.letter}` : "");
@@ -2233,8 +2400,9 @@ function HeadcoverStudioInner() {
     if (!ready || askLoaded.current) return;
     askLoaded.current = true;
     const q = new URLSearchParams(window.location.search);
-    const no = q.get("design"), alertId = q.get("alert"), m3 = q.get("make3d");
+    const no = q.get("design"), alertId = q.get("alert"), m3 = q.get("make3d"), rq = q.get("request");
     if (m3) { window.history.replaceState(null, "", window.location.pathname); make3d(m3); return; }
+    if (rq) { window.history.replaceState(null, "", window.location.pathname); openRequest(rq); return; }
     if (!no) return;
     window.history.replaceState(null, "", window.location.pathname);
     if (q.get("redraw")) { redrawFor.current = no; redrawNo.current = no; }
@@ -2546,6 +2714,8 @@ function HeadcoverStudioInner() {
             const fd = new FormData();
             fd.append("number", job.designNo); fd.append("key", job.sessionKey || job.token); fd.append("name", job.club); fd.append("data", new Blob([job.session], { type: "application/json" }), "session.json");   // a file part: big text fields are refused
             fd.append("count", String(job.count || 0)); fd.append("locked", String(job.lockedCount || 0));
+            if (job.rep !== undefined) fd.append("rep", job.rep || "");
+            if (job.requestId) fd.append("request", job.requestId);
             if (job.thumb) fd.append("thumb", job.thumb, "thumb.jpg");
             try { await axios.post(`${API_ROOT}/headcover-studio/studio-session`, fd, cfg); }
             catch (e) {
@@ -2902,6 +3072,7 @@ function HeadcoverStudioInner() {
       const job = { id: uuid(), createdAt: Date.now(), club: name, kind: locked.length ? "picks" : "concepts", token, presentationId: uuid(),
         status: "waiting", shareDone: false, sharePages: [await coverPage(name, no)], designs: [],
         designNo: no, sessionKey: token, sessionDone: false,   // the customer-link code is the session's key on every device
+        rep: rep || "", requestId: (request && request.id) || "",   // the club's sales rep goes on the club; a rep's request becomes this design
         count: designs.filter((d) => !d.variant).length, lockedCount: designs.filter((d) => d.locked && !d.variant).length,   // a design's product pages count once
         studio: { v: 1, club: name, logoMap: S.logoMap() }, logo, course: courseBlob.current || null,
         order: [...new Set(list.map((d) => letters[d.uid]))],   // the order of the strip is the order the club sees
@@ -2939,7 +3110,7 @@ function HeadcoverStudioInner() {
       job.session = JSON.stringify({ v: 1, name, thumb: designs[0] && designs[0].thumb ? designs[0].thumb : null,
         logo: await toUrl(logoBlob.current || logo), course: await toUrl(await shrinkPhoto(courseBlob.current)),
         photos: Object.fromEntries(await Promise.all(Object.entries(usedPhotos(designs)).map(async ([k, b]) => [k, await toUrl(await shrinkPhoto(b))]))),
-        settings: { logoMap: S.logoMap(), slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken: token },
+        settings: { logoMap: S.logoMap(), slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken: token, rep, request },
         designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: letters[d.uid] || d.letter || null, anyQty: !!d.anyQty,
           ...(d.variant ? { variant: true, follow: !!d.follow } : {}), ...(d.wants ? { wants: d.wants } : {}), ...(d.wantsAll ? { wantsAll: true } : {}) })) });
       const firstPick = await unparked(list[0]);   // the picture on the Designs list
@@ -3605,6 +3776,7 @@ function HeadcoverStudioInner() {
           </div>
         </div>
       ) : null}
+      {request ? <RequestCard request={request} raised={!!clubAsk} onClose={() => setRequest((r) => ({ ...r, hidden: !r.hidden }))} /> : null}
       {clubAsk ? (
         <div className={`club-ask${clubAsk.open ? "" : " closed"}`}>
           <button className="club-ask-head" onClick={() => setClubAsk({ ...clubAsk, open: !clubAsk.open })}>
@@ -3831,6 +4003,7 @@ function HeadcoverStudioInner() {
           <div className="row" style={{ marginTop: 12 }}>
             <CustomerInput value={club} onChange={setClub} placeholder="Customer: start typing to pick their account, or type a new one" />
           </div>
+          <RepPicker rep={rep} names={repNames} info={repInfo} onPick={pickRep} />
 
           <div className="course">
             <div className="small"><b>Painted Course</b> · optional clubhouse or course photo, oil-painted onto the cover with the logo embroidered on top</div>

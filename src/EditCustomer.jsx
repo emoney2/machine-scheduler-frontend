@@ -31,6 +31,7 @@ const EMPTY_FORM = {
   billingCity: "",
   billingState: "",
   billingZip: "",
+  salesRep: "",
 };
 
 const inputStyle = {
@@ -82,6 +83,14 @@ export default function EditCustomer() {
   const [loadingRow, setLoadingRow] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState(null);
+  const [reps, setReps] = useState([]);   // the Sales Rep tab's names
+
+  useEffect(() => {
+    axios
+      .get(`${API_ROOT}/sales-reps`, { withCredentials: true })
+      .then((res) => setReps(Array.isArray(res.data) ? res.data : []))
+      .catch(() => setReps([]));
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -328,6 +337,30 @@ export default function EditCustomer() {
       {selectedCompany && !loadingRow && (
         <form onSubmit={handleSubmit}>
           <h3 style={{ marginBottom: 8 }}>{selectedCompany}</h3>
+
+          <section
+            style={{
+              background: "#fff",
+              border: "1px solid #e2e8f0",
+              borderRadius: 10,
+              padding: "1rem",
+              marginBottom: "1rem",
+            }}
+          >
+            <h4 style={{ marginTop: 0 }}>Sales rep</h4>
+            <div style={{ maxWidth: 320 }}>
+              <label style={labelStyle} htmlFor="salesRep">Rep on this customer</label>
+              <select id="salesRep" name="salesRep" value={form.salesRep || ""} onChange={handleChange} style={inputStyle}>
+                <option value="">No rep (house account)</option>
+                {[...new Set([...reps, form.salesRep].filter(Boolean))].map((name) => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
+              </select>
+            </div>
+            <p style={{ color: "#64748b", fontSize: "0.85rem", margin: "8px 0 0" }}>
+              Their new orders get this rep, and the rep sees this customer, its designs, orders and commission in their Client Portal login.
+            </p>
+          </section>
 
           <section
             style={{

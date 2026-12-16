@@ -1796,6 +1796,31 @@ useEffect(() => {
       .finally(() => setLoadingSalesReps(false));
   }, []);
 
+  // Each customer's sales rep (the Directory's Sales Rep column): picking the customer fills in the REP. It can still
+  // be changed on the order; a REP that was typed or picked by hand is never replaced.
+  const [customerReps, setCustomerReps] = useState({});
+  const autoRep = useRef("");
+  useEffect(() => {
+    axios
+      .get(`${API_ROOT}/directory/reps`, { withCredentials: true, timeout: 60000 })
+      .then((res) => {
+        const m = {};
+        Object.entries(res.data?.reps || {}).forEach(([c, r]) => { m[c.trim().toLowerCase()] = r; });
+        setCustomerReps(m);
+      })
+      .catch((err) => console.warn("Customer reps not loaded:", err?.message || err));
+  }, []);
+  useEffect(() => {
+    const rep = customerReps[String(form.company || "").trim().toLowerCase()] || "";
+    setForm((prev) => {
+      const cur = prev.salesRep || "";
+      if (cur && cur !== autoRep.current) return prev;   // set by hand (or carried from the order being copied)
+      if (cur === rep) return prev;
+      autoRep.current = rep;
+      return { ...prev, salesRep: rep };
+    });
+  }, [form.company, customerReps]);
+
   // ─── Fetch vendors (Material Inventory column K) for New Material dropdown ───
   useEffect(() => {
     const cfg = {
@@ -4882,6 +4907,11 @@ const handleSaveNewCompany = async () => {
                   ))}
                 </select>
               </label>
+              {form.salesRep && form.salesRep === autoRep.current ? (
+                <div style={{ marginTop: "0.25rem", color: "#6b7280", maxWidth: "80%" }}>
+                  {form.company}'s rep. Change it here for just this order.
+                </div>
+              ) : null}
             </div>
             <div>
               <label>
