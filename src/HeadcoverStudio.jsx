@@ -1993,7 +1993,9 @@ function HeadcoverStudioInner() {
           count: designs.length, locked: designs.filter((d) => d.locked).length, thumb: first ? first.thumb : prev?.thumb || null,
           logo: logoBlob.current, course: courseBlob.current, photos: usedPhotos(designs),
           settings: { logoMap, slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken, designNo, orders, rep, request },
-          designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: d.letter || null, anyQty: !!d.anyQty })),
+          // a design's product pages keep being its pages (variant), or after a reopen they'd pass as designs of their own
+          designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: d.letter || null, anyQty: !!d.anyQty,
+            ...(d.variant ? { variant: true, follow: !!d.follow } : {}), ...(d.wants ? { wants: d.wants } : {}), ...(d.wantsAll ? { wantsAll: true } : {}) })),
         };
         await saveSession(rec);
         setSessions(await listSessions());
@@ -2072,6 +2074,21 @@ function HeadcoverStudioInner() {
     // pages the studio laid out by itself from uploaded custom art (Dec 11 to 15) go: custom art stays on its own product
     // and the rest is drawn by hand on request. One that became an order stays.
     list = list.filter((d) => !(d.spec.kind === "custom" && d.spec.custom && d.spec.custom.auto && !d.order));
+    /* Repair sessions saved while the autosave dropped the product-page flag: a letter's first page is the design, its
+       other products are its pages, and a second page on a product the letter already has is a NEW design that only
+       borrowed the letter. The portal keeps one picture per letter + product, so that one never showed: it gets its own
+       letter on the next save. Anything already ordered keeps its letter. */
+    {
+      const seen = {};
+      list.forEach((d) => {
+        if (!d.letter) return;
+        const L = d.letter, g = seen[L] || (seen[L] = { base: null, prods: new Set() });
+        if (!g.base) { g.base = d; g.prods.add(d.spec.product); return; }
+        if (g.prods.has(d.spec.product)) { if (!d.order && !(st.orders || {})[L]) { d.letter = null; d.variant = undefined; d.follow = undefined; } return; }
+        g.prods.add(d.spec.product);
+        if (!d.variant) { d.variant = true; d.follow = false; }
+      });
+    }
     list.forEach((d) => { if (d.variant && d.follow) { d.followSig = specSig(d.spec); const b = list.find((q) => q.letter === d.letter && !q.variant); d.baseSig = b ? specSig(b.spec) : ""; } });
     // designs added from another product used to copy that product's logo nudge (the Driver's ⅛" left, ⅜" down landed on the
     // Mid Mallet too). A nudge identical to one on the same design on another product was copied, not set: drop it.
