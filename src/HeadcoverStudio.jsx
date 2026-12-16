@@ -59,6 +59,11 @@ const PORTAL_PRODUCTS = ["Driver", "Fairway", "Hybrid", "Blade", "Mallet", "Mid 
 const BG_REDRAW = typeof window !== "undefined" && window.parent !== window && new URLSearchParams(window.location.search).get("bg") === "1";
 const SMALL_DEVICE = typeof navigator !== "undefined" && (/Silk|; KF[A-Z]{2,}|Android|Mobile/i.test(navigator.userAgent || "") || (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4));
 const PORTAL_ORDER = [...PORTAL_PRODUCTS, "Barrel", "Alignment Stick Cover", "Zipper Pouch", "Valuables Pouch", "Range Finder Case", "Wine Tote", "Scorecard Holder", "Yardage Book Holder"];
+// design letters: A..Z, AA, AB... A letter is never handed out twice in a session (one the club dropped keeps its
+// "Not for us" answer in their portal, so a new design reusing it would show up as already turned down)
+const letterAt = (i) => (i < 26 ? String.fromCharCode(65 + i) : String.fromCharCode(64 + Math.floor(i / 26)) + String.fromCharCode(65 + (i % 26)));
+const letterIdx = (L) => { const t = String(L || "").toUpperCase(); if (/^[A-Z]$/.test(t)) return t.charCodeAt(0) - 65; if (/^[A-Z]{2}$/.test(t)) return (t.charCodeAt(0) - 64) * 26 + (t.charCodeAt(1) - 65); return -1; };
+const topLetterOf = (letters, top) => Math.max(top == null ? -1 : top, ...[...letters].map(letterIdx), -1);
 const drawn = (d) => !!(d && (d.canvas || d.parked));   // rendered (on screen or parked)
 // the design with its full-size pictures, unpacking them if parked (the copy is only for this one use)
 async function unparked(d) {
@@ -1992,7 +1997,7 @@ function HeadcoverStudioInner() {
           id: sessionId, name: club.trim() || "Untitled session", createdAt: prev?.createdAt || Date.now(), updatedAt: Date.now(),
           count: designs.length, locked: designs.filter((d) => d.locked).length, thumb: first ? first.thumb : prev?.thumb || null,
           logo: logoBlob.current, course: courseBlob.current, photos: usedPhotos(designs),
-          settings: { logoMap, slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken, designNo, orders, rep, request },
+          settings: { logoMap, slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken, designNo, orders, rep, request, topLetter: topLetterOf(designs.map((d) => d.letter).filter(Boolean), topLetter.current) },
           // a design's product pages keep being its pages (variant), or after a reopen they'd pass as designs of their own
           designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: d.letter || null, anyQty: !!d.anyQty,
             ...(d.variant ? { variant: true, follow: !!d.follow } : {}), ...(d.wants ? { wants: d.wants } : {}), ...(d.wantsAll ? { wantsAll: true } : {}) })),
@@ -2074,19 +2079,34 @@ function HeadcoverStudioInner() {
     // pages the studio laid out by itself from uploaded custom art (Dec 11 to 15) go: custom art stays on its own product
     // and the rest is drawn by hand on request. One that became an order stays.
     list = list.filter((d) => !(d.spec.kind === "custom" && d.spec.custom && d.spec.custom.auto && !d.order));
-    /* Repair sessions saved while the autosave dropped the product-page flag: a letter's first page is the design, its
-       other products are its pages, and a second page on a product the letter already has is a NEW design that only
-       borrowed the letter. The portal keeps one picture per letter + product, so that one never showed: it gets its own
-       letter on the next save. Anything already ordered keeps its letter. */
+    /* The letters this session has used, so a new design never gets one the club already answered on. */
+    topLetter.current = topLetterOf([...list.map((d) => d.letter).filter(Boolean), ...Object.keys(st.orders || {})], st.topLetter);
+    /* Repair sessions saved while the autosave dropped the product-page flag (before Dec 16). Under one letter, the
+       first page is the design. A page that looks the same (same materials and fur) on another product is one of its
+       product pages. A page that looks different (black Single Logo pages under the green one), or a second page on a
+       product the design already has, is a NEW design that only borrowed the letter: it gets its own letter, pages
+       that look alike staying together, so the club sees it as a new design and their answers on the old one stay. */
     {
-      const seen = {};
-      list.forEach((d) => {
-        if (!d.letter) return;
-        const L = d.letter, g = seen[L] || (seen[L] = { base: null, prods: new Set() });
-        if (!g.base) { g.base = d; g.prods.add(d.spec.product); return; }
-        if (g.prods.has(d.spec.product)) { if (!d.order && !(st.orders || {})[L]) { d.letter = null; d.variant = undefined; d.follow = undefined; } return; }
-        g.prods.add(d.spec.product);
-        if (!d.variant) { d.variant = true; d.follow = false; }
+      const look = (d) => [...new Set((d.spec.roles || []).map((r) => r.id))].sort().join("+") + "|" + (d.spec.furId || "") + "|" + (d.spec.kind || "") + "|" + (d.spec.name || "");
+      const groups = {};
+      list.forEach((d) => { if (d.letter) (groups[d.letter] = groups[d.letter] || []).push(d); });
+      const used = new Set(list.map((d) => d.letter).filter(Boolean));
+      const fresh = () => { for (let i = topLetter.current + 1; ; i++) { const L = letterAt(i); if (!used.has(L)) { used.add(L); topLetter.current = i; return L; } } };
+      Object.entries(groups).forEach(([L, g]) => {
+        if (g.length < 2 || g.some((d) => d.variant)) return;   // flagged pages: saved right, nothing to repair
+        const ordered = (st.orders || {})[L] || g.some((d) => d.order);
+        const base = g[0], baseLook = look(base), prods = new Set([base.spec.product]);
+        const moved = {};   // look -> { letter, prods }
+        g.slice(1).forEach((d) => {
+          const lk = look(d);
+          if (lk === baseLook && !prods.has(d.spec.product)) { prods.add(d.spec.product); d.variant = true; d.follow = false; return; }
+          if (ordered) return;   // anything ordered keeps its letter
+          let m = moved[lk];
+          if (!m || m.prods.has(d.spec.product)) { m = moved[lk] = { letter: fresh(), prods: new Set() }; d.variant = undefined; d.follow = undefined; }
+          else { d.variant = true; d.follow = false; }
+          m.prods.add(d.spec.product);
+          d.letter = m.letter; d.wants = undefined; d.wantsAll = undefined;
+        });
       });
     }
     list.forEach((d) => { if (d.variant && d.follow) { d.followSig = specSig(d.spec); const b = list.find((q) => q.letter === d.letter && !q.variant); d.baseSig = b ? specSig(b.spec) : ""; } });
@@ -2122,7 +2142,7 @@ function HeadcoverStudioInner() {
     }, 0);
   };
   const newSession = () => {
-    renderSeq.current++;
+    renderSeq.current++; topLetter.current = -1;
     setSessionId(null); setDesigns([]); setIdx(0); setView("setup"); setEditing(false); setVariant(0);
     setClub(""); setLogoView(null); setSuggestions([]); setSlots([null, null, null, null]); setActive(0);
     logoBlob.current = null; openedLogo.current = null; loadCourse(null, true); photoBlobs.current = new Map(); setShareToken(null); setDesignNo(null); setOrders({});
@@ -2276,6 +2296,7 @@ function HeadcoverStudioInner() {
   useEffect(() => { clubRef.current = club; }, [club]);
   const askSaved = useRef(false);
   const lastSavedNo = useRef(null);
+  const topLetter = useRef(-1);   // the highest design letter this session has ever used (kept in its settings)
   /* The order of the strip along the bottom is the order the club sees in their portal: dragging a design there sends
      the new order straight to the portal (a saved session), and every save sends it too. */
   const postOrder = async (name, no, order) => {
@@ -2952,11 +2973,11 @@ function HeadcoverStudioInner() {
     const prodsFor = (d) => {
       if (d.spec.kind === "custom") return [d.spec.product];   // custom art: just its own product (the rest we draw on request)
       if (d.wants && !d.wantsAll) return d.wants.map((w) => w.product);
-      const pages = pagesOf(d);
-      if (pages.length) return [...new Set([d.spec.product, ...pages.map((x) => x.spec.product)])];
-      return [...new Set([d.spec.product, ...covers, ...(d.wants || []).map((w) => w.product)])];
+      // its own product pages are drawn from those pages; every other product is still offered (Justin, Dec 16: the
+      // Camo Driver with a Blade page had every other product greyed out). Only the club's own picks narrow it.
+      return [...new Set([d.spec.product, ...pagesOf(d).map((x) => x.spec.product), ...covers, ...(d.wants || []).map((w) => w.product)])];
     };
-    const onlyFor = (d) => d.spec.kind === "custom" || (d.wants && !d.wantsAll) || pagesOf(d).length ? prodsFor(d).join(",") : "";
+    const onlyFor = (d) => d.spec.kind === "custom" || (d.wants && !d.wantsAll) ? prodsFor(d).join(",") : "";
     const psigOf = (d, p) => {
       const own = p !== d.spec.product && pagesOf(d).find((x) => x.spec.product === p);
       return shortSig(picSig(own || d, true) + "|" + p + (own ? "|own" : "")).slice(1);
@@ -3079,7 +3100,8 @@ function HeadcoverStudioInner() {
     const no = await ensureDesignNo(token);   // null when offline: the number comes when the save goes up
     // each design in the PDF gets its letter (D1042-A, -B…), kept for good
     const used = new Set(designs.map((d) => d.letter).filter(Boolean)), letters = {};
-    const nextLetter = () => { for (let i = 0; ; i++) { const L = i < 26 ? String.fromCharCode(65 + i) : String.fromCharCode(64 + Math.floor(i / 26)) + String.fromCharCode(65 + (i % 26)); if (!used.has(L)) { used.add(L); return L; } } };
+    topLetter.current = topLetterOf(used, topLetter.current);
+    const nextLetter = () => { for (let i = topLetter.current + 1; ; i++) { const L = letterAt(i); if (!used.has(L)) { used.add(L); topLetter.current = i; return L; } } };   // after every letter used before
     list.forEach((d) => { letters[d.uid] = d.letter || nextLetter(); });
     if (list.some((d) => !d.letter)) setDesigns((p) => p.map((d) => (letters[d.uid] && !d.letter ? { ...d, letter: letters[d.uid] } : d)));
     const label = (d) => (no ? `${no}-${letters[d.uid]}` : `Design ${letters[d.uid]}`) + (d.spec.kind === "custom" && (d.spec.custom?.status || "sketch") !== "final" ? ` · ${ART_STATUS[d.spec.custom?.status || "sketch"]}` : "");
@@ -3128,7 +3150,7 @@ function HeadcoverStudioInner() {
       job.session = JSON.stringify({ v: 1, name, thumb: designs[0] && designs[0].thumb ? designs[0].thumb : null,
         logo: await toUrl(logoBlob.current || logo), course: await toUrl(await shrinkPhoto(courseBlob.current)),
         photos: Object.fromEntries(await Promise.all(Object.entries(usedPhotos(designs)).map(async ([k, b]) => [k, await toUrl(await shrinkPhoto(b))]))),
-        settings: { logoMap: S.logoMap(), slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken: token, rep, request },
+        settings: { logoMap: S.logoMap(), slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken: token, rep, request, topLetter: topLetter.current },
         designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: letters[d.uid] || d.letter || null, anyQty: !!d.anyQty,
           ...(d.variant ? { variant: true, follow: !!d.follow } : {}), ...(d.wants ? { wants: d.wants } : {}), ...(d.wantsAll ? { wantsAll: true } : {}) })) });
       const firstPick = await unparked(list[0]);   // the picture on the Designs list
