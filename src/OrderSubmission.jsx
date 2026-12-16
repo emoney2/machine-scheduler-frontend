@@ -314,11 +314,41 @@ function swatchMaterialLabel(swatch) {
   return [swatch?.category, swatch?.colorName].filter(Boolean).join(" ").trim();
 }
 
-function matchProductFromPresentation(productType, productNames) {
+// Headcover Studio product -> the order sheet's product. A Studio flat is the whole cover, so woods are "Full";
+// a quilted design uses the "Quilted ..." product when the sheet has one.
+const STUDIO_PRODUCT_ORDER_NAMES = {
+  "driver": ["Driver Full"],
+  "fairway": ["Fairway Full"],
+  "hybrid": ["Hybrid Full"],
+  "mini driver": ["Mini Driver Full"],
+  "barrel": ["Barrell Driver", "Barrel Driver"],
+  "barrel driver": ["Barrell Driver", "Barrel Driver"],
+  "barrel fairway": ["Barrell Fairway", "Barrel Fairway"],
+  "center shaft mallet": ["Center Shafted Mallet"],
+  "center shafted mallet": ["Center Shafted Mallet"],
+  "alignment stick": ["Alignment Stick Cover Full"],
+  "alignment stick cover": ["Alignment Stick Cover Full"],
+  "zipper pouch": ["Zipper Pouch Full"],
+  "needlepoint belt": ["Needle Point Belt"],
+  "yardage book holder": ["Yardagebook Holder"],
+};
+function matchProductFromPresentation(productType, productNames, designName = "") {
   const names = Array.isArray(productNames) ? productNames : [];
   const needle = String(productType || "").replace(/_/g, " ").toLowerCase().trim();
   if (!needle) return { match: "", ambiguous: false };
-  const exact = names.find((p) => String(p).toLowerCase() === needle) || "";
+  const findName = (want) => names.find((p) => String(p).toLowerCase() === String(want).toLowerCase()) || "";
+  const preferred = [...(STUDIO_PRODUCT_ORDER_NAMES[needle] || []), needle];
+  if (/quilt/i.test(String(designName || ""))) {
+    for (const want of preferred) {
+      const q = findName(`Quilted ${want}`);
+      if (q) return { match: q, ambiguous: false };
+    }
+  }
+  for (const want of preferred) {
+    const hit = findName(want);
+    if (hit) return { match: hit, ambiguous: false };
+  }
+  const exact = findName(needle);
   if (exact) return { match: exact, ambiguous: false };
   const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const wordRe = new RegExp(`(?:^|[^a-z0-9])${escaped}(?:[^a-z0-9]|$)`, "i");
@@ -332,7 +362,7 @@ function matchProductFromPresentation(productType, productNames) {
  * Map one presentation page's Photoshop swatches onto order-form fields.
  * Inventory names win when they match; otherwise the swatch label is used as typed.
  */
-function buildPresentationAutofill(design, materialNames, productNames) {
+function buildPresentationAutofill(design, materialNames, productNames, fallbackDue = "") {
   const inventory = Array.isArray(materialNames) ? materialNames : [];
   const materials = [];
   const unmatched = [];
@@ -357,8 +387,8 @@ function buildPresentationAutofill(design, materialNames, productNames) {
   const furRaw = String(design?.furColorName || "").trim();
   const furMatch = furRaw ? matchInventoryName([furRaw], inventory) : "";
   const furColor = furMatch || furRaw;
-  const product = matchProductFromPresentation(design?.productType, productNames);
   const designName = String(design?.designName || design?.sourceName || "").trim();
+  const product = matchProductFromPresentation(design?.productType || design?.product, productNames, designName);
   const pageLabel = design?.page ? `Page ${design.page}` : "This page";
   const bits = [];
   if (materials.length) {
@@ -375,9 +405,14 @@ function buildPresentationAutofill(design, materialNames, productNames) {
   }
   if (designName) bits.push(`Design “${designName}”`);
   const quantity = Number(design?.quantity) > 0 ? String(Math.round(Number(design.quantity))) : "";
-  const dueDate = /^\d{4}-\d{2}-\d{2}$/.test(String(design?.dueDate || "")) ? String(design.dueDate) : "";
+  const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
+  const ownDue = isDate(design?.dueDate) ? String(design.dueDate) : "";
+  // no due date on this page: use the one set on another page of the same PDF (same design first)
+  const dueDate = ownDue || (isDate(fallbackDue) ? String(fallbackDue) : "");
   if (quantity) bits.push(`Qty ${quantity}`);
-  if (dueDate) bits.push(`Due ${dueDate}`);
+  if (ownDue) bits.push(`Due ${dueDate}`);
+  else if (dueDate) bits.push(`Due ${dueDate} (from another design in this PDF)`);
+  else bits.push("no due date set in the Studio, pick one");
   // Headcover Studio custom art that goes past the standard pattern: priced as a custom build
   const shape = String(design?.customShape || "");
   const shapeNote = shape === "addon" ? `CUSTOM SHAPE: ${design?.customShapeNote || "add-on pieces sewn into the seam"}. Price with the custom-shape up-charge.`
@@ -1887,7 +1922,11 @@ const materialNames = materialsInv;
       (d) => String(d.designId || "") === String(jrSelectedDesignId)
     );
     if (!design) return;
-    const fill = buildPresentationAutofill(design, materialNames, products);
+    const okDue = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d?.dueDate || ""));
+    const others = jrPresentationInfo.designs.filter((d) => d !== design && okDue(d));
+    const sameLetter = others.find((d) => design.designLetter && d.designLetter === design.designLetter);
+    const fallbackDue = (sameLetter || others[0] || {}).dueDate || "";
+    const fill = buildPresentationAutofill(design, materialNames, products, fallbackDue);
     fill.company = matchCompanyName(jrPresentationInfo.club, companies.map((o) => o.value));
     const signature = JSON.stringify({
       quantity: fill.quantity,

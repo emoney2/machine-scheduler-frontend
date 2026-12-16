@@ -3094,7 +3094,8 @@ function HeadcoverStudioInner() {
             furColorHex: hasFur ? f.hex : "",
             furColorRgb: hasFur ? f.rgb : null,
             quantity: Number(d.order?.qty) > 0 ? Number(d.order.qty) : null,
-            dueDate: d.order?.due || "",
+            // a product page with no due date of its own takes its design's (same letter)
+            dueDate: d.order?.due || (designs.find((x) => x.letter && x.letter === letters[d.uid] && x.order?.due) || {}).order?.due || "",
             designLetter: letters[d.uid],
             ...(() => {   // custom art past the pattern: the order form flags the up-charge
               if (d.spec.kind !== "custom") return {};
