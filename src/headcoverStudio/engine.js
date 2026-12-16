@@ -1023,15 +1023,18 @@ export function createStudio({ materials, furs, templates, proofs }) {
     zigCache.set(key, [LOGO.canvas, shapes]); if (zigCache.size > 12) zigCache.delete(zigCache.keys().next().value);
     return shapes;
   }
+  // tonal = the same thread colour as the shape it sews over, only a hair darker (or lighter on a very dark thread),
+  // keeping its own hue: no mixing toward white or grey, so it never reads as a contrast stitch (Dec 16)
   const tonal = ([r, g, b]) => { const l = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-    return l > 0.3 ? `rgb(${Math.round(r * 0.7)},${Math.round(g * 0.7)},${Math.round(b * 0.7)})`   // a shade darker
-      : `rgb(${Math.round(r + (255 - r) * 0.3)},${Math.round(g + (255 - g) * 0.3)},${Math.round(b + (255 - b) * 0.3)})`; };   // a dark thread: a shade lighter
+    const k = l > 0.18 ? 0.88 : 1.22, c = (v) => Math.max(0, Math.min(255, Math.round(v * k + (k > 1 ? 4 : 0))));
+    return `rgb(${c(r)},${c(g)},${c(b)})`; };
   function drawZigzag(ctx, img, w, h, Z, ppi, key) {
     const amp = Z.size * ppi, step = Math.max(2, Z.step * ppi), on = Math.max(0, Math.min(1, Z.on == null ? 0.9 : Z.on));
     const shapes = logoShapes(img, w, h, key);
     ctx.save(); ctx.lineWidth = Math.max(1, Z.width * ppi); ctx.lineJoin = "miter"; ctx.miterLimit = 8;
+    const lw = ctx.lineWidth;
     shapes.forEach((S) => {
-      ctx.strokeStyle = Z.color || tonal(S.rgb);
+      const thread = Z.color || tonal(S.rgb), shadow = threadShadow(S.rgb);
       S.loops.forEach(({ pts, area }) => {
         if (area < Math.PI * (amp * 0.8) ** 2 || area < w * h * 0.004) return;   // a ® or a speck: no zigzag
         const cum = [0]; for (let i = 1; i <= pts.length; i++) { const a = pts[i - 1], b = pts[i % pts.length]; cum.push(cum[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1])); }
@@ -1049,7 +1052,10 @@ export function createStudio({ materials, furs, templates, proofs }) {
           const o = i % 2 ? (1 - on) * amp : -on * amp;   // in by 90% of the zig, out by 10%
           if (i) ctx.lineTo(p[0] + nx * o, p[1] + ny * o); else ctx.moveTo(p[0] + nx * o, p[1] + ny * o);
         });
-        ctx.closePath(); ctx.stroke();
+        ctx.closePath();
+        // a soft shadow just under the stitch shows the raised thread; the stitch itself stays tonal
+        ctx.save(); ctx.translate(ppi * 0.004, ppi * 0.008); ctx.strokeStyle = shadow; ctx.lineWidth = lw * 1.5; ctx.stroke(); ctx.restore();
+        ctx.strokeStyle = thread; ctx.lineWidth = lw; ctx.stroke();
       });
     });
     ctx.restore();
