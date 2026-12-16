@@ -833,6 +833,75 @@ function Clubs({ clubs, onRemove, onSaved }) {
   );
 }
 
+/* Sales reps: who they are, the address they sign in with, and a read only look at exactly what they see. */
+function SalesReps() {
+  const [reps, setReps] = useState(null);
+  const [error, setError] = useState("");
+  const load = useCallback(async () => {
+    try {
+      const r = await axios.get(`${API_ROOT}/sales-reps/emails`);
+      setReps(r.data.reps || []);
+      setError("");
+    } catch (e) {
+      setError((e.response && e.response.data && e.response.data.error) || "Couldn't load the reps.");
+      setReps([]);
+    }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  if (reps === null) return <p style={S.empty}>Loading…</p>;
+  return (
+    <>
+      <p style={S.meta}>
+        Reps sign in at jrclientportal.com with the email below, and get CC'd on their customers' design emails.
+        Their customers come from the Sales Rep column in the Directory.
+      </p>
+      {error ? <p style={{ color: "#a13a2a", fontWeight: 600 }}>{error}</p> : null}
+      {reps.length ? reps.map((r) => <RepCard key={r.name} rep={r} onSaved={load} />) : <p style={S.empty}>No reps on the Sales Rep tab.</p>}
+    </>
+  );
+}
+
+function RepCard({ rep, onSaved }) {
+  const [addr, setAddr] = useState(rep.email || "");
+  const [state, setState] = useState("");
+  async function save() {
+    setState("Saving");
+    try {
+      await axios.post(`${API_ROOT}/sales-reps/emails`, { name: rep.name, email: addr });
+      setState("Saved");
+      onSaved();
+    } catch (e) {
+      setState((e.response && e.response.data && e.response.data.error) || "Didn't save. Try again.");
+    }
+  }
+  async function preview() {
+    const tab = window.open("", "_blank");
+    try {
+      const r = await axios.post(`${API_ROOT}/portal/admin/rep-preview`, { name: rep.name });
+      if (tab) tab.location.href = r.data.url;
+      else window.location.href = r.data.url;
+    } catch (e) {
+      if (tab) tab.close();
+      setState((e.response && e.response.data && e.response.data.error) || "Couldn't open the preview.");
+    }
+  }
+  return (
+    <div style={S.card}>
+      <p style={S.name}>{rep.name}</p>
+      <p style={S.meta}>{rep.customers ? `${rep.customers} customer${rep.customers === 1 ? "" : "s"}` : "No customers yet"}</p>
+      <p style={{ ...S.meta, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        Sign in email:
+        <input value={addr} onChange={(e) => { setAddr(e.target.value); setState(""); }} style={{ padding: "6px 8px", border: "1px solid #999", minWidth: 260, font: "inherit" }} />
+        <button style={{ ...S.yes, padding: "6px 12px" }} onClick={save} disabled={addr.trim().toLowerCase() === (rep.email || "")}>Save</button>
+        <span>{state}</span>
+      </p>
+      <div style={S.row}>
+        <button style={{ ...S.no, padding: "4px 10px" }} onClick={preview}>Preview their portal</button>
+      </div>
+    </div>
+  );
+}
+
 export default function PortalAdmin() {
   const [tab, setTab] = useState("inbox");
   const [alerts, setAlerts] = useState(null);
@@ -896,12 +965,15 @@ export default function PortalAdmin() {
         <button style={S.tab(tab === "clubs")} onClick={() => setTab("clubs")}>
           Clubs ({clubs.length})
         </button>
+        <button style={S.tab(tab === "reps")} onClick={() => setTab("reps")}>
+          Sales reps
+        </button>
         <button style={S.tab(tab === "import")} onClick={() => setTab("import")}>
           Import customers
         </button>
       </div>
       {error ? <p style={{ color: "#a13a2a", fontWeight: 600 }}>{error}</p> : null}
-      {tab === "import" ? <ImportCustomers onDone={load} /> : tab === "designs" ? <OpenDesigns /> : tab === "inbox" ? (
+      {tab === "reps" ? <SalesReps /> : tab === "import" ? <ImportCustomers onDone={load} /> : tab === "designs" ? <OpenDesigns /> : tab === "inbox" ? (
         alerts === null ? (
           <p style={S.empty}>Loading…</p>
         ) : alerts.length ? (

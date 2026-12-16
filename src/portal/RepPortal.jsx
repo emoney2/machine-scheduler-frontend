@@ -77,6 +77,11 @@ export default function RepPortal({ me, onSignOut }) {
           Sign out
         </button>
       </header>
+      {me.preview ? (
+        <p className="pt-preview">
+          Preview of {me.rep.name}'s portal. This is exactly what he sees. Nothing you click here is saved or sent.
+        </p>
+      ) : null}
       <div className="pt-dash">
         <aside className="pt-side">
           <div className="pt-side-top">
