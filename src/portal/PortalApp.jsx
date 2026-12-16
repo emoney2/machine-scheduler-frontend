@@ -885,7 +885,52 @@ function Qty({ value, min, onChange, label }) {
 
 const STANDARD_RULES = { product: 6, design: 12, customProduct: 12, customDesign: 24, flexible: false };
 
+/* The conversation on one design: what the club asked, JR & Co.'s answers, and a box to write back. */
+function Thread({ number, letter, threads, preview, onThreads }) {
+  const msgs = (threads && threads[letter || ""]) || [];
+  const [text, setText] = useState("");
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const jrLast = msgs.length && msgs[msgs.length - 1].from === "jr";
+  async function send() {
+    const t = text.trim();
+    if (!t) return;
+    setBusy(true); setErr("");
+    try {
+      const r = await api(`designs/${encodeURIComponent(number)}/reply`, { method: "POST", body: { letter: letter || "", text: t } });
+      setText(""); setOpen(false);
+      if (r && r.threads && onThreads) onThreads(r.threads);
+    } catch (e) { setErr((e && e.message) || "That didn't send. Try again."); }
+    setBusy(false);
+  }
+  if (!msgs.length) return null;
+  return (
+    <div className="pt-thread">
+      {msgs.map((x, k) => (
+        <div key={k} className={`pt-msg ${x.from === "jr" ? "jr" : "club"}`}>
+          <span className="pt-msg-who">{x.from === "jr" ? "JR & Co." : x.who || "You"}</span>
+          <p>{x.text}</p>
+        </div>
+      ))}
+      {preview ? null : open ? (
+        <div className="pt-msg-reply">
+          <textarea className="pt-input" rows={3} value={text} placeholder="Write back to JR & Co." onChange={(e) => setText(e.target.value)} aria-label="Your reply" />
+          {err ? <p className="pt-error">{err}</p> : null}
+          <div className="pt-msg-btns">
+            <button type="button" className="pt-btn" disabled={busy || !text.trim()} onClick={send}>{busy ? "Sending..." : "Send"}</button>
+            <button type="button" className="pt-link" onClick={() => setOpen(false)}>Cancel</button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" className="pt-link" onClick={() => setOpen(true)}>{jrLast ? "Reply to JR & Co." : "Add a note"}</button>
+      )}
+    </div>
+  );
+}
+
 function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
+  const [threads, setThreads] = useState(d.threads || {});
   const pages = d.pages;
   const names = cleanNames(pages);
   const R = minRules || STANDARD_RULES;
@@ -1211,7 +1256,8 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
           </div>
           <div className="pt-look-panel">
             <h2 className="pt-flow-name">{names[i]}</h2>
-            {askedBefore[pg.letter] ? <p className="pt-look-asked">Updated. You asked: "{askedBefore[pg.letter]}"</p> : null}
+            {(threads[pg.letter] || []).length ? null : askedBefore[pg.letter] ? <p className="pt-look-asked">Updated. You asked: "{askedBefore[pg.letter]}"</p> : null}
+            <Thread number={d.number} letter={pg.letter} threads={threads} preview={preview} onThreads={setThreads} />
             <h3 className="pt-look-step"><b>1</b> See it on<small>Tap to add or remove</small></h3>
             <div className="pt-look-products">
               {productsOf(pg).map((p) => (
@@ -1317,6 +1363,7 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
       </div>
       {progress()}
       <h2 className="pt-flow-name">Your order</h2>
+      <Thread number={d.number} letter="" threads={threads} preview={preview} onThreads={setThreads} />
       <p className="pt-meta">
         {R.flexible
           ? `At least ${R.product} of each product.`

@@ -279,6 +279,58 @@ function CloudThumb({ item }) {
   return <div className="th" style={url ? { backgroundImage: `url(${url})` } : {}} />;
 }
 
+/* The conversation with the club on one design (Client Portal): their change notes, Justin's replies, and a box to
+   answer them ("We don't make the sock, here's our take"). Shows under that design in their portal right away. */
+const clubIdCache = {};
+function StudioThread({ club, no, letter }) {
+  const [clubId, setClubId] = useState(null);
+  const [threads, setThreads] = useState(null);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    let live = true;
+    if (!club || !no) return undefined;
+    (async () => {
+      try {
+        let id = clubIdCache[club];
+        if (!id) {
+          const r = await axios.get(`${API_ROOT}/portal/admin/design-recipients`, { params: { club }, withCredentials: true });
+          id = r.data.club && r.data.club.id;
+          if (id) clubIdCache[club] = id;
+        }
+        if (!id || !live) return;
+        setClubId(id);
+        const t = await axios.get(`${API_ROOT}/portal/admin/club/${id}/design/${encodeURIComponent(no)}/thread`, { withCredentials: true });
+        if (live) setThreads(t.data.threads || {});
+      } catch (e) { console.warn("[HeadcoverStudio] conversation not loaded", e); }
+    })();
+    return () => { live = false; };
+  }, [club, no]);
+  if (!clubId || !threads) return null;
+  const msgs = threads[letter || ""] || [];
+  const send = async () => {
+    const t = text.trim();
+    if (!t) return;
+    setBusy(true); setErr("");
+    try {
+      const r = await axios.post(`${API_ROOT}/portal/admin/club/${clubId}/design/${encodeURIComponent(no)}/reply`, { letter: letter || "", text: t }, { withCredentials: true });
+      setThreads(r.data.threads || {}); setText("");
+    } catch (e) { setErr((e && e.response && e.response.data && e.response.data.error) || "Didn't send. Try again."); }
+    setBusy(false);
+  };
+  return (
+    <div className="club-thread">
+      {msgs.map((x, k) => (
+        <div key={k} className={`club-msg ${x.from === "jr" ? "jr" : "club"}`}><small>{x.from === "jr" ? "You" : x.who || "Club"}</small>{x.text}</div>
+      ))}
+      <textarea rows={2} value={text} placeholder="Reply to them on this design (they see it in their portal)" onChange={(e) => setText(e.target.value)} />
+      {err ? <div className="club-msg-err">{err}</div> : null}
+      <button disabled={busy || !text.trim()} onClick={send}>{busy ? "Sending..." : "Send reply"}</button>
+    </div>
+  );
+}
+
 class StudioBoundary extends React.Component {
   constructor(p) { super(p); this.state = { err: null }; }
   static getDerivedStateFromError(err) { return { err }; }
@@ -3858,6 +3910,7 @@ function HeadcoverStudioInner() {
                     <span>Change on this design</span>
                     <b>{here.notes.length ? here.notes.map((n) => `"${n}"`).join(" ") : "No note, see the products below"}</b>
                     <small>{here.products.join(", ")}</small>
+                    <StudioThread club={clubAsk.club} no={designNo || lastSavedNo.current} letter={here.letter} />
                   </div>
                 ) : work.length ? <p className="club-ask-tip">Tap a design below to open it and see what to change.</p> : null}
                 {clubAsk.kind !== "design_approved" && work.length ? <p className="club-ask-count">{left ? `${left} of ${work.length} to update` : "All updated. Save, then press Done."}</p> : null}

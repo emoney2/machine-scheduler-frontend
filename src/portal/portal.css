@@ -708,3 +708,14 @@ button.pt-design-pic { border: 0; padding: 0; cursor: pointer; font: inherit; co
 .pt-rep-table td { text-align: left; }
 .pt-rep-sheet .pt-chip-all::before { content: ""; }
 @media (max-width: 420px) { .pt-rep-steps li { font-size: 10px; letter-spacing: 0; overflow-wrap: normal; } }
+
+/* the conversation on a design */
+.pt-thread { margin: 10px 0 14px; display: flex; flex-direction: column; gap: 8px; }
+.pt-msg { padding: 9px 12px; border-radius: 8px; font-size: 14px; max-width: 92%; }
+.pt-msg p { margin: 2px 0 0; white-space: pre-wrap; }
+.pt-msg.club { background: #f3f1ec; align-self: flex-end; }
+.pt-msg.jr { background: #000; color: #fff; align-self: flex-start; }
+.pt-msg-who { font-size: 12px; font-weight: 700; opacity: 0.75; }
+.pt-msg-reply textarea { width: 100%; box-sizing: border-box; }
+.pt-msg-btns { display: flex; gap: 12px; align-items: center; margin-top: 6px; }
+.pt-thread .pt-error { color: var(--pt-error); font-size: 13px; margin: 4px 0 0; }

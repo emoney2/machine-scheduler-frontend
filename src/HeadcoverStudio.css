@@ -566,3 +566,12 @@
 .hcs .req-pics{display:flex;gap:6px;flex-wrap:wrap}
 .hcs .req-pic{width:72px;height:72px;padding:0;border:1px solid #ddd;border-radius:6px;background:#f6f6f4;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:0;font-size:11px;word-break:break-all;text-align:center}
 .hcs .req-pic img{width:100%;height:100%;object-fit:cover}
+
+.hcs .club-thread{display:flex;flex-direction:column;gap:5px;margin-top:6px}
+.hcs .club-msg{padding:6px 8px;border-radius:6px;font-size:13px;line-height:1.35;white-space:pre-wrap}
+.hcs .club-msg small{display:block;font-size:11px;font-weight:700;opacity:.7}
+.hcs .club-msg.club{background:#fff;border:1px solid #ddd}
+.hcs .club-msg.jr{background:#000;color:#fff}
+.hcs .club-thread textarea{width:100%;box-sizing:border-box;font:inherit;font-size:13px;padding:6px;border:1px solid #bbb;border-radius:6px}
+.hcs .club-thread button{align-self:flex-start}
+.hcs .club-msg-err{color:#b3261e;font-size:12px}

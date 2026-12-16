@@ -15,6 +15,7 @@ const KIND = {
   design_approved: { title: "Design approved", yes: "Done, order entered", yesAction: "dismiss" },
   design_changes: { title: "Changes requested", yes: "Done, I updated it", yesAction: "dismiss" },
   reorder: { title: "Reorder", yes: "Done, I entered it", yesAction: "dismiss" },
+  design_reply: { title: "Club replied on a design", yes: "Got it", yesAction: "dismiss" },
 };
 
 const S = {
@@ -106,6 +107,7 @@ function Alert({ a, onDecide, busy }) {
     if (a.payload.note) extra.push(`"${a.payload.note}"`);
     if (m && m.email) extra.push(m.email);
   } else if (a.kind === "club_updated") detail = `${personName(m)} changed ${(a.payload.changes || []).join(", ")}. ${a.payload.synced && a.payload.synced.indexOf("Directory") === 0 ? `Updated in ${a.payload.synced}.` : "Update the Directory by hand."}`;
+  else if (a.kind === "design_reply") detail = `${personName(m)} on ${a.payload.designNo}${a.payload.letter ? ` (${a.payload.letter} ${a.payload.design || ""})` : ""}: "${a.payload.text}"`;
   else if (a.kind === "moved") detail = `${personName(m)} moved from ${a.payload.fromClub || "another club"}. ${a.payload.fromClub || "Their old club"} has someone new to win over.`;
   else if (a.kind === "new_member") detail = `${personName(m)}, ${m && m.email} (${a.payload.how || "joined"})`;
   else if (a.kind === "inactive") detail = `${personName(m)}, last seen ${when(a.payload.lastSeen)}`;
@@ -119,9 +121,9 @@ function Alert({ a, onDecide, busy }) {
       ))}
       {(a.kind === "design_approved" || a.kind === "design_changes") && (a.payload.items || []).length ? <WorkOrder items={a.payload.items} /> : null}
       <div style={S.row}>
-        {a.kind === "design_approved" || a.kind === "design_changes" ? (
+        {a.kind === "design_approved" || a.kind === "design_changes" || a.kind === "design_reply" ? (
           <a style={{ ...S.yes, textDecoration: "none", display: "inline-block" }}
-            href={`/headcover-studio?design=${encodeURIComponent(a.payload.designNo || "")}&alert=${encodeURIComponent(a.id)}`}>
+            href={`/headcover-studio?design=${encodeURIComponent(a.payload.designNo || "")}&alert=${a.kind === "design_reply" ? "latest" : encodeURIComponent(a.id)}`}>
             Open in the Studio
           </a>
         ) : null}
