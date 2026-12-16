@@ -542,6 +542,7 @@ button.pt-design-pic { border: 0; padding: 0; cursor: pointer; font: inherit; co
 .pt-ord-rule { margin: 8px 0 0; font-size: 14px; color: var(--pt-muted); }
 .pt-ord-rule.short { color: var(--pt-error); font-weight: 600; }
 .pt-ord-rule.ok { color: #2f8a4c; }
+.pt-ord-split { margin: 6px 0 0; padding: 8px 10px; font-size: 14px; background: #f3f1ec; border-left: 3px solid #000; }
 
 /* every design in a row along the top, colored by the answer */
 .pt-strip { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 8px; margin: 0 0 8px; scrollbar-width: thin; }

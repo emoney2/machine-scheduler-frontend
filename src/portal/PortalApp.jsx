@@ -1038,6 +1038,16 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
     const sum = xs.reduce((n, x) => n + x.n, 0);
     return sum < total ? `${names[pages.indexOf(pg)]}: at least ${total} in total` : null;
   };
+  // when a design is short of its total: it has to reach the total, but the total can be split across products
+  const splitNote = (pg) => {
+    const { each, total, any } = ruleOf(pg);
+    if (any || total <= each) return "";
+    const ps = [...pg.products.map((x) => x.product), ...productsOf(pg)], a = ps[0] || "Driver", b = ps.find((x) => x !== a) || "Fairway";
+    const plural = (x) => (/s$/i.test(x) ? x : `${x}s`);
+    return total >= each * 2
+      ? `This design has to be ${total} in total, but you can split it into ${each}s across products, like ${each} ${plural(a)} and ${each} ${plural(b)}.`
+      : `This design has to be ${total} in total, but you can split it across products, with at least ${each} of each.`;
+  };
   const ruleText = (pg) => {
     const { each, total, any } = ruleOf(pg);
     if (any) return "Any quantity";
@@ -1061,8 +1071,14 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
     setError("");
     const noNote = group("change").find((pg) => !(notes[pg.letter] || "").trim());
     if (noNote) return setError(`Tell us what to change on ${names[pages.indexOf(noNote)]}.`);
-    const short = group("change").map((pg) => shortOf(pg, changeLines)).find(Boolean);
-    if (short) return setError(`${short}, or leave the quantities empty for now.`);
+    const short = group("change").map((pg) => shortOf(pg, changeLines)).find(Boolean)
+      // designs kept as is with a quantity typed in follow the same minimums, even when the answer is "Send my changes"
+      || (hasChanges ? group("love").map((pg) => shortOf(pg, loveLines.filter((x) => x.n > 0))).find(Boolean) : null);
+    if (short) {
+      const pg = pages.find((x) => short.startsWith(names[pages.indexOf(x)]));
+      const tip = pg ? splitNote(pg) : "";
+      return setError(`${short}, or leave the quantities empty for now.${tip ? ` ${tip}` : ""}`);
+    }
     if (state.off) return setError(`${state.label}.`);
     const items = [
       ...loveLines.filter((x) => x.n > 0).map((x) => (pic(x.pg, x.product)
@@ -1266,9 +1282,12 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
               const sum = lines.reduce((n, x) => n + x.n, 0);
               const bad = sum > 0 || v === "love" ? shortOf(pg, lines) : null;
               return (
-                <p className={`pt-ord-rule${bad ? " short" : sum ? " ok" : ""}`}>
-                  {ruleText(pg)}{isCustom(pg) && !pg.anyQty ? " (custom design)" : ""}. {sum ? `${sum} so far.` : ""}
-                </p>
+                <>
+                  <p className={`pt-ord-rule${bad ? " short" : sum ? " ok" : ""}`}>
+                    {ruleText(pg)}{isCustom(pg) && !pg.anyQty ? " (custom design)" : ""}. {sum ? `${sum} so far.` : ""}
+                  </p>
+                  {bad && splitNote(pg) ? <p className="pt-ord-split">{splitNote(pg)}</p> : null}
+                </>
               );
             })()
           ) : null}
