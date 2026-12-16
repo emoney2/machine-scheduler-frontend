@@ -1999,7 +1999,7 @@ function HeadcoverStudioInner() {
           logo: logoBlob.current, course: courseBlob.current, photos: usedPhotos(designs),
           settings: { logoMap, slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken, designNo, orders, rep, request, topLetter: topLetterOf(designs.map((d) => d.letter).filter(Boolean), topLetter.current) },
           // a design's product pages keep being its pages (variant), or after a reopen they'd pass as designs of their own
-          designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: d.letter || null, anyQty: !!d.anyQty,
+          designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: d.letter || null, anyQty: !!d.anyQty, shape: !!d.shape,
             ...(d.variant ? { variant: true, follow: !!d.follow } : {}), ...(d.wants ? { wants: d.wants } : {}), ...(d.wantsAll ? { wantsAll: true } : {}) })),
         };
         await saveSession(rec);
@@ -2074,7 +2074,7 @@ function HeadcoverStudioInner() {
     setDesignNo(st.designNo || null);
     setOrders(st.orders || {});
     setRep(st.rep || ""); repAuto.current = !st.rep; setRequest(st.request || null);
-    let list = (x.designs || []).map((d) => { const sp = unpackSpec(d.spec, S.matById); return { uid: uid(), spec: sp, orig: (d.orig && unpackSpec(d.orig, S.matById)) || sp, locked: d.locked, order: d.order || null, letter: d.letter || null, anyQty: !!d.anyQty,
+    let list = (x.designs || []).map((d) => { const sp = unpackSpec(d.spec, S.matById); return { uid: uid(), spec: sp, orig: (d.orig && unpackSpec(d.orig, S.matById)) || sp, locked: d.locked, order: d.order || null, letter: d.letter || null, anyQty: !!d.anyQty, shape: !!d.shape,
       ...(d.variant ? { variant: true, follow: !!d.follow } : {}), ...(d.wants ? { wants: d.wants } : {}), ...(d.wantsAll ? { wantsAll: true } : {}) }; }).filter((d) => d.spec);
     // pages the studio laid out by itself from uploaded custom art (Dec 11 to 15) go: custom art stays on its own product
     // and the rest is drawn by hand on request. One that became an order stays.
@@ -2310,12 +2310,12 @@ function HeadcoverStudioInner() {
   };
   /* "Any quantity" on a design: the club can order it in any amount, no minimums. Sent to their portal right away
      (a saved session) and on every save. */
-  const postAnyQty = async (name, no, letters) => {
+  const postAnyQty = async (name, no, letters, kind = "any-qty") => {   // kind: "any-qty" or "shape" (true custom shape)
     if (!name || !no || !letters) return false;
     try {
       const r = await axios.get(`${API_ROOT}/portal/admin/design-recipients`, { params: { club: name }, withCredentials: true });
       if (!r.data.club) return false;
-      await axios.post(`${API_ROOT}/portal/admin/club/${r.data.club.id}/design/${encodeURIComponent(no)}/any-qty`, { letters }, { withCredentials: true });
+      await axios.post(`${API_ROOT}/portal/admin/club/${r.data.club.id}/design/${encodeURIComponent(no)}/${kind}`, { letters }, { withCredentials: true });
       return true;
     } catch (e) { console.warn("[HeadcoverStudio] any quantity not sent", e); return false; }
   };
@@ -2327,6 +2327,15 @@ function HeadcoverStudioInner() {
     const no = designNo || lastSavedNo.current, letters = [...new Set(next.filter((x) => x.anyQty && x.letter).map((x) => x.letter))];
     if (no && club.trim() && d.letter) postAnyQty(club.trim(), no, letters).then((ok) => ok && showToast(on ? `${club.trim()} can order this design in any quantity.` : "Back to the usual minimums for this design."));
     else showToast(on ? "Any quantity: their portal gets it when you save." : "Back to the usual minimums.");
+  };
+  const toggleShape = (d) => {
+    if (!d) return;
+    const on = !d.shape, same = (x) => x.uid === d.uid || (d.letter && x.letter === d.letter);
+    const next = designs.map((x) => (same(x) ? { ...x, shape: on } : x));
+    setDesigns(next);
+    const no = designNo || lastSavedNo.current, letters = [...new Set(next.filter((x) => x.shape && x.letter).map((x) => x.letter))];
+    if (no && club.trim() && d.letter) postAnyQty(club.trim(), no, letters, "shape").then((ok) => ok && showToast(on ? "Custom shape: 24 of one product in their portal." : "No longer a custom shape."));
+    else showToast(on ? "Custom shape: their portal gets it when you save." : "No longer a custom shape.");
   };
   const [dragTn, setDragTn] = useState(null);   // strip: the design being dragged (index)
   const moveDesignTo = (from, to) => {
@@ -2801,6 +2810,7 @@ function HeadcoverStudioInner() {
           lastSavedNo.current = job.designNo || lastSavedNo.current;
           if (job.order && job.designNo) postOrder(job.club, job.designNo, job.order);
           if (job.anyQty && job.designNo) postAnyQty(job.club, job.designNo, job.anyQty);
+          if (job.shape && job.designNo) postAnyQty(job.club, job.designNo, job.shape, "shape");
           if (!(saveRef.current && saveRef.current.jobId === job.id)) showToast(`Saved ${job.club} to Drive.`);
         } catch (e) {
           if (isOffline(e)) { show(job.id, { state: "queued" }); break; }   // no connection: try again when it's back
@@ -3115,7 +3125,8 @@ function HeadcoverStudioInner() {
         count: designs.filter((d) => !d.variant).length, lockedCount: designs.filter((d) => d.locked && !d.variant).length,   // a design's product pages count once
         studio: { v: 1, club: name, logoMap: S.logoMap() }, logo, course: courseBlob.current || null,
         order: [...new Set(list.map((d) => letters[d.uid]))],   // the order of the strip is the order the club sees
-        anyQty: [...new Set(list.filter((d) => d.anyQty).map((d) => letters[d.uid]).filter(Boolean))] };   // designs with no minimum
+        anyQty: [...new Set(list.filter((d) => d.anyQty).map((d) => letters[d.uid]).filter(Boolean))],   // designs with no minimum
+        shape: [...new Set(list.filter((d) => d.shape).map((d) => letters[d.uid]).filter(Boolean))] };   // true custom shapes: 24 of one product
       for (const d of list) {
         const page = await proofPage(d, label(d));
         job.sharePages.push(page);
@@ -3151,7 +3162,7 @@ function HeadcoverStudioInner() {
         logo: await toUrl(logoBlob.current || logo), course: await toUrl(await shrinkPhoto(courseBlob.current)),
         photos: Object.fromEntries(await Promise.all(Object.entries(usedPhotos(designs)).map(async ([k, b]) => [k, await toUrl(await shrinkPhoto(b))]))),
         settings: { logoMap: S.logoMap(), slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken: token, rep, request, topLetter: topLetter.current },
-        designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: letters[d.uid] || d.letter || null, anyQty: !!d.anyQty,
+        designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: letters[d.uid] || d.letter || null, anyQty: !!d.anyQty, shape: !!d.shape,
           ...(d.variant ? { variant: true, follow: !!d.follow } : {}), ...(d.wants ? { wants: d.wants } : {}), ...(d.wantsAll ? { wantsAll: true } : {}) })) });
       const firstPick = await unparked(list[0]);   // the picture on the Designs list
       job.thumb = firstPick && firstPick.canvas ? await new Promise((r) => { const c = document.createElement("canvas"), k = 360 / firstPick.canvas.width; c.width = 360; c.height = Math.round(firstPick.canvas.height * k);
@@ -3266,6 +3277,9 @@ function HeadcoverStudioInner() {
                       <button className={cur.locked ? "on lock" : "lock"} onClick={() => toggleLock(cur)}>{cur.locked ? "🔒 Locked" : "🔓 Lock"}</button>
                       <label className={"anyqty" + (cur.anyQty ? " on" : "")} title="The club can order this design in any quantity: no minimums">
                         <input type="checkbox" checked={!!cur.anyQty} onChange={() => toggleAnyQty(cur)} /> Any quantity
+                      </label>
+                      <label className={"anyqty" + (cur.shape ? " on" : "")} title="A true custom shape: 24 pieces of one product, can't be split across products">
+                        <input type="checkbox" checked={!!cur.shape} onChange={() => toggleShape(cur)} /> Custom shape
                       </label>
                       <button onClick={() => setFlatView((v) => !v)}>{flatView ? "3D proof" : "Flat layout"}</button>
                       <button className={cur.spec.pageView === "flat" ? "on" : ""} title="What this design's page shows in the PDF and the customer's copy"

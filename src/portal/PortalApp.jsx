@@ -1028,11 +1028,17 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
   const hasChanges = group("change").length > 0 || asked.length > 0;
   // each design: so many of each product, and so many in total (custom art needs more)
   // a design JR & Co. opened up to any quantity (the box on the design in the Studio): no minimum at all
-  const ruleOf = (pg) => (pg.anyQty ? { each: 1, total: 0, any: true } : isCustom(pg) ? { each: R.customProduct, total: R.customDesign } : { each: R.product, total: R.design });
+  const SHAPE = 24;   // a true custom shape (the Studio's box): 24 pieces of one product, never split across products
+  const ruleOf = (pg) => (pg.anyQty ? { each: 1, total: 0, any: true } : pg.shape ? { each: SHAPE, total: SHAPE, shape: true } : isCustom(pg) ? { each: R.customProduct, total: R.customDesign } : { each: R.product, total: R.design });
   const shortOf = (pg, lines) => {
-    const { each, total } = ruleOf(pg);
+    const { each, total, shape } = ruleOf(pg);
     const xs = lines.filter((x) => x.pg === pg && (react[pg.letter] === "love" || x.n > 0));
     if (!xs.length) return null;
+    if (shape) {
+      const used = xs.filter((x) => x.n > 0);
+      if (used.length > 1) return `${names[pages.indexOf(pg)]}: ${SHAPE} of one product only`;
+      return used.reduce((n, x) => n + x.n, 0) < SHAPE ? `${names[pages.indexOf(pg)]}: at least ${SHAPE} of one product` : null;
+    }
     const low = xs.find((x) => x.n < each);
     if (low) return `${names[pages.indexOf(pg)]} ${low.product}: at least ${each}`;
     const sum = xs.reduce((n, x) => n + x.n, 0);
@@ -1040,7 +1046,8 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
   };
   // when a design is short of its total: it has to reach the total, but the total can be split across products
   const splitNote = (pg) => {
-    const { each, total, any } = ruleOf(pg);
+    const { each, total, any, shape } = ruleOf(pg);
+    if (shape) return `This is a custom shape, so it's made ${SHAPE} at a time on one product. It can't be split across products.`;
     if (any || total <= each) return "";
     const ps = [...pg.products.map((x) => x.product), ...productsOf(pg)], a = ps[0] || "Driver", b = ps.find((x) => x !== a) || "Fairway";
     const plural = (x) => (/s$/i.test(x) ? x : `${x}s`);
@@ -1049,8 +1056,9 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
       : `This design has to be ${total} in total, but you can split it across products, with at least ${each} of each.`;
   };
   const ruleText = (pg) => {
-    const { each, total, any } = ruleOf(pg);
+    const { each, total, any, shape } = ruleOf(pg);
     if (any) return "Any quantity";
+    if (shape) return `Custom shape: at least ${SHAPE} of one product`;
     if (each <= 1) return `At least ${total} of this design, any mix of products`;
     return total > each ? `At least ${each} of each product, ${total} in total` : `At least ${each} of each product`;
   };
@@ -1241,7 +1249,7 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
   const row = (pg) => {
     const k = pages.indexOf(pg), v = react[pg.letter], counts = v === "love" || v === "change";
     const on = inOrder(pg);
-    const addable = productsOf(pg).filter((p) => can(pg, p) && !on.includes(p));
+    const addable = pg.shape ? [] : productsOf(pg).filter((p) => can(pg, p) && !on.includes(p));   // a custom shape stays on its one product
     return (
       <section className={`pt-ord-row ring-${v || "none"}`} key={pg.letter}>
         <div className="pt-ord-head">
@@ -1284,7 +1292,7 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
               return (
                 <>
                   <p className={`pt-ord-rule${bad ? " short" : sum ? " ok" : ""}`}>
-                    {ruleText(pg)}{isCustom(pg) && !pg.anyQty ? " (custom design)" : ""}. {sum ? `${sum} so far.` : ""}
+                    {ruleText(pg)}{isCustom(pg) && !pg.anyQty && !pg.shape ? " (custom design)" : ""}. {sum ? `${sum} so far.` : ""}
                   </p>
                   {bad && splitNote(pg) ? <p className="pt-ord-split">{splitNote(pg)}</p> : null}
                 </>
