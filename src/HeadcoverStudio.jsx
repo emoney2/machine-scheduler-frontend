@@ -3611,6 +3611,26 @@ function HeadcoverStudioInner() {
                           </label>
                         )}
                         {cur.spec.logoStroke && cur.spec.logoStroke.width > 0 && <button className="ghost" onClick={() => setDesignStroke(null)}>No outline</button>}
+                        {(() => {   // Patch background: one shape behind the whole logo, gaps filled, with its own outline
+                          const B = cur.spec.logoPatch, setB = (q) => liveSpec({ ...cur.spec, logoPatch: q ? { fill: "#ffffff", line: body.hex, pad: 0.12, width: 0.04, ...(B || {}), ...q } : undefined });
+                          const dots = (key) => picks.map((m, i) => <span key={(m.id || m.hex) + key + i} className={"dot" + (B && B[key] === m.hex ? " sel" : "")} title={m.name} style={{ background: m.hex }} onClick={() => setB({ [key]: m.hex })} />);
+                          return (<>
+                            <div className="small" style={{ marginTop: 10 }}>Patch background{B ? "" : " · none"}</div>
+                            {!B ? <button className="ghost" title="Fill in behind the logo so every piece sits on one patch, with an outline round it" onClick={() => setB({})}>Add patch background</button> : (<>
+                              <div className="small" style={{ marginTop: 4 }}>Patch colour</div>
+                              <div className="logocols"><div className="lcpick">{dots("fill")}
+                                <label className="anyc"><input type="color" value={B.fill} onChange={(e) => setB({ fill: e.target.value })} /> Any</label></div></div>
+                              <div className="small" style={{ marginTop: 4 }}>Patch outline</div>
+                              <div className="logocols"><div className="lcpick">{dots("line")}
+                                <label className="anyc"><input type="color" value={B.line} onChange={(e) => setB({ line: e.target.value })} /> Any</label></div></div>
+                              <label className="patrow"><span>Space round the logo<b>{B.pad.toFixed(2)}"</b></span>
+                                <input type="range" min="0.02" max="0.5" step="0.01" value={B.pad} onChange={(e) => setB({ pad: +e.target.value })} /></label>
+                              <label className="patrow"><span>Outline width<b>{B.width.toFixed(2)}"</b></span>
+                                <input type="range" min="0" max="0.15" step="0.01" value={B.width} onChange={(e) => setB({ width: +e.target.value })} /></label>
+                              <button className="ghost" onClick={() => setB(null)}>No patch background</button>
+                            </>)}
+                          </>);
+                        })()}
                       </div>
                     );
                   })()}
