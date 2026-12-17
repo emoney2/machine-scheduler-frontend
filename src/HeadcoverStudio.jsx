@@ -1142,24 +1142,23 @@ function HeadcoverStudioInner() {
       if (!dmc.length) throw new Error("Your DMC thread chart is empty, so there are no threads to use. Add threads in the Needlepoint Studio first.");
       const o = await openNpKit(API_ROOT, club.trim()); close = o.close;
       const colors = slots.filter(Boolean).map((m) => m.hex);
-      const total = want.length * NP_AUTO_BACKGROUNDS.length, items = []; let n = 0;
+      // belts first, then key fobs: each product's designs are all made, then kept on the server several at a time
+      // and put on the strip together
+      let made = 0;
       for (const [k, product] of want.entries()) {
-        for (const bg of NP_AUTO_BACKGROUNDS) {
-          n++; setCustomBusy(`Belts and key fobs: making ${n} of ${total}…`);
+        const what = product === "belt" ? "belts" : "key fobs", files = [];
+        for (const [j, bg] of NP_AUTO_BACKGROUNDS.entries()) {
+          setCustomBusy(`Making the ${what}: ${j + 1} of ${NP_AUTO_BACKGROUNDS.length}…`);
           try {
             const { pkg, fileName } = await buildNpDesign(o.kit, { opt: opts[k], product, bg, club: club.trim(), colors, threads: dmc });
-            items.push({ pkg, fileName, label: `${bg.name} ${product === "belt" ? "belt" : "key fob"}` });
+            files.push(new File([JSON.stringify(pkg)], fileName, { type: "application/json" }));
           } catch (e) { console.warn("[HeadcoverStudio] needlepoint option", bg.id, e); }
         }
+        if (!files.length) continue;
+        const added = await addNeedlepointDesigns("Needlepoint Belt", files, "", { quiet: true, parallel: 5, together: true });
+        made += (added || []).length;
       }
-      if (!items.length) throw new Error("The belts and key fobs couldn't be made.");
       close(); close = () => {};
-      let made = 0;
-      for (const [k, it] of items.entries()) {   // straight into the session; Edit on a design opens it in the Needlepoint Studio
-        setCustomBusy(`Belts and key fobs: adding ${k + 1} of ${items.length}…`);
-        const added = await addNeedlepointDesigns("Needlepoint Belt", [new File([JSON.stringify(it.pkg)], it.fileName, { type: "application/json" })], "", { quiet: true });
-        if (added && added.length) made++;
-      }
       if (designs.length) setView("review");
       if (!made) throw new Error("None of the belts or key fobs could be added. Try again.");
       setNpMade((m) => { const n = { ...m }; want.forEach((product, k) => { if (opts[k]) n[product] = opts[k]; }); return n; });
@@ -1673,19 +1672,21 @@ function HeadcoverStudioInner() {
      uploaded proof as it is (no 3D model). The product toggles between the needlepoint products only. */
   const npPathOf = (fileName) => `/Headcover Studio/${(club.trim() || "Customer").replace(/[\\/:*?"<>|]+/g, " ").trim()}/${fileName}`;
   const addNeedlepointDesigns = async (product, files, title, opts = {}) => {
-    const pieces = [];
-    for (const file of files) {
+    // files are read and kept on the server several at a time (a Studio file carries a 3 to 4 MB picture), in order
+    const one = async (file) => {
+      const pieces = [];
       const base = file.name.replace(/\.[a-z0-9]{2,4}$/i, "").replace(/[_-]+/g, " ").trim() || "Needlepoint";
       if (/\.json$/i.test(file.name)) {   // a Needlepoint Studio save: its own customer proof, product, threads and vendor chart
         try {
           const pkg = JSON.parse(await file.text()), o = pkg && pkg.order;
           if (!pkg || pkg.kind !== "jr-needlepoint-studio-package") throw new Error(`${file.name} isn't a Needlepoint Studio file.`);
           if (!o || !o.customerViewPng) throw new Error(`${file.name} has no order yet: use File → Save in Needlepoint Studio first.`);
-          setCustomBusy(`Keeping ${file.name}…`);
+          if (files.length === 1) setCustomBusy(`Keeping ${file.name}…`);
           const fd = new FormData(); fd.append("file", file);
           const r = await axios.post(`${API_ROOT}/headcover-studio/needlepoint-package`, fd, { withCredentials: true, timeout: 600000 });
           const blob = await (await fetch(o.customerViewPng)).blob();
           const prod = /key/i.test(o.productType || o.product || "") ? "Needlepoint Key Fob" : "Needlepoint Belt";
+          if (files.length > 1) setCustomBusy(`Keeping ${++keptN} of ${files.length}…`);
           const name = (o.designName || base).trim();
           pieces.push({ file: new File([blob], `${name}.png`, { type: "image/png" }), name, dpi: 0, product: prod,
             np: { pkg: r.data.fileId, file: file.name, path: opts.path || npPathOf(file.name), designId: o.designId || "", customer: o.customerName || "", buckle: o.buckle || "", leather: o.leather || "",
@@ -1704,8 +1705,15 @@ function HeadcoverStudioInner() {
           }
         } catch (e) { showToast((e.response && e.response.data && e.response.data.error) || e.message || "That PDF couldn't be read."); }
       } else pieces.push({ file, name: base, dpi: 0 });
-    }
-    const added = [];
+      return pieces;
+    };
+    let keptN = 0;
+    const got = new Array(files.length); let next = 0;
+    await Promise.all(Array.from({ length: Math.min(files.length, opts.parallel || 1) }, async () => {
+      while (next < files.length) { const k = next++; got[k] = await one(files[k]); }
+    }));
+    const pieces = got.flat().filter(Boolean);
+    const added = [], fresh = [];   // with opts.together, the new pages go on the strip in one go at the end
     for (const [i, pc] of pieces.entries()) {
       const prod = pc.product || productFromName(pc.file.name, S.NEEDLEPOINT) || product;
       setCustomBusy(pieces.length > 1 ? `Adding ${i + 1} of ${pieces.length}…` : `Adding ${pc.name}…`);
@@ -1724,9 +1732,11 @@ function HeadcoverStudioInner() {
       if (r) Object.assign(d, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200), outside: r.outside });
       added.push(d);
       if (was >= 0) setDesigns((p) => { const at = p.findIndex((x) => x.uid === d.uid); if (at < 0) return [...p, d]; setIdx(at); return p.map((x, i) => (i === at ? d : x)); });
+      else if (opts.together) fresh.push(d);
       else setDesigns((p) => { if (added.length === 1) setIdx(p.length); return [...p, d]; });
       queueArtUpload(d.uid, pc.file, !pv);
     }
+    if (fresh.length) setDesigns((p) => [...p, ...fresh]);
     setCustomBusy(null);
     if (!added.length) return added;
     setView("review"); setCustomOpen(false); setPickRole(null); setEditing(false);
