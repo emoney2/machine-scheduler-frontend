@@ -2047,7 +2047,8 @@ function HeadcoverStudioInner() {
                 <span className="small" style={{ fontWeight: 700 }}>Logo</span>
                 <button disabled={busy || y <= 0} onClick={() => npNudge("dy", -1)} title="Up one stitch">▲ Up</button>
                 <button disabled={busy || y >= I.room} onClick={() => npNudge("dy", 1)} title="Down one stitch">▼ Down</button>
-                <span className="small">{y === Math.round(I.room / 2) ? "centered" : `${y} from the top`}</span>
+                <button disabled={busy || y === Math.floor(I.room / 2)} onClick={() => npNudge("dy", Math.floor(I.room / 2) - y)} title="Centered top to bottom">Center</button>
+                <span className="small">{y === Math.floor(I.room / 2) ? "centered" : `${y} from the top`}</span>
               </div>
             </div>
           );

@@ -124,9 +124,16 @@ export async function buildNpDesign(kit, { opt, product, bg, club, colors, threa
   if (!base) base = preset === "solid" ? Array.from({ length: H }, () => Array(W).fill(0)) : kit.Ey(preset, W, H, bgIdx, kit.Cy(product, {}));
   // the logo: repeated along a belt, centred on a key fob
   const src = opt.cells.map((row) => row.map((v) => (v < 0 ? -1 : logoIdx[v])));
-  const x = belt ? GAP : Math.max(0, Math.floor((W - opt.cols) / 2)), y = Math.max(0, Math.floor((H - opt.rows) / 2));
+  // centred top to bottom (and across, on a key fob) on the stitches themselves, measured here, not on the size it was given;
+  // an odd stitch left over goes below
+  const ink = (r) => r.some((v) => v >= 0), R = src.length, C = Math.max(...src.map((r) => r.length));
+  const t0 = Math.max(0, src.findIndex(ink)), t1 = R - 1 - Math.max(0, [...src].reverse().findIndex(ink));
+  let l0 = C, l1 = -1; src.forEach((r) => r.forEach((v, i) => { if (v >= 0) { l0 = Math.min(l0, i); l1 = Math.max(l1, i); } }));
+  if (l1 < 0) { l0 = 0; l1 = C - 1; }
+  const x = belt ? GAP : Math.max(0, Math.floor((W - (l1 - l0 + 1)) / 2) - l0);
+  const y = Math.max(0, Math.min(H - R, Math.floor((H - (t1 - t0 + 1)) / 2) - t0));
   // the logo exactly as drawn: no outline is added (one can still be turned on in the Needlepoint Studio)
-  const logo = { name: "Logo", sourceCells: src, x, y, height: opt.rows, mirror: false, rotation: 0, borderEnabled: false, borderColor: 0, borderWidth: 1 };
+  const logo = { name: "Logo", sourceCells: src, x, y, height: R, mirror: false, rotation: 0, borderEnabled: false, borderColor: 0, borderWidth: 1 };
   const layers = [
     { id: "layer-background", name: "Background", kind: "background", visible: true, locked: false },
     { id: uid(), name: "Logo", kind: "logo", visible: true, locked: false, logo, repeatAcrossBelt: belt, repeatGap: GAP },
