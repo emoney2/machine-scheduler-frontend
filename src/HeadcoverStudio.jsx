@@ -21,6 +21,7 @@ import NeedlepointLibraryModal from "./headcoverStudio/NeedlepointLibraryModal";
 import DmcChartModal from "./headcoverStudio/DmcChartModal";
 import NeedlepointLogoEditor, { toHeadcoverGrid, stitchedPng, chartPng } from "./headcoverStudio/NeedlepointLogoEditor";
 import "./HeadcoverStudio.css";
+import { isEpsBlob, epsToPdf } from "./epsToPdf";
 
 // Studio data (swatches, design templates, 3D proofs) is served as static files from
 // public/headcover-studio/ (built by backend/headcover_tools). Rendering is all in the browser.
@@ -372,17 +373,26 @@ function AppMenuList({ go }) {
 
 /* PDF and Illustrator (.ai) files: read on the server (Illustrator files carry a PDF inside when saved with PDF
    compatibility). A logo comes back as a picture on a clear background, cut down to the artwork. */
-const isVectorFile = (f) => !!f && (/\.(pdf|ai)$/i.test(f.name || "") || /^application\/(pdf|postscript|illustrator)$/i.test(f.type || ""));
-async function vectorLogo(blob) {
-  const head = new Uint8Array(await blob.slice(0, 1024).arrayBuffer()), txt = String.fromCharCode(...head);
-  if (!isVectorFile(blob) && !txt.startsWith("%PDF") && !txt.startsWith("%!PS")) return blob;   // an ordinary picture
+const isVectorFile = (f) => !!f && (/\.(pdf|ai|eps|epsf)$/i.test(f.name || "") || /^application\/(pdf|postscript|illustrator|eps|x-eps)$/i.test(f.type || "") || /^image\/(x-)?eps$/i.test(f.type || ""));
+async function vectorLogo(blob0) {
+  const head = new Uint8Array(await blob0.slice(0, 1024).arrayBuffer()), txt = String.fromCharCode(...head);
+  const binEps = head[0] === 0xc5 && head[1] === 0xd0 && head[2] === 0xd3 && head[3] === 0xc6;
+  if (!isVectorFile(blob0) && !txt.startsWith("%PDF") && !txt.startsWith("%!PS") && !binEps) return blob0;   // an ordinary picture
+  const blob = await asPdfIfEps(blob0);
   const fd = new FormData(); fd.append("file", blob, blob.name || "logo.pdf"); fd.append("logo", "1");
   try {
     const r = await axios.post(`${API_ROOT}/headcover-studio/pdf-pages`, fd, { withCredentials: true, timeout: 120000 });
     const pg = (r.data.pages || [])[0]; if (!pg) throw new Error("That file has no pages.");
     const png = await (await fetch(pg.png)).blob();
-    return new File([png], (blob.name || "logo").replace(/\.(pdf|ai)$/i, "") + ".png", { type: "image/png" });
+    return new File([png], (blob.name || "logo").replace(/\.(pdf|ai|eps|epsf)$/i, "") + ".png", { type: "image/png" });
   } catch (e) { throw new Error((e.response && e.response.data && e.response.data.error) || e.message || "That file couldn't be read."); }
+}
+
+/* EPS: made into a PDF in the browser first (the server reads PDFs and Illustrator files, not EPS). An Illustrator
+   file saved without PDF compatibility is PostScript too, so it gets the same try. */
+async function asPdfIfEps(blob) {
+  if (!(await isEpsBlob(blob))) return blob;
+  return epsToPdf(blob);
 }
 
 /* The customer's sales rep, under the customer name: theirs from the Directory, or picked here for a new customer. */
@@ -1557,15 +1567,15 @@ function HeadcoverStudioInner() {
         } catch (e) { showToast((e.response && e.response.data && e.response.data.error) || e.message || `${file.name} couldn't be read.`); }
       } else if (isVectorFile(file)) {   // PDF or Illustrator: each page becomes a design
         setCustomBusy(`Splitting ${file.name} into pages…`);
-        const fd = new FormData(); fd.append("file", file);
         try {
+          const fd = new FormData(); fd.append("file", await asPdfIfEps(file));
           const r = await axios.post(`${API_ROOT}/headcover-studio/pdf-pages`, fd, { withCredentials: true, timeout: 600000 });
           const pages = r.data.pages || [];
           for (const [i, pg] of pages.entries()) {
             const blob = await (await fetch(pg.png)).blob();
             pieces.push({ file: new File([blob], `${base}${pages.length > 1 ? ` ${i + 1}` : ""}.png`, { type: "image/png" }), name: pages.length > 1 ? `${base} ${i + 1}` : base, dpi: pg.dpi });
           }
-        } catch (e) { showToast((e.response && e.response.data && e.response.data.error) || "That PDF couldn't be read."); }
+        } catch (e) { showToast((e.response && e.response.data && e.response.data.error) || e.message || "That PDF couldn't be read."); }
       } else pieces.push({ file, name: base, dpi: 0 });
     }
     const added = [];
@@ -1764,11 +1774,12 @@ function HeadcoverStudioInner() {
   };
   const setCustom = (patch) => cur && liveSpec({ ...cur.spec, custom: { ...cur.spec.custom, ...patch } });
   const setCustomFit = (patch) => cur && setCustom({ fit: { ...cur.spec.custom.fit, ...patch } });
-  const replaceCustomArt = async (file) => {
-    if (!cur || !file) return;
+  const replaceCustomArt = async (file0) => {
+    if (!cur || !file0) return;
     const d0 = cur;
-    setCustomBusy(`Reading ${file.name}…`);
+    setCustomBusy(`Reading ${file0.name}…`);
     try {
+      const file = await asPdfIfEps(file0);   // EPS art goes up as a PDF
       const pv = await artPreview(file), tmp = `tmp-${uid()}`;
       if (pv) S.setCustomArt(tmp, pv.canvas);
       const fit = pv ? await S.fitCustomArt(d0.spec.tpl, pv.canvas) : d0.spec.custom.fit;
@@ -1878,7 +1889,7 @@ function HeadcoverStudioInner() {
         <div className="lines" style={{ margin: "4px 0 8px" }}>
           <button onClick={() => setCustomFit({ rot: ((F.rot || 0) + 90) % 360 })}>Turn 90°</button>
           <button onClick={async () => { const img = S.customArt(C.fileId); const fit = img && (await S.fitCustomArt(cur.spec.tpl, img)); if (fit) setCustom({ fit, fit0: fit }); }}>Fit to pattern</button>
-          <label className="filebtn">Replace art<input type="file" accept=".png,.jpg,.jpeg,.pdf,.ai,.psd,image/png,image/jpeg,application/pdf" style={{ display: "none" }} onChange={(e) => { replaceCustomArt(e.target.files[0]); e.target.value = ""; }} /></label>
+          <label className="filebtn">Replace art<input type="file" accept=".png,.jpg,.jpeg,.pdf,.ai,.eps,.psd,image/png,image/jpeg,application/pdf" style={{ display: "none" }} onChange={(e) => { replaceCustomArt(e.target.files[0]); e.target.value = ""; }} /></label>
         </div>
         <input type="text" value={C.title ?? cur.spec.name} placeholder="Design name (Hole 7, Mascot…)" style={{ width: "100%", marginBottom: 6 }}
           onChange={(e) => { const name = e.target.value; cur && liveSpec({ ...cur.spec, name: name || "Custom art", design: `${cur.spec.product} · ${name || "Custom art"}`, custom: { ...C, title: name } }); }} />
@@ -3395,7 +3406,7 @@ function HeadcoverStudioInner() {
                       <div className="logomove">
                         <span>{cur.spec.altLogo ? <b>This design has its own logo</b> : "Logo · same as every design"}</span>
                         <label className="filebtn">{altBusy ? "Cleaning it up…" : cur.spec.altLogo ? "Change…" : "Swap logo on this design…"}
-                          <input type="file" accept="image/*,.pdf,.ai,application/pdf" disabled={altBusy} style={{ display: "none" }} onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; setDesignAltLogo(f); }} />
+                          <input type="file" accept="image/*,.pdf,.ai,.eps,application/pdf,application/postscript" disabled={altBusy} style={{ display: "none" }} onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; setDesignAltLogo(f); }} />
                         </label>
                         {cur.spec.altLogo && <button className="ghost" onClick={() => setDesignAltLogo(null)}>Back to the club logo</button>}
                       </div>
@@ -3728,7 +3739,7 @@ function HeadcoverStudioInner() {
                             <span key={l.id} className="scat1"><img src={l.png} alt="" />{i === 0 ? "Second" : "Third"}<button className="ghost" title="Remove" onClick={() => setScatter({ logos: extra.filter((x) => x.id !== l.id) })}>✕</button></span>
                           ))}
                           {extra.length < 2 && <button onClick={() => scatterPick.current && scatterPick.current.click()}>+ Add a {extra.length ? "third" : "second"} logo</button>}
-                          <input ref={scatterPick} type="file" accept="image/*,.pdf,.ai,application/pdf" hidden onChange={(e) => { addScatterLogo(e.target.files[0]); e.target.value = ""; }} />
+                          <input ref={scatterPick} type="file" accept="image/*,.pdf,.ai,.eps,application/pdf,application/postscript" hidden onChange={(e) => { addScatterLogo(e.target.files[0]); e.target.value = ""; }} />
                         </div>
                         {sl("Logo size", "size", 1, 3.6, 0.05, (v) => `${v.toFixed(2)}"`)}
                         {sl("Spacing", "spacing", 0.8, 1.6, 0.02, (v) => `${Math.round(v * 100)}%`)}
@@ -4060,7 +4071,7 @@ function HeadcoverStudioInner() {
               </div>
             )}
           </div>
-          <input type="file" ref={fileRef} accept="image/*,.pdf,.ai,application/pdf,application/postscript,application/illustrator" hidden
+          <input type="file" ref={fileRef} accept="image/*,.pdf,.ai,.eps,application/pdf,application/postscript,application/illustrator" hidden
             onChange={(e) => { if (e.target.files[0]) loadBlob(e.target.files[0]); e.target.value = ""; }} />
           <div className="pasterow">
             <button className="pastebtn" onClick={pasteFromClipboard}>📋 Paste logo</button>
@@ -4584,7 +4595,7 @@ function HeadcoverStudioInner() {
             <input type="text" value={customTitle} onChange={(e) => setCustomTitle(e.target.value)} placeholder="Design name (one file; with several, each is named from its file)" style={{ width: "100%", marginBottom: 10 }} />
             <div className="row" style={{ gap: 8 }}>
               <label className={"filebtn primary" + (customBusy ? " disabled" : "")}>{customBusy || "Choose art files…"}
-                <input type="file" multiple disabled={!!customBusy} accept=".png,.jpg,.jpeg,.pdf,.ai,.psd,.json,image/png,image/jpeg,application/pdf,application/json" style={{ display: "none" }}
+                <input type="file" multiple disabled={!!customBusy} accept=".png,.jpg,.jpeg,.pdf,.ai,.eps,.psd,.json,image/png,image/jpeg,application/pdf,application/json" style={{ display: "none" }}
                   onChange={(e) => { const fs = [...e.target.files]; e.target.value = ""; addCustomDesigns(fs.some((f) => /\.json$/i.test(f.name)) && !S.isNeedlepoint(customProduct) ? "Needlepoint Belt" : customProduct, fs, customTitle).then(() => setCustomTitle("")); }} />
               </label>
               <button disabled={!!customBusy} onClick={() => setCustomOpen(false)}>Cancel</button>
