@@ -136,6 +136,24 @@ export default function NeedlepointLogoEditor({ apiRoot, start, title, onUse, on
   const swapThread = (t) => {   // change the current thread everywhere it's used
     snap(); setPalette(palette.map((p, i) => (i === cur ? { code: t.code, name: t.name, hex: t.hex } : p))); setPickOpen(false); setQ("");
   };
+  /* how a DMC number looks on screen (BLANC showing grey, say): changed here for every stitch of that thread, and on
+     the shop's DMC chart, so it shows right everywhere from now on */
+  const hexTimer = useRef(null);
+  const [hexSaved, setHexSaved] = useState("");
+  const setThreadHex = (hex) => {
+    const p = palette[cur]; if (!p) return;
+    const code = dmcKey(p.code);
+    setPalette((pl) => pl.map((q) => (dmcKey(q.code) === code ? { ...q, hex } : q)));
+    setHexSaved("");
+    clearTimeout(hexTimer.current);
+    hexTimer.current = setTimeout(async () => {
+      try {
+        const threads = await saveDmcThreads(apiRoot, [{ code: p.code, name: p.name, hex }]);
+        setChart((c) => (c ? { ...c, threads } : c)); setHexSaved(`DMC ${p.code} saved on your chart`);
+      } catch { setHexSaved("That color didn't save to your chart. Try again."); }
+    }, 900);
+  };
+  useEffect(() => () => clearTimeout(hexTimer.current), []);
   const counts = useMemo(() => { const m = {}; cells.flat().forEach((v) => { if (v >= 0) m[v] = (m[v] || 0) + 1; }); return m; }, [cells]);
   const found = useMemo(() => {
     const t = q.trim().toLowerCase(); if (!dmc) return [];
@@ -198,6 +216,16 @@ export default function NeedlepointLogoEditor({ apiRoot, start, title, onUse, on
             ))}
             <button className="ghost" style={{ width: "100%", marginTop: 6 }} onClick={() => setPickOpen(pickOpen ? false : "add")}>+ Add a DMC thread</button>
             <button className="ghost" style={{ width: "100%", marginTop: 6 }} onClick={() => setPickOpen(pickOpen ? false : "swap")}>Change this thread…</button>
+            {palette[cur] && (
+              <label className="ghost nplogo-hex" style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", marginTop: 6, cursor: "pointer" }}
+                title="How this DMC number looks on screen. Changes it on your DMC chart too.">
+                <span className="sw" style={{ background: palette[cur].hex, width: 22, height: 22, border: "1px solid #999", borderRadius: 4, flex: "none" }} />
+                <span className="small">Fix the color of DMC {palette[cur].code}</span>
+                <input type="color" value={String(palette[cur].hex).toLowerCase().slice(0, 7)} onChange={(e) => setThreadHex(e.target.value.toUpperCase())}
+                  style={{ width: 0, height: 0, opacity: 0, border: 0, padding: 0 }} />
+              </label>
+            )}
+            {hexSaved && <div className="small" style={{ marginTop: 4 }}>{hexSaved}</div>}
             {pickOpen && (
               <div className="nplogo-pick">
                 <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="DMC number or color name" />
