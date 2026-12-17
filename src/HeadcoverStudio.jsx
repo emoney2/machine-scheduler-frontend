@@ -1950,7 +1950,7 @@ function HeadcoverStudioInner() {
                 </div>
               )}
               <div className="lines" style={{ marginTop: 6 }}>
-                <button className="on" disabled={!!customBusy} onClick={() => openNeedlepoint(C.np)}>Open in Needlepoint Studio</button>
+                <button className="on" onClick={() => openNeedlepoint(C.np)}>Open in Needlepoint Studio</button>
                 <button onClick={() => npDownload(C.np, "chart")}>Vendor chart (PDF)</button>
                 <button onClick={() => npDownload(C.np, "package")}>Needlepoint Studio file</button>
               </div>

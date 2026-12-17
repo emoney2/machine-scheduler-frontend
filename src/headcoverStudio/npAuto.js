@@ -113,12 +113,17 @@ export async function buildNpDesign(kit, { opt, product, bg, club, colors, threa
     }
     default: preset = "solid"; cols = [c1];
   }
-  const k = cols.length, bgIdx = cols.map((_, i) => i);
-  const palette = [...cols, ...opt.palette.map((c) => thread(c.code, c.name, c.hex))]
-    .map((c) => ({ id: uid(), code: c.code, name: c.name, hex: c.hex, provenance: "DMC thread", resolved: true }));
+  // one palette entry per DMC number: a thread the background and the logo share (312 in both, say) is listed once
+  const palette = [], at = (c) => {
+    const key = String(c.code).toUpperCase(), i = palette.findIndex((p) => String(p.code).toUpperCase() === key);
+    if (i >= 0) return i;
+    palette.push({ id: uid(), code: c.code, name: c.name, hex: c.hex, provenance: "DMC thread", resolved: true }); return palette.length - 1;
+  };
+  const bgIdx = cols.map(at), logoIdx = opt.palette.map((c) => at(thread(c.code, c.name, c.hex)));
+  if (base) base = base.map((r) => r.map((v) => bgIdx[v]));   // the tweed's own colour slots, as palette entries
   if (!base) base = preset === "solid" ? Array.from({ length: H }, () => Array(W).fill(0)) : kit.Ey(preset, W, H, bgIdx, kit.Cy(product, {}));
   // the logo: repeated along a belt, centred on a key fob
-  const src = opt.cells.map((row) => row.map((v) => (v < 0 ? -1 : v + k)));
+  const src = opt.cells.map((row) => row.map((v) => (v < 0 ? -1 : logoIdx[v])));
   const x = belt ? GAP : Math.max(0, Math.floor((W - opt.cols) / 2)), y = Math.max(0, Math.floor((H - opt.rows) / 2));
   // the logo exactly as drawn: no outline is added (one can still be turned on in the Needlepoint Studio)
   const logo = { name: "Logo", sourceCells: src, x, y, height: opt.rows, mirror: false, rotation: 0, borderEnabled: false, borderColor: 0, borderWidth: 1 };
