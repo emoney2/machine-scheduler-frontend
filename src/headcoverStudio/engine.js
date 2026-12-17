@@ -3014,7 +3014,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
           const num = body, under = con;
           const osName = (n) => (T.oldSchool && T.oldSchool.noNumber ? "Old School Stripe" : `Old School ${n}`);
           if (cw === tways[0][0]) NUMBER_FOR[T.product].slice(0, 1).forEach((n) => specs.push({ tpl: T.id, product: T.product, name: osName(n), design: `${T.product} · ${osName(n)}`, cw, kind: "number",
-            roles: [{ label: "Leather", mat: body }, { label: "Number", mat: num }, { label: "Number outline", mat: under }, { label: "Stripe", mat: con }], numberSlot: n, number: { ...NUMBER_DEFAULT, text: n } }));
+            roles: [{ label: "Leather", mat: body }, { label: "Number", mat: num }, { label: "Number outline", mat: under }, { label: "Stripe", mat: con }], numberSlot: n, number: { ...NUMBER_DEFAULT, text: n, size: T.oldSchool && T.oldSchool.noNumber ? 1 : 0.85 } }));   // a number starts at 85%
         }
         if (cw === tways[0][0] && !/^(Valuables Pouch|Wine Tote|Barrel)$/.test(T.product)) {   // Diagonal Stripes (Seminole); not on the barrel
           const P = picks.map(smoothFor), body = P.reduce((b, m) => (lum(m.rgb) < lum(b.rgb) ? m : b), P[0]);
