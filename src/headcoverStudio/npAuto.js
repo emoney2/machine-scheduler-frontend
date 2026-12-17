@@ -13,6 +13,7 @@ export const NP_AUTO_BACKGROUNDS = [
   { id: "tweed", name: "Tweed" },
   { id: "two-tone-vertical", name: "Vertical Gradient" },
   { id: "golf-flags", name: "Golf Flags" },
+  { id: "usa", name: "USA Flag" },
 ];
 
 const GAP = 12;   // stitches between repeats of the logo along a belt (as the AI drafts use)
@@ -92,6 +93,7 @@ export async function buildNpDesign(kit, { opt, product, bg, club, colors, threa
       const pick = ["tonal-camo--blue", "tonal-camo--green", "tonal-camo--black"].map((id) => [id, fe(id)]).sort((a, b) => dist(a[1][1].hex, c1.hex) - dist(b[1][1].hex, c1.hex))[0];
       preset = pick[0]; cols = pick[1]; break;
     }
+    case "usa": cols = fe("usa"); break;   // the Studio's USA flag: navy, red and ivory as the nearest threads in stock
     case "army-camo":   // the Studio's own army camo, its green, brown, khaki and olive as they are
       cols = (kit.FE.find((p) => p.id === "army-camo") || { colors: [] }).colors.map(([code, name, hex]) => thread(code, name, hex)); break;
     case "equator-line": cols = [c1, c2]; break;
