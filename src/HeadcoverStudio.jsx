@@ -2256,6 +2256,13 @@ function HeadcoverStudioInner() {
     if (!logos.length) { setStatus(`${req.club}: no logo came with the request. Paste one to start.`); return; }
     setStatus(`Loading ${req.club}'s logos…`);
     for (const l of logos) {
+      if (/\.(eps|epsf)$/i.test(l.name || "")) {   // EPS: the full file, made into a sharp logo here (the server only has its small preview)
+        try {
+          const raw = await axios.get(`${API_ROOT}/portal/admin/rep-file/${encodeURIComponent(l.id)}`, { responseType: "blob", withCredentials: true, timeout: 120000 });
+          blobs.push(await vectorLogo(new File([raw.data], l.name, { type: "application/postscript" })));
+          continue;
+        } catch (e) { console.warn("[HeadcoverStudio] EPS request logo", e); }   // fall back to the server's preview below
+      }
       try {
         const r = await axios.get(`${API_ROOT}/portal/admin/rep-file/${encodeURIComponent(l.id)}`, { params: { studio: 1 }, responseType: "blob", withCredentials: true, timeout: 120000 });
         blobs.push(new File([r.data], (l.name || "logo").replace(/\.\w+$/, "") + (/svg/.test(r.data.type) ? ".svg" : ".png"), { type: r.data.type || "image/png" }));
