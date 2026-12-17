@@ -873,7 +873,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
   /* logo colours: a colour map [{from, to}] (hex) moves each of the logo's own colours to a new one.
      The session map applies everywhere; a design can carry its own map (e.g. logo in the leather colour). */
   let ACTIVE = null;
-  let PATCHBG = null;   // this design's patch background behind the logo {fill, line, pad, width in inches} while it is drawn
+  let PATCHBG = null;   // this design's fill behind the logo {fill, gap in inches} while it is drawn
   let STROKE = null, PPI = 60;   // this design's logo outline {color, width in inches} while it is drawn   // {canvas, map} while one design is being drawn
   const recolorCache = new Map();
   function recolor(map) {
@@ -1061,40 +1061,37 @@ export function createStudio({ materials, furs, templates, proofs }) {
     });
     ctx.restore();
   }
-  /* Patch background: one solid shape behind the whole logo, the logo's outline grown by pad and every gap and hole
-     inside it filled in, so pieces that don't touch (an outline that doesn't close, letters apart from the mark)
-     sit on one patch, with an outline round the patch. Cached per logo, size and setting. */
+  /* Fill behind the logo: everything inside the logo's outline is filled in behind it, in one colour. Gaps in the
+     outline up to `gap` wide are bridged first, so an outline that doesn't quite close still gets filled; nothing
+     reaches past the logo's own edge. Cached per logo, size and setting. */
   const patchCache = new Map();
   function patchBacking(img, w, h, B, ppi) {
-    const pad = Math.max(0, (B.pad == null ? 0.12 : B.pad) * ppi), lw = Math.max(0, (B.width == null ? 0.04 : B.width) * ppi), m = pad + lw + 2;
-    const key = [Math.round(w), Math.round(h), Math.round(pad * 10), Math.round(lw * 10), B.fill, B.line].join(":");
+    const gap = Math.max(0, (B.gap == null ? 0.15 : B.gap) * ppi), m = gap + 2;
+    const key = [Math.round(w), Math.round(h), Math.round(gap * 10), B.fill].join(":");
     const hit = patchCache.get(key); if (hit && hit[0] === img) return hit[1];
     const f = Math.min(1, 700 / Math.max(w + 2 * m, h + 2 * m)), W = Math.ceil((w + 2 * m) * f), H = Math.ceil((h + 2 * m) * f);
     const c = makeCanvas(W, H), x = c.getContext("2d"); x.drawImage(img, m * f, m * f, w * f, h * f);
-    const d = x.getImageData(0, 0, W, H).data, R2 = Math.SQRT2;
+    const d = x.getImageData(0, 0, W, H).data, R2 = Math.SQRT2, g = gap * f;
     const chamfer = (D) => {
       for (let y = 0; y < H; y++) for (let X = 0; X < W; X++) { const i = y * W + X; let v = D[i];
         if (X > 0) v = Math.min(v, D[i - 1] + 1); if (y > 0) { v = Math.min(v, D[i - W] + 1); if (X > 0) v = Math.min(v, D[i - W - 1] + R2); if (X < W - 1) v = Math.min(v, D[i - W + 1] + R2); } D[i] = v; }
       for (let y = H - 1; y >= 0; y--) for (let X = W - 1; X >= 0; X--) { const i = y * W + X; let v = D[i];
         if (X < W - 1) v = Math.min(v, D[i + 1] + 1); if (y < H - 1) { v = Math.min(v, D[i + W] + 1); if (X < W - 1) v = Math.min(v, D[i + W + 1] + R2); if (X > 0) v = Math.min(v, D[i + W - 1] + R2); } D[i] = v; }
     };
+    // the logo grown by half the gap (so gaps that size close), then whatever the outside can't reach is inside
     const D = new Float32Array(W * H); for (let i = 0; i < W * H; i++) D[i] = d[i * 4 + 3] > 60 ? 0 : 1e9; chamfer(D);
-    // the patch: within pad of the logo, then every hole in it filled (whatever the outside can't reach)
-    const inP = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) inP[i] = D[i] <= pad * f ? 1 : 0;
+    const grown = new Uint8Array(W * H); for (let i = 0; i < W * H; i++) grown[i] = D[i] <= g / 2 ? 1 : 0;
     const out = new Uint8Array(W * H), st = [];
     for (let X = 0; X < W; X++) { st.push(X, (H - 1) * W + X); } for (let y = 0; y < H; y++) { st.push(y * W, y * W + W - 1); }
-    while (st.length) { const i = st.pop(); if (out[i] || inP[i]) continue; out[i] = 1; const X = i % W;
+    while (st.length) { const i = st.pop(); if (out[i] || grown[i]) continue; out[i] = 1; const X = i % W;
       if (X > 0) st.push(i - 1); if (X < W - 1) st.push(i + 1); if (i >= W) st.push(i - W); if (i < W * (H - 1)) st.push(i + W); }
-    const E = new Float32Array(W * H); for (let i = 0; i < W * H; i++) E[i] = out[i] ? 1e9 : 0; chamfer(E);   // distance from the patch
-    const rgbOf = (hx) => { const v = parseInt(String(hx || "#000").replace("#", "").padEnd(6, "0").slice(0, 6), 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; };
-    const fill = rgbOf(B.fill || "#ffffff"), line = rgbOf(B.line || "#000000"), L = lw * f;
+    // shrink back by the same amount, so the fill stops at the logo's own outline
+    const E = new Float32Array(W * H); for (let i = 0; i < W * H; i++) E[i] = out[i] ? 0 : 1e9; chamfer(E);
+    const v = parseInt(String(B.fill || "#ffffff").replace("#", "").padEnd(6, "0").slice(0, 6), 16), fr = (v >> 16) & 255, fg = (v >> 8) & 255, fb = v & 255;
     const id = x.createImageData(W, H), o = id.data;
     for (let i = 0; i < W * H; i++) {
-      const e = E[i]; if (e > L + 1) continue;   // e: how far outside the patch (0 inside)
-      const k = L > 0 ? Math.max(0, Math.min(1, 1 - e)) : 1;   // 1 = patch colour, 0 = outline colour
-      const a = L > 0 ? Math.max(0, Math.min(1, L + 1 - e)) : Math.max(0, Math.min(1, 1 - e));
-      for (let j = 0; j < 3; j++) o[i * 4 + j] = Math.round(fill[j] * k + line[j] * (1 - k));
-      o[i * 4 + 3] = Math.round(255 * a);
+      const a = Math.max(0, Math.min(1, E[i] - g / 2 + 0.5)); if (!a) continue;
+      o[i * 4] = fr; o[i * 4 + 1] = fg; o[i * 4 + 2] = fb; o[i * 4 + 3] = Math.round(255 * a);
     }
     x.clearRect(0, 0, W, H); x.putImageData(id, 0, 0);
     const res = { img: c, pad: m };
