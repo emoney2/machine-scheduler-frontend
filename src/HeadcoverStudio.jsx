@@ -4242,7 +4242,7 @@ function HeadcoverStudioInner() {
               )}
             </div>
             {(npMake.belt || npMake.fob) && <div className="small">{npLogoFile ? "Uses the needlepoint logo." : "Uses the headcover logo."} The AI charts it first, so this adds a few minutes after the headcovers.</div>}
-            <input type="file" ref={npLogoRef} accept="image/*,.pdf,.ai,application/pdf" hidden onChange={onNpLogoPick} />
+            <input type="file" ref={npLogoRef} accept="image/*,.pdf,.ai,.eps,application/pdf,application/postscript,application/illustrator" hidden onChange={onNpLogoPick} />
           </div>
 
           <h2><span className="n">2</span>Pick up to 4 materials</h2>
@@ -4491,7 +4491,7 @@ function HeadcoverStudioInner() {
                 <button onClick={() => npLogoRef.current?.click()} title="A simpler logo for needlepoint">Add needlepoint logo</button>
               </>)}
             </div>
-            <input type="file" ref={npLogoRef} accept="image/*,.pdf,.ai,application/pdf" hidden onChange={onNpLogoPick} />
+            <input type="file" ref={npLogoRef} accept="image/*,.pdf,.ai,.eps,application/pdf,application/postscript,application/illustrator" hidden onChange={onNpLogoPick} />
             <div className="row" style={{ gap: 8, marginTop: 14 }}>
               <button onClick={() => setNpBatch(false)}>Cancel</button>
               <button className="primary" disabled={!(npMake.belt || npMake.fob)} onClick={() => { setNpBatch(false); makeNpOptions(npMake); }}>
