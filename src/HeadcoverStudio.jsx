@@ -689,7 +689,8 @@ function HeadcoverStudioInner() {
   const [npHcLogo, setNpHcLogo] = useState(null);
   const [npMake, setNpMake] = useState({ belt: false, fob: false });   // Design covers also makes belts / key fobs
   const [npLogoFile, setNpLogoFile] = useState(null);   // their needlepoint logo, when it isn't the headcover logo: { file, url }
-  const npLogoRef = useRef(null);   // the needlepoint logo now on the headcovers: { cells, palette }
+  const npLogoRef = useRef(null);
+  const [npBatch, setNpBatch] = useState(false);   // "+ Belts & key fobs" in a started session   // the needlepoint logo now on the headcovers: { cells, palette }
   const npHcOrig = useRef(null);                    // the club's own logo (canvas) from before it was swapped for stitches
   const designsLive = useRef([]);
   const [pickRole, setPickRole] = useState(null);     // role index being changed in the editor
@@ -1091,8 +1092,8 @@ function HeadcoverStudioInner() {
   /* Belts and key fobs with Design covers: the AI charts the needlepoint logo (their own, or the headcover logo)
      once for belts and once for key fobs, then each stock background becomes its own design, drawn by the
      Needlepoint Studio out of sight, in the session's colours. They are added after the headcovers. */
-  const makeNpOptions = async () => {
-    const want = [npMake.belt && "belt", npMake.fob && "key-fob"].filter(Boolean);
+  const makeNpOptions = async (pick) => {
+    const m = pick || npMake, want = [m.belt && "belt", m.fob && "key-fob"].filter(Boolean);
     if (!want.length) return;
     let close = () => {};
     try {
@@ -1127,6 +1128,11 @@ function HeadcoverStudioInner() {
     } catch (e) {
       showToast((e.response && e.response.data && e.response.data.error) || e.message || "The belts and key fobs couldn't be made.");
     } finally { close(); setCustomBusy(null); }
+  };
+  const onNpLogoPick = async (e) => {
+    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+    try { const png = await vectorLogo(f); if (npLogoFile) URL.revokeObjectURL(npLogoFile.url); setNpLogoFile({ file: png, url: URL.createObjectURL(png) }); setNpMake((m) => (m.belt || m.fob ? m : { belt: true, fob: true })); }
+    catch (er) { showToast(er.message); }
   };
   const designCovers = async () => { await buildBatch({ fresh: true }); makeNpOptions(); };
 
@@ -3332,6 +3338,7 @@ function HeadcoverStudioInner() {
             <button onClick={() => openAddOne()} title="Add one design: pick the style and the product, and it goes on the end in your colors">+ Design</button>
             <button onClick={() => setCustomOpen(true)} title="Add a design from finished art laid out on the pattern: course drawing, hole map, mascot (PNG, JPG, PDF or PSD)">+ Custom design</button>
             <button onClick={() => openNeedlepoint(null)} title="Design a needlepoint belt or key fob in the Needlepoint Studio; its Save adds the design here">+ Needlepoint</button>
+            <button onClick={() => { setNpMake((m) => (m.belt || m.fob ? m : { belt: true, fob: true })); setNpBatch(true); }} title="Make a batch of belts and key fobs from the needlepoint logo, one on every stock background">+ Belts &amp; key fobs</button>
             <button onClick={dlLocked}>Download locked</button>
             <button onClick={dlSheet}>Download all</button>
             {shareToken && <button onClick={() => setSave({ state: "qr", url: shareUrl(shareToken), shared: true, designNo })} title="Show the customer's QR code again">QR code</button>}
@@ -4223,10 +4230,7 @@ function HeadcoverStudioInner() {
               )}
             </div>
             {(npMake.belt || npMake.fob) && <div className="small">{npLogoFile ? "Uses the needlepoint logo." : "Uses the headcover logo."} The AI charts it first, so this adds a few minutes after the headcovers.</div>}
-            <input type="file" ref={npLogoRef} accept="image/*,.pdf,.ai,application/pdf" hidden
-              onChange={async (e) => { const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-                try { const png = await vectorLogo(f); if (npLogoFile) URL.revokeObjectURL(npLogoFile.url); setNpLogoFile({ file: png, url: URL.createObjectURL(png) }); setNpMake((m) => (m.belt || m.fob ? m : { belt: true, fob: true })); }
-                catch (er) { showToast(er.message); } }} />
+            <input type="file" ref={npLogoRef} accept="image/*,.pdf,.ai,application/pdf" hidden onChange={onNpLogoPick} />
           </div>
 
           <h2><span className="n">2</span>Pick up to 4 materials</h2>
@@ -4456,6 +4460,34 @@ function HeadcoverStudioInner() {
 
       {/* while the save waits for a folder pick, the email box steps aside (it sat on top of the picker, and its
           Cancel is off while sending, so the save could never finish); it comes back once the folder is picked */}
+      {npBatch && (
+        <div className="modal" onClick={() => setNpBatch(false)}>
+          <div className="box addone" onClick={(e) => e.stopPropagation()}>
+            <h3>Belts and key fobs</h3>
+            <div className="small" style={{ marginBottom: 8 }}>One of each on every stock background ({NP_AUTO_BACKGROUNDS.map((b) => b.name).join(", ")}), in this session's colors, caramel leather with silver hardware. They go on the end of the strip; nothing else changes.</div>
+            <div className="lines" style={{ marginBottom: 10 }}>
+              <button className={npMake.belt ? "on" : ""} onClick={() => setNpMake((m) => ({ ...m, belt: !m.belt }))}>Belts</button>
+              <button className={npMake.fob ? "on" : ""} onClick={() => setNpMake((m) => ({ ...m, fob: !m.fob }))}>Key fobs</button>
+            </div>
+            <div className="row">
+              {npLogoFile ? (<>
+                <img src={npLogoFile.url} alt="" className="coursePrev" onClick={() => npLogoRef.current?.click()} title="The needlepoint logo" />
+                <button onClick={() => npLogoRef.current?.click()}>Change</button>
+                <button onClick={() => { URL.revokeObjectURL(npLogoFile.url); setNpLogoFile(null); }}>Use the headcover logo</button>
+              </>) : (<>
+                <span className="small" style={{ flex: 1 }}>Uses the headcover logo.</span>
+                <button onClick={() => npLogoRef.current?.click()} title="A simpler logo for needlepoint">Add needlepoint logo</button>
+              </>)}
+            </div>
+            <input type="file" ref={npLogoRef} accept="image/*,.pdf,.ai,application/pdf" hidden onChange={onNpLogoPick} />
+            <div className="row" style={{ gap: 8, marginTop: 14 }}>
+              <button onClick={() => setNpBatch(false)}>Cancel</button>
+              <button className="primary" disabled={!(npMake.belt || npMake.fob)} onClick={() => { setNpBatch(false); makeNpOptions(npMake); }}>
+                Make {(npMake.belt ? NP_AUTO_BACKGROUNDS.length : 0) + (npMake.fob ? NP_AUTO_BACKGROUNDS.length : 0)} designs</button>
+            </div>
+          </div>
+        </div>
+      )}
       {addOne && (
         <div className="modal" onClick={() => !addOne.busy && setAddOne(null)}>
           <div className="box addone" onClick={(e) => e.stopPropagation()}>

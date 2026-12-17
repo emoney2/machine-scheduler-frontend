@@ -44,7 +44,7 @@ export function npAiPackage(opt, product, bg, club) {
     schemaVersion: 1, kind: "jr-needlepoint-studio-package",
     document: {
       schemaVersion: 1, id: uid(), name, customerName: (club || "").trim(), width: sz.cols, height: sz.rows, cells, palette,
-      preview: { productType: belt ? "belt" : "key-fob" },
+      preview: { productType: belt ? "belt" : "key-fob", materialComboId: "caramel-silver", leather: "Caramel", buckle: "silver" },   // caramel leather, silver hardware to start
       background: { preset: "solid", paletteIndexes: [0] },
       calibration: { ...sz.calibration, confirmed: false }, revision: 1, updatedAt: now,
     },
