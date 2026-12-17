@@ -1756,7 +1756,20 @@ function HeadcoverStudioInner() {
   };
   /* The Needlepoint Studio (the desktop editor, unchanged) opens over the Studio. Its Save sends the finished file
      back here: kept on the server like an uploaded Studio file, and its page added (or updated, saved again). */
+  /* The Needlepoint Studio keeps a working copy of every design it has opened (a tab each) in this browser's storage,
+     which it shares with the rest of the app and which fills up (about 5 MB). Full, the design being opened can't be
+     stored and the Studio shows the last one it had instead. The copies are only working copies (each design is kept
+     in the session and in Drive), so they're cleared before a design is opened. */
+  const npTidyStorage = () => {
+    try {
+      const gone = [];
+      for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^jr-needlepoint-studio:file-/.test(k || "")) gone.push(k); }
+      gone.forEach((k) => localStorage.removeItem(k));
+      localStorage.setItem("jr-studio-open-tabs", "[]");
+    } catch { /* storage not available: the Studio opens as it can */ }
+  };
   const openNeedlepoint = async (np) => {
+    npTidyStorage();
     if (!np) return setNpEd({ key: Date.now(), seed: "" });
     const mine = cur && npLatest.current.get(cur.uid);   // changed in the side panel: that version, saved or not
     if (mine && cur.spec.custom && cur.spec.custom.np && cur.spec.custom.np.pkg === np.pkg) {
@@ -1839,6 +1852,7 @@ function HeadcoverStudioInner() {
     }
   };
   const openNpAiDraft = (pkg) => {   // the picked AI draft opens in the Needlepoint Studio as a new, unsaved design
+    npTidyStorage();
     const name = `${pkg.document.name}.jrneedlepoint.json`;
     setNpAi(false);
     setNpEd({ key: Date.now(), seed: "np-open:" + JSON.stringify({ contents: JSON.stringify(pkg), filePath: npPathOf(name), name }) });
