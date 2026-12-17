@@ -689,7 +689,8 @@ function HeadcoverStudioInner() {
   const [npHcLogo, setNpHcLogo] = useState(null);
   const [npMake, setNpMake] = useState({ belt: false, fob: false });   // Design covers also makes belts / key fobs
   const [npLogoFile, setNpLogoFile] = useState(null);   // their needlepoint logo, when it isn't the headcover logo: { file, url }, or { lib, url } from their saved logos
-  const [npLibPick, setNpLibPick] = useState(false);   // picking one of the club's saved needlepoint logos for belts and key fobs
+  const [npLibPick, setNpLibPick] = useState(false);
+  const [npMade, setNpMade] = useState({});   // the logo each product's batch was made with ({ belt, "key-fob" }), to adjust it again and remake them   // picking one of the club's saved needlepoint logos for belts and key fobs
   const npLogoRef = useRef(null);
   const [npFlow, setNpFlow] = useState(null);   // belts / key fobs, step 1: the AI charts the logo for each product in turn: { want, k, opts, logo }
   const npQueue = useRef(null);   // step 2: the designs made, opened one at a time in the Needlepoint Studio: { items, i }
@@ -1113,6 +1114,9 @@ function HeadcoverStudioInner() {
     setNpFlow({ want, k: 0, opts: [], logo });   // the AI step opens for the first product
   };
   // a draft picked and numbered: adjust it in the stitch editor (the belt logo reused on key fobs is already adjusted)
+  // adjust a batch's logo again: the editor opens on it, and that product's designs are made again in their places
+  useEffect(() => { setNpMade({}); }, [sessionId]);   // another session: its own batches
+  const adjustNpAgain = (product) => { const o = npMade[product]; if (!o) return; setNpBatch(false); setNpFlow({ want: [product], k: 0, opts: [], lib: o, editing: o }); };
   const onNpFlowPick = (opt, reused) => { const f = npFlow; if (!f) return; if (reused) npFlowDone(opt); else setNpFlow({ ...f, editing: opt }); };
   const npFlowDone = (opt) => {   // this product's logo is final: on to the next product, or make every design
     const f = npFlow; if (!f) return;
@@ -1156,7 +1160,9 @@ function HeadcoverStudioInner() {
         if (added && added.length) made++;
       }
       if (designs.length) setView("review");
-      showToast(`Added ${made} belt and key fob designs.`);
+      setNpMade((m) => { const n = { ...m }; want.forEach((product, k) => { if (opts[k]) n[product] = opts[k]; }); return n; });
+      showToast(`Made ${made} ${want.length > 1 ? "belt and key fob" : want[0] === "belt" ? "belt" : "key fob"} designs.`,
+        () => { setNpMake({ belt: want.includes("belt"), fob: want.includes("key-fob") }); setNpBatch(true); }, "Adjust the logo again", 12000);
     } catch (e) {
       showToast((e.response && e.response.data && e.response.data.error) || e.message || "The belts and key fobs couldn't be made.");
     } finally { close(); setCustomBusy(null); }
@@ -4565,6 +4571,13 @@ function HeadcoverStudioInner() {
               </>)}
             </div>
             <input type="file" ref={npLogoRef} accept="image/*,.pdf,.ai,.eps,application/pdf,application/postscript,application/illustrator" hidden onChange={onNpLogoPick} />
+            {(npMade.belt || npMade["key-fob"]) && (
+              <div className="row" style={{ gap: 8, marginTop: 12, alignItems: "center", flexWrap: "wrap" }}>
+                <span className="small" style={{ flex: 1 }}>Already made in this session. Adjust a logo and those designs are made again in their places.</span>
+                {npMade.belt && <button onClick={() => adjustNpAgain("belt")}>Adjust the belt logo</button>}
+                {npMade["key-fob"] && <button onClick={() => adjustNpAgain("key-fob")}>Adjust the key fob logo</button>}
+              </div>
+            )}
             <div className="row" style={{ gap: 8, marginTop: 14 }}>
               <button onClick={() => setNpBatch(false)}>Cancel</button>
               <button className="primary" disabled={!(npMake.belt || npMake.fob)} onClick={() => { setNpBatch(false); makeNpOptions(npMake); }}>
