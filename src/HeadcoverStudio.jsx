@@ -397,19 +397,21 @@ async function asPdfIfEps(blob) {
   return epsToPdf(blob);
 }
 
-/* The customer's sales rep, under the customer name: theirs from the Directory, or picked here for a new customer. */
+/* The customer's sales rep, under the customer name. It starts blank and has to be picked (a rep or House account)
+   before Design covers: a default would let a session go out with the wrong rep, or none, without anyone noticing. */
+const HOUSE_REP = "__house__";
 function RepPicker({ rep, names, info, onPick }) {
-  const list = [...new Set([...(names || []), rep].filter(Boolean))];
-  if (!list.length) return null;
-  const from = info && info.rep && info.rep === rep ? (info.source === "directory" ? "the customer's rep" : "set for this club") : rep ? "picked here" : "";
+  const list = [...new Set([...(names || []), rep].filter((n) => n && n !== HOUSE_REP))];
+  const hint = info && info.rep ? (info.source === "directory" ? `Directory says ${info.rep}` : `Set for this club: ${info.rep}`) : "";
   return (
     <div className="row rep-pick">
-      <label className="small" htmlFor="hcs-rep"><b>Sales rep</b></label>
-      <select id="hcs-rep" value={rep || ""} onChange={(e) => onPick(e.target.value)}>
-        <option value="">None (house)</option>
+      <label className="small" htmlFor="hcs-rep"><b>Sales rep</b> <span style={{ color: "#b00020" }}>*</span></label>
+      <select id="hcs-rep" value={rep || ""} onChange={(e) => onPick(e.target.value)} className={rep ? "" : "need"}>
+        <option value="" disabled>Pick the sales rep…</option>
         {list.map((n) => <option key={n} value={n}>{n}</option>)}
+        <option value={HOUSE_REP}>House account</option>
       </select>
-      {from ? <span className="small">{from}</span> : null}
+      {hint && rep !== info.rep ? <span className="small">{hint}</span> : null}
     </div>
   );
 }
@@ -1055,6 +1057,7 @@ function HeadcoverStudioInner() {
 
   /* ---------- rendering a session ---------- */
   const canGo = !!(S && logoView && slots.some(Boolean));
+  const needSetup = !club.trim() ? "Type the customer name first" : !rep ? "Pick the sales rep (or House account) first" : "";
   const renderOpts = useCallback(() => ({ oneColor, logoScale: logoSize / 100, fur }), [oneColor, logoSize, fur]);
   // a design can carry its own fur lining (set in Edit); otherwise it uses the session fur
   const furOf = useCallback((spec) => (spec && spec.furId && furs.find((f) => f.id === spec.furId)) || fur, [furs, fur]);
@@ -2589,7 +2592,6 @@ function HeadcoverStudioInner() {
         .then((r) => {
           setRepNames(r.data.reps || []);
           setRepInfo(name ? { rep: r.data.rep || "", source: r.data.source || "" } : null);
-          if (repAuto.current && name) setRep(r.data.rep || "");
         })
         .catch(() => {});
     }, name ? 700 : 0);
@@ -3018,7 +3020,7 @@ function HeadcoverStudioInner() {
         if (e.key === "Delete") removeDesign(cur);
         return;
       }
-      if (e.key === "Enter" && canGo && tag !== "BUTTON") designCovers();
+      if (e.key === "Enter" && canGo && !needSetup && tag !== "BUTTON") designCovers();
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -3558,7 +3560,7 @@ function HeadcoverStudioInner() {
       const job = { id: uuid(), createdAt: Date.now(), club: name, kind: locked.length ? "picks" : "concepts", token, presentationId: uuid(),
         status: "waiting", shareDone: false, sharePages: [await coverPage(name, no)], designs: [],
         designNo: no, sessionKey: token, sessionDone: false,   // the customer-link code is the session's key on every device
-        rep: rep || "", requestId: (request && request.id) || "",   // the club's sales rep goes on the club; a rep's request becomes this design
+        rep: rep === HOUSE_REP ? "" : (rep || ""), requestId: (request && request.id) || "",   // the club's sales rep goes on the club; a rep's request becomes this design
         count: designs.filter((d) => !d.variant).length, lockedCount: designs.filter((d) => d.locked && !d.variant).length,   // a design's product pages count once
         studio: { v: 1, club: name, logoMap: S.logoMap() }, logo, course: courseBlob.current || null,
         order: [...new Set(list.map((d) => letters[d.uid]))],   // the order of the strip is the order the club sees
@@ -4622,16 +4624,16 @@ function HeadcoverStudioInner() {
             </span>
           </div>
           <div className="row"><label><input type="checkbox" checked={quick} onChange={(e) => setQuick(e.target.checked)} /> Include quick styles (stand-in shapes)</label></div>
-          <button className="primary" disabled={!canGo || busy} onClick={designCovers}>
+          <button className="primary" disabled={!canGo || busy || !!needSetup} onClick={designCovers}>
             {designs.length ? "Redesign (keeps locked)" : "Design covers"} &nbsp;↵
           </button>
-          {(!canGo || busy) && (
+          {(!canGo || busy || needSetup) && (
             <div style={{ marginTop: 4, fontSize: 13, color: "#8a8a8a" }}>
-              {!S ? "Loading the studio… (if this stays, log in again from the ☰ menu)" : !logoView ? "Add the club logo first" : !slots.some(Boolean) ? "Pick at least one leather colour" : "Drawing designs…"}
+              {!S ? "Loading the studio… (if this stays, log in again from the ☰ menu)" : !logoView ? "Add the club logo first" : !slots.some(Boolean) ? "Pick at least one leather colour" : busy ? "Drawing designs…" : needSetup}
             </div>
           )}
           {designs.length > 0 && <button className="primary ghost" onClick={() => setView("review")}>Back to designs ({designs.length}) →</button>}
-          <button className="ghost" style={{ marginLeft: 8 }} onClick={() => setCustomOpen(true)} title="Course drawing, hole map, mascot: finished art laid out on the pattern">+ Custom design</button>
+          <button className="ghost" style={{ marginLeft: 8 }} disabled={!!needSetup} onClick={() => setCustomOpen(true)} title={needSetup || "Course drawing, hole map, mascot: finished art laid out on the pattern"}>+ Custom design</button>
 
           <h2>Material library</h2>
           <div className="lines">

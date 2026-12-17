@@ -575,3 +575,4 @@
 .hcs .club-thread textarea{width:100%;box-sizing:border-box;font:inherit;font-size:13px;padding:6px;border:1px solid #bbb;border-radius:6px}
 .hcs .club-thread button{align-self:flex-start}
 .hcs .club-msg-err{color:#b3261e;font-size:12px}
+.hcs .rep-pick select.need{border-color:#b00020;color:#8a8a8a}
