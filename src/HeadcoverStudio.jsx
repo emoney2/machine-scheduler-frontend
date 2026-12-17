@@ -1673,6 +1673,7 @@ function HeadcoverStudioInner() {
      uploaded proof as it is (no 3D model). The product toggles between the needlepoint products only. */
   const npPathOf = (fileName) => `/Headcover Studio/${(club.trim() || "Customer").replace(/[\\/:*?"<>|]+/g, " ").trim()}/${fileName}`;
   const addNeedlepointDesigns = async (product, files, title, opts = {}) => {
+    const say = opts.silent ? () => {} : setCustomBusy;   // silent: a background save from the side panel
     // files are read and kept on the server several at a time (a Studio file carries a 3 to 4 MB picture), in order
     const one = async (file) => {
       const pieces = [];
@@ -1682,12 +1683,12 @@ function HeadcoverStudioInner() {
           const pkg = JSON.parse(await file.text()), o = pkg && pkg.order;
           if (!pkg || pkg.kind !== "jr-needlepoint-studio-package") throw new Error(`${file.name} isn't a Needlepoint Studio file.`);
           if (!o || !o.customerViewPng) throw new Error(`${file.name} has no order yet: use File → Save in Needlepoint Studio first.`);
-          if (files.length === 1) setCustomBusy(`Keeping ${file.name}…`);
+          if (files.length === 1) say(`Keeping ${file.name}…`);
           const fd = new FormData(); fd.append("file", file);
           const r = await axios.post(`${API_ROOT}/headcover-studio/needlepoint-package`, fd, { withCredentials: true, timeout: 600000 });
           const blob = await (await fetch(o.customerViewPng)).blob();
           const prod = /key/i.test(o.productType || o.product || "") ? "Needlepoint Key Fob" : "Needlepoint Belt";
-          if (files.length > 1) setCustomBusy(`Keeping ${++keptN} of ${files.length}…`);
+          if (files.length > 1) say(`Keeping ${++keptN} of ${files.length}…`);
           const name = (o.designName || base).trim();
           pieces.push({ file: new File([blob], `${name}.png`, { type: "image/png" }), name, dpi: 0, product: prod,
             np: { pkg: r.data.fileId, file: file.name, path: opts.path || npPathOf(file.name), designId: o.designId || "", customer: o.customerName || "", buckle: o.buckle || "", leather: o.leather || "",
@@ -1695,7 +1696,7 @@ function HeadcoverStudioInner() {
               palette: (o.palette || []).map((t) => ({ code: t.code || "", name: t.name || "", hex: t.hex || "", stitches: t.stitches || 0, resolved: t.resolved !== false })) } });
         } catch (e) { showToast((e.response && e.response.data && e.response.data.error) || e.message || `${file.name} couldn't be read.`); }
       } else if (isVectorFile(file)) {   // PDF or Illustrator: each page becomes a design
-        setCustomBusy(`Splitting ${file.name} into pages…`);
+        say(`Splitting ${file.name} into pages…`);
         try {
           const fd = new FormData(); fd.append("file", await asPdfIfEps(file));
           const r = await axios.post(`${API_ROOT}/headcover-studio/pdf-pages`, fd, { withCredentials: true, timeout: 600000 });
@@ -1717,7 +1718,7 @@ function HeadcoverStudioInner() {
     const added = [], fresh = [];   // with opts.together, the new pages go on the strip in one go at the end
     for (const [i, pc] of pieces.entries()) {
       const prod = pc.product || productFromName(pc.file.name, S.NEEDLEPOINT) || product;
-      setCustomBusy(pieces.length > 1 ? `Adding ${i + 1} of ${pieces.length}…` : `Adding ${pc.name}…`);
+      say(pieces.length > 1 ? `Adding ${i + 1} of ${pieces.length}…` : `Adding ${pc.name}…`);
       const pv = await artPreview(pc.file), tmp = `tmp-${uid()}`;
       if (pv) S.setCustomArt(tmp, pv.canvas);
       const name = pieces.length === 1 && (title || "").trim() ? title.trim() : pc.name;
@@ -1732,13 +1733,14 @@ function HeadcoverStudioInner() {
       const r = await S.renderSpec(spec, optsFor(spec));
       if (r) Object.assign(d, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200), outside: r.outside });
       added.push(d);
-      if (was >= 0) setDesigns((p) => { const at = p.findIndex((x) => x.uid === d.uid); if (at < 0) return [...p, d]; setIdx(at); return p.map((x, i) => (i === at ? { ...x, ...d } : x)); });   // its letter, order and notes stay
+      if (was >= 0 && opts.stale && opts.stale()) continue;   // a newer change is already on screen and saving next
+      if (was >= 0) setDesigns((p) => { const at = p.findIndex((x) => x.uid === d.uid); if (at < 0) return [...p, d]; if (!opts.stay) setIdx(at); return p.map((x, i) => (i === at ? { ...x, ...d } : x)); });   // its letter, order and notes stay
       else if (opts.together) fresh.push(d);
       else setDesigns((p) => { if (added.length === 1) setIdx(p.length); return [...p, d]; });
       queueArtUpload(d.uid, pc.file, !pv);
     }
     if (fresh.length) setDesigns((p) => [...p, ...fresh]);
-    setCustomBusy(null);
+    say(null);
     if (!added.length) return added;
     if (!opts.stay) { setView("review"); setCustomOpen(false); setPickRole(null); setEditing(false); }   // stay: changed from the side panel, which stays open
     if (opts.quiet) return added;
@@ -1756,13 +1758,19 @@ function HeadcoverStudioInner() {
      back here: kept on the server like an uploaded Studio file, and its page added (or updated, saved again). */
   const openNeedlepoint = async (np) => {
     if (!np) return setNpEd({ key: Date.now(), seed: "" });
+    const mine = cur && npLatest.current.get(cur.uid);   // changed in the side panel: that version, saved or not
+    if (mine && cur.spec.custom && cur.spec.custom.np && cur.spec.custom.np.pkg === np.pkg) {
+      const pkg = JSON.parse(JSON.stringify(mine)); if (pkg.order) { delete pkg.order.customerViewPng; delete pkg.order.gridViewPdf; }
+      const name = `${(pkg.document && pkg.document.name) || "Needlepoint"}.jrneedlepoint.json`;
+      return setNpEd({ key: Date.now(), seed: "np-open:" + JSON.stringify({ contents: JSON.stringify(pkg), filePath: npPathOf(name), name }), from: np.path });
+    }
     try {
       setCustomBusy("Opening in Needlepoint Studio…");
       const r = await axios.get(`${API_ROOT}/headcover-studio/needlepoint-package/${np.pkg}/package`, { responseType: "text", withCredentials: true, timeout: 120000 });
       const pkg = typeof r.data === "string" ? JSON.parse(r.data) : r.data;
       if (pkg && pkg.order) { delete pkg.order.customerViewPng; delete pkg.order.gridViewPdf; }   // remade on Save; keeps the hand-off small
       const filePath = np.path || npPathOf(np.file || "Design.jrneedlepoint.json");
-      setNpEd({ key: Date.now(), seed: "np-open:" + JSON.stringify({ contents: JSON.stringify(pkg), filePath, name: np.file }) });
+      setNpEd({ key: Date.now(), seed: "np-open:" + JSON.stringify({ contents: JSON.stringify(pkg), filePath, name: np.file }), from: np.path });
     } catch { showToast("That design's Needlepoint Studio file couldn't be loaded."); }
     finally { setCustomBusy(null); }
   };
@@ -1857,7 +1865,7 @@ function HeadcoverStudioInner() {
       if (d.type === "np-save" && d.contents) {
         setNpEd((p) => p && { ...p, saved: "Saving…" });
         const file = new File([d.contents], d.name || "Design.jrneedlepoint.json", { type: "application/json" });
-        const added = await addNeedlepointDesigns("Needlepoint Belt", [file], "", { path: d.filePath, replaces: d.replaces, quiet: true });
+        const added = await addNeedlepointDesigns("Needlepoint Belt", [file], "", { path: d.filePath, replaces: d.replaces || npEd.from, quiet: true });   // from: the design it was opened from
         const ok = added && added.length;
         if (ok && npQueue.current && npEd.queue) openQueued(npQueue.current.i + 1, `Saved “${added[0].spec.name}” ✓`);
         else setNpEd((p) => p && { ...p, saved: ok ? `Saved “${added[0].spec.name}” to this session ✓` : "That save didn't go: try Save again." });
@@ -1933,6 +1941,9 @@ function HeadcoverStudioInner() {
   /* Adjusting a belt or key fob in the side panel (background, threads, leather, outline): its saved Studio file is
      remade by the Needlepoint Studio out of sight and put back in the same place on the strip */
   const npPkgs = useRef(new Map());   // Studio files already loaded, by Drive file id
+  const npLatest = useRef(new Map());   // the newest remade file per design (uid), ahead of its save
+  const npSaves = useRef(new Map());   // per design: { running, next } so saves go one after another, newest last
+  const [npBusy, setNpBusy] = useState("");   // remaking (the panel waits) / saving (it doesn't)
   const npKitP = useRef(null);
   useEffect(() => () => { if (npKitP.current) npKitP.current.then((o) => o.close()).catch(() => {}); }, []);
   const [npAdj, setNpAdj] = useState(null);   // { id, info } for the design in the panel, or { id, err }
@@ -1962,6 +1973,9 @@ function HeadcoverStudioInner() {
     setNpPick(null);
     if (!editing || !curNp) return undefined;
     let live = true;
+    npKit().catch(() => {});   // the Studio starts loading now, so the first change doesn't wait for it
+    const mine = npLatest.current.get(cur.uid);
+    if (mine) { setNpAdj({ id: curNp.pkg, info: npInfo(mine) }); return () => { live = false; }; }
     if (!npAdj || npAdj.id !== curNp.pkg) setNpAdj({ id: curNp.pkg, loading: true });
     npPkgOf(curNp).then((pkg) => live && setNpAdj({ id: curNp.pkg, info: npInfo(pkg) }))
       .catch(() => live && setNpAdj({ id: curNp.pkg, err: "This design's Studio file couldn't be loaded." }));
@@ -1971,23 +1985,51 @@ function HeadcoverStudioInner() {
     const np = curNp, d = cur; if (!np || !d) return;
     setNpPick(null);
     try {
-      setCustomBusy(`${what}…`);
-      const [o, pkg] = await Promise.all([npKit(), npPkgOf(np)]);
+      setNpBusy(`${what}…`);
+      const [o, pkg] = await Promise.all([npKit(), npLatest.current.get(d.uid) || npPkgOf(np)]);
       const threads = (npChart && npChart.threads) || [];
       const { pkg: out, fileName } = await npRemake(o.kit, pkg, change, { club: club.trim(), colors: slots.filter(Boolean).map((m) => m.hex), threads });
-      const added = await addNeedlepointDesigns(d.spec.product, [new File([JSON.stringify(out)], fileName, { type: "application/json" })], "", { quiet: true, path: np.path, stay: true });
-      const nnp = added && added[0] && added[0].spec.custom && added[0].spec.custom.np;
-      if (!nnp) throw new Error("That change didn't save. Try again.");
-      npPkgs.current.set(nnp.pkg, out);
-      setNpAdj({ id: nnp.pkg, info: npInfo(out) });
-    } catch (e) { showToast((e.response && e.response.data && e.response.data.error) || e.message || "That change didn't go through."); }
-    finally { setCustomBusy(null); }
+      npLatest.current.set(d.uid, out);
+      setNpAdj({ id: np.pkg, info: npInfo(out) });
+      // on screen straight away: the new customer picture on the strip
+      const png = await (await fetch(out.order.customerViewPng)).blob();
+      const pv = await artPreview(new File([png], "preview.png", { type: "image/png" }));
+      if (pv) {
+        const tmp = `tmp-${uid()}`; S.setCustomArt(tmp, pv.canvas);
+        const now = designsLive.current.find((x) => x.uid === d.uid) || d;
+        const spec = { ...now.spec, name: out.order.designName || now.spec.name, custom: { ...now.spec.custom, fileId: tmp, w: pv.w, h: pv.h } };
+        spec.design = `${spec.product} · ${spec.name}`;
+        const r = await S.renderSpec(spec, optsFor(spec));
+        updateDesign(d.uid, { spec, ...(r ? { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200), outside: r.outside } : {}) });
+      }
+      setNpBusy("");
+      npSave(d, np.path, out, fileName);   // kept on the server in the background
+    } catch (e) { setNpBusy(""); showToast((e.response && e.response.data && e.response.data.error) || e.message || "That change didn't go through."); }
+  };
+  const npSave = (d, path, out, fileName) => {   // one save at a time per design; while one runs, only the newest waits
+    const q = npSaves.current.get(d.uid) || {}; npSaves.current.set(d.uid, q);
+    if (q.path) path = q.path;   // already saved once under a new name
+    q.next = { out, fileName, path };   // path: where it was; it's saved under its own (new) name
+    if (q.running) return;
+    const run = async () => {
+      const job = q.next; q.next = null; if (!job) { q.running = false; setNpBusy((b) => (b === "Saving…" ? "" : b)); return; }
+      q.running = true; setNpBusy((b) => b || "Saving…");
+      try {
+        const added = await addNeedlepointDesigns(d.spec.product, [new File([JSON.stringify(job.out)], job.fileName, { type: "application/json" })], "",
+          { quiet: true, path: npPathOf(job.fileName), replaces: job.path, stay: true, silent: true, stale: () => !!q.next });
+        q.path = npPathOf(job.fileName);
+        const nnp = added && added[0] && added[0].spec.custom && added[0].spec.custom.np;
+        if (nnp) npPkgs.current.set(nnp.pkg, job.out); else showToast("A change didn't save. Make it again.");
+      } catch { showToast("A change didn't save. Make it again."); }
+      run();
+    };
+    run();
   };
   const npAdjust = () => {
     if (!curNp) return null;
     if (!npAdj || npAdj.id !== curNp.pkg || npAdj.loading) return <div className="small" style={{ margin: "8px 0" }}>Loading the design…</div>;
     if (npAdj.err) return <div className="small" style={{ margin: "8px 0", color: "#b91c1c" }}>{npAdj.err}</div>;
-    const I = npAdj.info, busy = !!customBusy;
+    const I = npAdj.info, busy = !!npBusy && npBusy !== "Saving…";
     const sw = (role, i) => {
       const t = I.palette[i] || {}, on = npPick && npPick.role === role && npPick.index === i;
       return (
@@ -2002,6 +2044,7 @@ function HeadcoverStudioInner() {
     const list = ((npChart && npChart.threads) || []).filter((t) => { const q = npQ.trim().toLowerCase(); return !q || String(t.code).toLowerCase().startsWith(q) || (t.name || "").toLowerCase().includes(q); }).slice(0, 80);
     return (
       <div style={{ margin: "8px 0 10px", display: "grid", gap: 8 }}>
+        {npBusy && <div className="small" style={{ fontWeight: 600 }}>{npBusy}</div>}
         {I.oneLogo && <div>
           <div className="small" style={{ fontWeight: 700, marginBottom: 4 }}>Background</div>
           <div className="lines" style={{ flexWrap: "wrap" }}>
