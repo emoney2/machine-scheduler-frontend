@@ -2051,11 +2051,11 @@ function HeadcoverStudioInner() {
     if (!npAdj || npAdj.id !== curNp.pkg || npAdj.loading) return <div className="small" style={{ margin: "8px 0" }}>Loading the design…</div>;
     if (npAdj.err) return <div className="small" style={{ margin: "8px 0", color: "#b91c1c" }}>{npAdj.err}</div>;
     const I = npAdj.info, busy = !!npBusy && npBusy !== "Saving…";
-    const sw = (role, i) => {
-      const t = I.palette[i] || {}, on = npPick && npPick.role === role && npPick.index === i;
+    const sw = (role, i, k) => {   // k: a stock background's colour slot
+      const t = I.palette[i] || {}, on = npPick && npPick.role === role && npPick.index === i && npPick.k === k;
       return (
-        <button key={`${role}${i}`} className={"npsw" + (on ? " on" : "")} disabled={busy} title={`DMC ${t.code} ${t.name}: click to change`}
-          onClick={() => { setNpQ(""); setNpPick(on ? null : { role, index: i }); }}
+        <button key={`${role}${i}${k ?? ""}`} className={"npsw" + (on ? " on" : "")} disabled={busy} title={`DMC ${t.code} ${t.name}: click to change`}
+          onClick={() => { setNpQ(""); setNpPick(on ? null : { role, index: i, k }); }}
           style={{ display: "flex", alignItems: "center", gap: 6, padding: "3px 8px" }}>
           <span style={{ width: 16, height: 16, borderRadius: 3, background: t.hex || "#ccc", border: "1px solid #0003", flex: "none" }} />
           <span className="small">{t.code}</span>
@@ -2072,9 +2072,9 @@ function HeadcoverStudioInner() {
             {NP_AUTO_BACKGROUNDS.map((b) => <button key={b.id} disabled={busy} onClick={() => npApply({ bg: b }, `Changing to ${b.name}`)}>{b.name}</button>)}
           </div>
         </div>}
-        {I.bg.length > 0 && <div>
+        {(I.slots ? I.slots.length > 0 : I.bg.length > 0) && <div>
           <div className="small" style={{ fontWeight: 700, marginBottom: 4 }}>Background threads</div>
-          <div className="lines" style={{ flexWrap: "wrap" }}>{I.bg.map((i) => sw("bg", i))}</div>
+          <div className="lines" style={{ flexWrap: "wrap" }}>{I.slots ? I.slots.map((i, k) => sw("slot", i, k)) : I.bg.map((i) => sw("bg", i))}</div>
         </div>}
         {I.logo.length > 0 && <div>
           <div className="small" style={{ fontWeight: 700, marginBottom: 4 }}>Logo threads</div>
@@ -2087,7 +2087,7 @@ function HeadcoverStudioInner() {
               {!npChart && <div className="small">Loading threads…</div>}
               {npChart && !list.length && <div className="small" style={{ gridColumn: "1 / -1" }}>No thread on your chart matches.</div>}
               {list.map((t) => (
-                <button key={t.code} title={`DMC ${t.code} ${t.name}`} onClick={() => npApply(npPick.role === "outline" ? { outline: true, t } : { thread: { ...npPick, t } }, `Changing to DMC ${t.code}`)}>
+                <button key={t.code} title={`DMC ${t.code} ${t.name}`} onClick={() => npApply(npPick.role === "outline" ? { outline: true, t } : npPick.role === "slot" ? { slot: { k: npPick.k, t } } : { thread: { role: npPick.role, index: npPick.index, t } }, `Changing to DMC ${t.code}`)}>
                   <span className="sw" style={{ background: t.hex }} /><span className="small">{t.code}</span>
                 </button>
               ))}

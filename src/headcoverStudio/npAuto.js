@@ -140,7 +140,7 @@ export async function buildNpDesign(kit, { opt, product, bg, club, colors, threa
   ];
   const now = new Date().toISOString();
   const doc = { ...doc0, name: label, customerName: (club || "").trim(), palette, cells: kit.Js(base, layers),
-    background: { preset, paletteIndexes: bgIdx }, updatedAt: now };
+    background: { preset, paletteIndexes: bgIdx, jrStock: bg.id }, updatedAt: now };   // jrStock: redrawn from its colour slots when one changes
   const fileName = `${`${(club || "").trim()} ${label}`.trim().replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ")}.jrneedlepoint.json`;
   const pkg = await kit.GM(doc, layers, base, fileName);
   return { pkg, fileName };
@@ -156,6 +156,25 @@ export const NP_COMBOS = [
 
 const isLogo = (l) => l && l.kind === "logo" && l.logo && Array.isArray(l.logo.sourceCells);
 
+// which stock background a design is on (made here, or before the flag was kept: told by its name), else null
+const STOCK_BY_NAME = { "solid": "solid-1", "solid 2": "solid-2", "tonal camo": "tonal-camo", "army camo": "army-camo", "equator line": "equator-line",
+  "herringbone": "herringbone", "tweed": "tweed", "vertical gradient": "two-tone-vertical", "golf flags": "golf-flags", "usa flag": "usa" };
+function stockOf(pkg) {
+  const d = pkg.document || {}, b = d.background || {};
+  if (b.jrStock) return b.jrStock;
+  const logos = (pkg.layers || []).filter((l) => l.kind !== "background");
+  if (logos.length !== 1 || !isLogo(logos[0]) || !b.paletteIndexes) return null;
+  const m = String(d.name || "").toLowerCase().match(/(solid 2|solid|tonal camo|army camo|equator line|herringbone|tweed|vertical gradient|golf flags|usa flag) (belt|key fob)$/);
+  return m ? STOCK_BY_NAME[m[1]] : null;
+}
+// a stock background drawn again from its colour slots (the same pattern every time)
+function stockBase(kit, pkg, product) {
+  const d = pkg.document, b = d.background, idx = b.paletteIndexes, W = d.width, H = d.height;
+  if (stockOf(pkg) === "tweed") return tweedCells(W, H, product === "key-fob").map((r) => r.map((v) => idx[v] ?? idx[0]));
+  if (b.preset === "solid") return Array.from({ length: H }, () => Array(W).fill(idx[0]));
+  return kit.Ey(b.preset, W, H, idx, kit.Cy(product, {}));
+}
+
 /** Which palette entries the background uses and which the logo uses: { bg: [i], logo: [i], palette, combo, outline, product } */
 export function npInfo(pkg) {
   const d = pkg.document || {}, bg = new Set(), logo = new Set();
@@ -165,7 +184,8 @@ export function npInfo(pkg) {
     l.logo.sourceCells.forEach((r) => r.forEach((v) => { if (v >= 0) logo.add(v); }));
   });
   const logos = (pkg.layers || []).filter(isLogo);
-  return { bg: [...bg].sort((a, b) => a - b), logo: [...logo].sort((a, b) => a - b), palette: d.palette || [],
+  const stock = stockOf(pkg), slots = stock && d.background && d.background.paletteIndexes ? [...d.background.paletteIndexes] : null;
+  return { slots, bg: [...bg].sort((a, b) => a - b), logo: [...logo].sort((a, b) => a - b), palette: d.palette || [],
     combo: (d.preview && d.preview.materialComboId) || "caramel-silver",
     gap: logos[0] && logos[0].repeatAcrossBelt ? (logos[0].repeatGap ?? 12) : null,
     y: logos[0] ? logos[0].logo.y || 0 : null, room: logos[0] ? Math.max(0, (d.height || 0) - (logos[0].logo.height || logos[0].logo.sourceCells.length)) : 0, product: (d.preview && d.preview.productType) || "belt",
@@ -221,6 +241,12 @@ export async function npRemake(kit, pkg0, change, ctx) {
       palette: ids.map((v) => d.palette[v]).map((p) => ({ code: p.code, name: p.name, hex: p.hex })) };
     const r = await buildNpDesign(kit, { opt, product, bg: change.bg, club: ctx.club, colors: ctx.colors, threads: ctx.threads });
     return npRemake(kit, r.pkg, { combo }, ctx);   // the same leather and hardware as before
+  }
+  if (change.slot) {   // one colour of a stock background: that slot alone, the pattern drawn again (two slots can share a thread)
+    const { k, t } = change.slot;
+    d.background = { ...d.background, paletteIndexes: d.background.paletteIndexes.map((v, i) => (i === k ? paletteAt(pkg, t) : v)), jrStock: stockOf(pkg) };
+    pkg.baseCells = stockBase(kit, pkg, product);
+    compact(pkg);
   }
   if (change.thread) {
     const { role, index, t } = change.thread, ni = paletteAt(pkg, t);
