@@ -2061,12 +2061,12 @@ function HeadcoverStudioInner() {
         </div>}
         {npPick && (
           <div className="nplogo-pick">
-            <input autoFocus value={npQ} onChange={(e) => setNpQ(e.target.value)} placeholder={`New thread for DMC ${(I.palette[npPick.index] || {}).code}: number or color name`} />
+            <input autoFocus value={npQ} onChange={(e) => setNpQ(e.target.value)} placeholder={npPick.role === "outline" ? "Outline thread: DMC number or color name" : `New thread for DMC ${(I.palette[npPick.index] || {}).code}: number or color name`} />
             <div className="nplogo-pick-list">
               {!npChart && <div className="small">Loading threads…</div>}
               {npChart && !list.length && <div className="small" style={{ gridColumn: "1 / -1" }}>No thread on your chart matches.</div>}
               {list.map((t) => (
-                <button key={t.code} title={`DMC ${t.code} ${t.name}`} onClick={() => npApply({ thread: { ...npPick, t } }, `Changing to DMC ${t.code}`)}>
+                <button key={t.code} title={`DMC ${t.code} ${t.name}`} onClick={() => npApply(npPick.role === "outline" ? { outline: true, t } : { thread: { ...npPick, t } }, `Changing to DMC ${t.code}`)}>
                   <span className="sw" style={{ background: t.hex }} /><span className="small">{t.code}</span>
                 </button>
               ))}
@@ -2104,8 +2104,14 @@ function HeadcoverStudioInner() {
         </div>
         <label className="small" style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <input type="checkbox" checked={I.outline} disabled={busy} onChange={(e) => npApply({ outline: e.target.checked }, e.target.checked ? "Adding an outline" : "Taking the outline off")} />
-          Outline round the logo (white on a dark background, black on a light one)
+          Outline round the logo
         </label>
+        {I.outline && (
+          <div className="row" style={{ gap: 6, alignItems: "center", marginTop: -4 }}>
+            <span className="small">Outline color</span>
+            {I.outlineAt !== null && sw("outline", I.outlineAt)}
+          </div>
+        )}
       </div>
     );
   };

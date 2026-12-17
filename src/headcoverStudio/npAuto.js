@@ -169,7 +169,8 @@ export function npInfo(pkg) {
     combo: (d.preview && d.preview.materialComboId) || "caramel-silver",
     gap: logos[0] && logos[0].repeatAcrossBelt ? (logos[0].repeatGap ?? 12) : null,
     y: logos[0] ? logos[0].logo.y || 0 : null, room: logos[0] ? Math.max(0, (d.height || 0) - (logos[0].logo.height || logos[0].logo.sourceCells.length)) : 0, product: (d.preview && d.preview.productType) || "belt",
-    outline: logos.some((l) => l.logo.borderEnabled), oneLogo: logos.length === 1 };
+    outline: logos.some((l) => l.logo.borderEnabled),
+    outlineAt: (logos.find((l) => l.logo.borderEnabled) || { logo: {} }).logo.borderColor ?? null, oneLogo: logos.length === 1 };
 }
 
 // every palette reference in the file, so entries can be swapped, merged and the unused ones dropped
@@ -246,7 +247,7 @@ export async function npRemake(kit, pkg0, change, ctx) {
       // white on a dark background, black on a light one
       const bgI = (d.background && d.background.paletteIndexes && d.background.paletteIndexes[0]) ?? 0;
       const dark = lum((d.palette[bgI] || {}).hex || "#808080") < 0.5;
-      const t = dark ? (ctx.threads.find((q) => /^blanc$/i.test(q.code)) || WHITE) : (ctx.threads.find((q) => q.code === "310") || BLACK);
+      const t = change.t || (dark ? (ctx.threads.find((q) => /^blanc$/i.test(q.code)) || WHITE) : (ctx.threads.find((q) => q.code === "310") || BLACK));   // t: the thread picked
       l.logo = { ...l.logo, borderEnabled: true, borderWidth: 1, borderColor: paletteAt(pkg, t) };
     });
     compact(pkg);
