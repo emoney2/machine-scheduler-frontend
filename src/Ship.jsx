@@ -112,6 +112,11 @@ function getShopifyOrderId(job) {
   return String(v ?? "").trim();
 }
 
+/** "#1234 12/17/2026" when the job was invoiced early (Production Orders "Invoiced Early"). */
+function invoicedEarlyLabel(job) {
+  return String((job && job["Invoiced Early"]) || "").trim();
+}
+
 function isShopifyJob(job) {
   if (!job) return false;
   if (getShopifyOrderId(job)) return true;
@@ -1062,6 +1067,8 @@ export default function Ship() {
   });
   /** UPS wizard: whether this flow should create a QBO invoice (set when opening box modal). */
   const upsFlowCreateInvoiceRef = useRef(true);
+  /** Invoice Early: quote UPS + build the QBO invoice, but no label, no Shipped, no slip. */
+  const invoiceEarlyRef = useRef(false);
   /** When true, skip order-specific ship address and use Directory default. */
   const forceDirectoryShipRef = useRef(false);
   const navigate = useNavigate();
@@ -1081,6 +1088,11 @@ export default function Ship() {
   );
   const selectionIncludesShopify = useMemo(
     () => selectedJobsForShip.some(isShopifyJob),
+    [selectedJobsForShip]
+  );
+  /** Selected jobs already invoiced early: only the UPS ship-only button may be used. */
+  const selectionInvoicedEarly = useMemo(
+    () => selectedJobsForShip.some((j) => invoicedEarlyLabel(j)),
     [selectedJobsForShip]
   );
 
@@ -1594,7 +1606,8 @@ export default function Ship() {
         const si = mergedBody.skip_invoice;
         const su = mergedBody.skip_ups === true;
         let msg = "📦 Processing shipment…";
-        if (!su && si) msg = "📦 Creating labels & packing slip (no invoice)…";
+        if (mergedBody.invoice_early) msg = "🧾 Creating early invoice (no label, nothing marked shipped)…";
+        else if (!su && si) msg = "📦 Creating labels & packing slip (no invoice)…";
         else if (!su && !si) msg = "📦 Creating labels, invoice, packing slip…";
         else if (su && !si) msg = "📦 Creating invoice & packing slip (no UPS)…";
         else msg = "📦 Creating packing slip…";
@@ -1706,7 +1719,10 @@ export default function Ship() {
         sessionStorage.setItem(
           "jrco_lastShipmentCompleteSummary",
           JSON.stringify({
-            shippedOk: true,
+            shippedOk: !mergedBody.invoice_early,
+            invoiceEarly: Boolean(mergedBody.invoice_early),
+            invoiceEarlyLabel: shipData?.invoice_early_label || "",
+            shippingLineAmt: shipData?.shipping_line_amt ?? null,
             labelsPrinted:
               Array.isArray(shipData.labels) && shipData.labels.length > 0,
             slipsPrinted:
@@ -1770,19 +1786,24 @@ export default function Ship() {
         }
       }
 
-      recordShipmentHistoryEntry(
-        shipData,
-        mergedBody.order_ids,
-        jobs,
-        companyInput.trim()
-      );
+      if (!mergedBody.invoice_early) {
+        recordShipmentHistoryEntry(
+          shipData,
+          mergedBody.order_ids,
+          jobs,
+          companyInput.trim()
+        );
+      }
 
       setShippingStage("✅ Complete!");
       navigate({
         pathname: "/shipment-complete",
         search,
         state: {
-          shippedOk: true,
+          shippedOk: !mergedBody.invoice_early,
+          invoiceEarly: Boolean(mergedBody.invoice_early),
+          invoiceEarlyLabel: shipData?.invoice_early_label || "",
+          shippingLineAmt: shipData?.shipping_line_amt ?? null,
           labelsPrinted:
             Array.isArray(shipData.labels) && shipData.labels.length > 0,
           slipsPrinted:
@@ -1884,6 +1905,12 @@ export default function Ship() {
     }
     if (selectionIncludesShopify) {
       alert("QuickBooks billing is not used for Shopify retail orders.");
+      return;
+    }
+    if (selectionInvoicedEarly) {
+      alert(
+        "These jobs were already invoiced early. Use the UPS ship-only button so the customer isn't billed twice."
+      );
       return;
     }
     await runShipmentCore({
@@ -2655,12 +2682,19 @@ export default function Ship() {
   };
 
   /** @param {boolean} createInvoice - false = Ship (UPS, no QBO invoice); true = Ship & bill */
-  const openShipBoxModal = (createInvoice) => {
+  const openShipBoxModal = (createInvoice, invoiceEarly = false) => {
     if (selected.length === 0) {
       alert("Select at least one job to ship.");
       return;
     }
     const sj = jobs.filter((j) => selected.includes(j.orderId.toString()));
+    if ((createInvoice || invoiceEarly) && sj.some((j) => invoicedEarlyLabel(j))) {
+      alert(
+        "These jobs were already invoiced early. Use the UPS ship-only button so the customer isn't billed twice."
+      );
+      return;
+    }
+    invoiceEarlyRef.current = Boolean(invoiceEarly);
     const anyShopify = sj.some(isShopifyJob);
     const allShopify = sj.length > 0 && sj.every(isShopifyJob);
     if (anyShopify && !allShopify) {
@@ -2742,6 +2776,35 @@ export default function Ship() {
     const labelFields = {
       ...(forceDirectoryShipRef.current ? { use_directory_address: true } : {}),
     };
+
+    if (invoiceEarlyRef.current) {
+      if (isManualRate) {
+        alert("Pick a UPS rate so the shipping cost can go on the early invoice.");
+        return;
+      }
+      await runShipmentCore({
+        order_ids: selected,
+        shipped_quantities: Object.fromEntries(
+          jobs
+            .filter((j) => selected.includes(j.orderId.toString()))
+            .map((j) => [j.orderId, j.shipQty])
+        ),
+        packages: flat,
+        boxes_summary: summary,
+        boxes: summary,
+        service_code: String(opt.code || ""),
+        shipping_method: upsShippingMethodLabelForInvoice(opt),
+        ups_purchased_rate: parseUpsRateNumber(opt.rate),
+        skip_ups: true,
+        skip_invoice: false,
+        invoice_early: true,
+        qboEnv: "production",
+        ...packingFields,
+        ...labelFields,
+        ...(shipToApi ? { ship_to_override: shipToApi } : {}),
+      });
+      return;
+    }
 
     if (isManualRate) {
       await runShipmentCore({
@@ -3189,7 +3252,27 @@ export default function Ship() {
               </div>
             )}
           </div>
-          <div style={{ width: 120, textAlign: "center" }}>{job["Product"]}</div>
+          <div style={{ width: 120, textAlign: "center" }}>
+            {job["Product"]}
+            {invoicedEarlyLabel(job) && (
+              <div
+                title="Invoiced early: the customer has been billed, ship with the UPS button only"
+                style={{
+                  marginTop: 3,
+                  fontSize: "0.68rem",
+                  fontWeight: 700,
+                  padding: "1px 6px",
+                  borderRadius: 8,
+                  display: "inline-block",
+                  background: "#fbf1d6",
+                  color: "#6b4e00",
+                  border: "1px solid #b8860b",
+                }}
+              >
+                Invoiced early {invoicedEarlyLabel(job)}
+              </div>
+            )}
+          </div>
           <div style={{ width: 120, textAlign: "center" }}>{job["Stage"]}</div>
           <div style={{ width: 80, textAlign: "center" }}>${job["Price"]}</div>
           <div style={{ width: 128, textAlign: "center", fontSize: "0.8rem", lineHeight: 1.25 }}>
@@ -3242,7 +3325,7 @@ export default function Ship() {
               style={{ width: 88, height: 88, objectFit: "contain", pointerEvents: "none", userSelect: "none" }}
             />
           </button>
-          {!selectionIncludesShopify && (
+          {!selectionIncludesShopify && !selectionInvoicedEarly && (
             <button
               type="button"
               onClick={() => openShipBoxModal(true)}
@@ -3273,7 +3356,46 @@ export default function Ship() {
               />
             </button>
           )}
-          {!selectionIncludesShopify && (
+          {!selectionIncludesShopify && !selectionInvoicedEarly && (
+            <button
+              type="button"
+              onClick={() => openShipBoxModal(true, true)}
+              disabled={isShippingOverlay || loading}
+              aria-label="Invoice Early: quote UPS shipping and create the QuickBooks invoice, no label, nothing marked shipped"
+              title="Invoice Early: quote UPS shipping and create the QuickBooks invoice, no label, nothing marked shipped"
+              style={{
+                width: 112,
+                height: 112,
+                borderRadius: 14,
+                border: "2px solid #b8860b",
+                background: "linear-gradient(180deg, #fffdf5 0%, #fbf1d6 100%)",
+                boxShadow: "0 4px 14px rgba(184,134,11,0.22)",
+                cursor: (isShippingOverlay || loading) ? "not-allowed" : "pointer",
+                opacity: (isShippingOverlay || loading) ? 0.55 : 1,
+                padding: 8,
+                boxSizing: "border-box",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 4,
+                color: "#6b4e00",
+                fontWeight: 800,
+                fontSize: "0.95rem",
+                lineHeight: 1.1,
+                textAlign: "center",
+              }}
+            >
+              <span aria-hidden="true" style={{ fontSize: "2rem", lineHeight: 1 }}>🧾</span>
+              <span>Invoice<br />Early</span>
+            </button>
+          )}
+          {selectionInvoicedEarly && (
+            <div style={{ fontSize: "0.85rem", color: "#6b4e00", maxWidth: 260, lineHeight: 1.3 }}>
+              Already invoiced early. Ship with the UPS button only, so the customer isn&apos;t billed twice.
+            </div>
+          )}
+          {!selectionIncludesShopify && !selectionInvoicedEarly && (
             <button
               type="button"
               onClick={handleBillOnly}

@@ -51,6 +51,25 @@ export default function ShipmentComplete() {
 
   const { shippedOk, slipsPrinted, labelsPrinted } = mergedShipmentFlags(state);
 
+  // Invoice Early: nothing shipped, so show what actually happened.
+  let earlyInfo = {
+    on: Boolean(state?.invoiceEarly),
+    label: state?.invoiceEarlyLabel || "",
+    amt: state?.shippingLineAmt ?? null,
+  };
+  if (!state) {
+    try {
+      const p = JSON.parse(sessionStorage.getItem("jrco_lastShipmentCompleteSummary") || "{}");
+      earlyInfo = {
+        on: Boolean(p.invoiceEarly),
+        label: p.invoiceEarlyLabel || "",
+        amt: p.shippingLineAmt ?? null,
+      };
+    } catch {
+      /* ignore */
+    }
+  }
+
   const handleOpenInvoice = () => {
     postShipQboClientLog([
       {
@@ -93,14 +112,29 @@ export default function ShipmentComplete() {
       }}
     >
       <h2 style={{ textAlign: "center", marginBottom: "1.5rem" }}>
-        Shipment Summary
+        {earlyInfo.on ? "Invoiced Early" : "Shipment Summary"}
       </h2>
 
-      <ul style={{ listStyle: "none", padding: 0, lineHeight: 1.6 }}>
-        {renderStatus(shippedOk, "Order Marked Shipped")}
-        {renderStatus(slipsPrinted, "Packing Slips Generated")}
-        {renderStatus(shippedOk, "Invoice Created")}
-      </ul>
+      {earlyInfo.on ? (
+        <ul style={{ listStyle: "none", padding: 0, lineHeight: 1.6 }}>
+          {renderStatus(true, `Invoice Created${earlyInfo.label ? ` ${earlyInfo.label}` : ""}`)}
+          {earlyInfo.amt != null && (
+            <li style={{ marginBottom: "0.75rem", fontSize: "1.1rem" }}>
+              Shipping on invoice: ${Number(earlyInfo.amt).toFixed(2)}
+            </li>
+          )}
+          <li style={{ marginBottom: "0.75rem", fontSize: "0.95rem", color: "#555" }}>
+            No UPS label bought and nothing marked shipped. When it&apos;s ready, ship it with the
+            UPS ship-only button.
+          </li>
+        </ul>
+      ) : (
+        <ul style={{ listStyle: "none", padding: 0, lineHeight: 1.6 }}>
+          {renderStatus(shippedOk, "Order Marked Shipped")}
+          {renderStatus(slipsPrinted, "Packing Slips Generated")}
+          {renderStatus(shippedOk, "Invoice Created")}
+        </ul>
+      )}
 
       <div style={{ marginTop: "2rem", textAlign: "center" }}>
         {canOpenInvoice ? (
