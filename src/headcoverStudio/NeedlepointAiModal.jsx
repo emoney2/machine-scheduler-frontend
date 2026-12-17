@@ -133,10 +133,12 @@ function Draft({ opt, bg, onPick }) {
   );
 }
 
-export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, onLayer, onHeadcover, onClose }) {
+export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, onLayer, onHeadcover, onClose, batch, onBatch }) {
+  // batch: belts and key fobs for the session, one product at a time ({ product, step, of }); the picked, numbered draft
+  // goes back through onBatch and becomes the logo on every stock background
   const forHeadcover = !!onHeadcover;   // a needlepoint logo for headcovers: 38 stitches wide, no background
   const asLayer = !!onLayer;   // opened from inside the Needlepoint Studio: the draft goes into the open design
-  const [product, setProduct] = useState(onHeadcover ? "headcover" : "belt");
+  const [product, setProduct] = useState(onHeadcover ? "headcover" : batch ? batch.product : "belt");
   const [bg, setBg] = useState(BACKGROUNDS[0]);
   const [file, setFile] = useState(null);            // an uploaded logo; else the session's logo
   const [preview, setPreview] = useState(null);
@@ -229,7 +231,7 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
     } finally { setBusy(false); }
   };
 
-  const finish = (opt) => (forHeadcover ? onHeadcover(opt) : asLayer ? onLayer(npAiLayerClip(opt, drafts.product, club)) : onOpen(npAiPackage(opt, drafts.product, bg, club)));
+  const finish = (opt) => (batch ? onBatch(opt, product) : forHeadcover ? onHeadcover(opt) : asLayer ? onLayer(npAiLayerClip(opt, drafts.product, club)) : onOpen(npAiPackage(opt, drafts.product, bg, club)));
 
   const pick = (opt) => setNumbering(opt);
   const bgHex = forHeadcover ? "#E9E6E0" : bg.hex;
@@ -247,8 +249,10 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
   return (
     <div className="modal">
       <div className="box npai">
-        <h3>{forHeadcover ? "Needlepoint logo for headcovers" : "Logo to needlepoint"}</h3>
-        <div className="small" style={{ marginBottom: 10 }}>{forHeadcover
+        <h3>{batch ? `${product === "key-fob" ? "Key fob" : "Belt"} logo${batch.of > 1 ? ` · ${batch.step} of ${batch.of}` : ""}` : forHeadcover ? "Needlepoint logo for headcovers" : "Logo to needlepoint"}</h3>
+        <div className="small" style={{ marginBottom: 10 }}>{batch
+          ? `The AI charts the logo three ways for the ${product === "key-fob" ? "key fobs" : "belts"}. Set how many squares tall, pick a draft and give each color its DMC number. It goes on every background, then each design opens in the Needlepoint Studio for you to check and save.`
+          : forHeadcover
           ? "The AI charts the logo three ways, 38 stitches wide (2\") unless you set how tall. Pick one, give each color its DMC number, touch it up, then put it on the headcovers."
           : asLayer
           ? "The AI charts the logo three ways on the stitch grid. Pick one, give each color its DMC number, and it's added to the design you have open as a new logo layer."
@@ -286,7 +290,7 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
             </div>
           </div>
         )}
-        {!forHeadcover && <div className="lines" style={{ margin: "12px 0 6px" }}>
+        {!forHeadcover && !batch && <div className="lines" style={{ margin: "12px 0 6px" }}>
           {[["belt", "Belt"], ["key-fob", "Key fob"]].map(([k, l]) => (
             <button key={k} className={product === k ? "on" : ""} disabled={busy} onClick={() => { setProduct(k); setTall(""); setDrafts(null); }}>{l}</button>
           ))}
@@ -300,7 +304,7 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
           {tall && <button className="ghost" disabled={busy} onClick={() => { setTall(""); setDrafts(null); }}>Back to auto</button>}
         </div>
         {!forHeadcover && <div className="lines" style={{ margin: "6px 0 12px", flexWrap: "wrap" }}>
-          <span className="small" style={{ marginRight: 6 }}>Background</span>
+          <span className="small" style={{ marginRight: 6 }}>{batch ? "Preview on" : "Background"}</span>
           {BACKGROUNDS.map((b) => (
             <button key={b.code} className={"npai-chip" + (bg.code === b.code ? " on" : "")} title={`DMC ${b.code} ${b.name}`}
               style={{ background: b.hex }} onClick={() => setBg(b)} />

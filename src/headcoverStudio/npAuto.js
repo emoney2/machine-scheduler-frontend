@@ -92,7 +92,8 @@ export async function buildNpDesign(kit, { opt, product, bg, club, colors, threa
       const pick = ["tonal-camo--blue", "tonal-camo--green", "tonal-camo--black"].map((id) => [id, fe(id)]).sort((a, b) => dist(a[1][1].hex, c1.hex) - dist(b[1][1].hex, c1.hex))[0];
       preset = pick[0]; cols = pick[1]; break;
     }
-    case "army-camo": cols = fe("army-camo"); break;
+    case "army-camo":   // the Studio's own army camo, its green, brown, khaki and olive as they are
+      cols = (kit.FE.find((p) => p.id === "army-camo") || { colors: [] }).colors.map(([code, name, hex]) => thread(code, name, hex)); break;
     case "equator-line": cols = [c1, c2]; break;
     case "herringbone": cols = [c1, c2, c3]; break;
     case "two-tone-vertical": cols = [c1, c2]; break;

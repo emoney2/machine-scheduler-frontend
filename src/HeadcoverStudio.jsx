@@ -690,6 +690,8 @@ function HeadcoverStudioInner() {
   const [npMake, setNpMake] = useState({ belt: false, fob: false });   // Design covers also makes belts / key fobs
   const [npLogoFile, setNpLogoFile] = useState(null);   // their needlepoint logo, when it isn't the headcover logo: { file, url }
   const npLogoRef = useRef(null);
+  const [npFlow, setNpFlow] = useState(null);   // belts / key fobs, step 1: the AI charts the logo for each product in turn: { want, k, opts, logo }
+  const npQueue = useRef(null);   // step 2: the designs made, opened one at a time in the Needlepoint Studio: { items, i }
   const [npBatch, setNpBatch] = useState(false);   // "+ Belts & key fobs" in a started session   // the needlepoint logo now on the headcovers: { cells, palette }
   const npHcOrig = useRef(null);                    // the club's own logo (canvas) from before it was swapped for stitches
   const designsLive = useRef([]);
@@ -1095,39 +1097,73 @@ function HeadcoverStudioInner() {
   const makeNpOptions = async (pick) => {
     const m = pick || npMake, want = [m.belt && "belt", m.fob && "key-fob"].filter(Boolean);
     if (!want.length) return;
+    let logo = null;
+    try {
+      if (npLogoFile) logo = await new Promise((res) => {
+        const u = URL.createObjectURL(npLogoFile.file), im = new Image();
+        im.onload = () => { const c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight; c.getContext("2d").drawImage(im, 0, 0); URL.revokeObjectURL(u); res(c); };
+        im.onerror = () => { URL.revokeObjectURL(u); res(null); };
+        im.src = u;
+      });
+      else logo = npHcOrig.current || logoView || null;
+    } catch { logo = null; }
+    if (!logo) { showToast("Add the needlepoint logo first."); return; }
+    setNpFlow({ want, k: 0, opts: [], logo });   // the AI step opens for the first product
+  };
+  const onNpFlowPick = (opt) => {   // a draft picked and numbered for one product: on to the next, or make the designs
+    const f = npFlow; if (!f) return;
+    const opts = [...f.opts, opt];
+    if (f.k + 1 < f.want.length) { setNpFlow({ ...f, k: f.k + 1, opts }); return; }
+    setNpFlow(null);
+    buildNpQueue(f.want, opts);
+  };
+  const buildNpQueue = async (want, opts) => {
     let close = () => {};
     try {
-      setCustomBusy("Belts and key fobs: charting the needlepoint logo…");
-      let blob = npLogoFile ? npLogoFile.file : logoView ? await canvasToBlob(npHcOrig.current || logoView) : null;
-      if (!blob) throw new Error("Add the needlepoint logo first.");
-      blob = await vectorLogo(blob);
-      const [dmc, ...drafts] = await Promise.all([
-        axios.get(`${API_ROOT}/needlepoint/dmc`, { withCredentials: true }).then((r) => r.data.threads || []).catch(() => []),
-        ...want.map((product) => { const fd = new FormData(); fd.append("file", blob, blob.name || "logo.png"); fd.append("product", product);
-          return axios.post(`${API_ROOT}/needlepoint/ai-logo`, fd, { withCredentials: true, timeout: 240000 }).then((r) => (r.data.options || [])[0]); }),
-      ]);
-      if (!dmc.length) throw new Error("Your DMC thread chart is empty, so there are no threads to use. Add threads in the Needlepoint Studio first.");
       setCustomBusy("Belts and key fobs: opening the Needlepoint Studio…");
+      const dmc = await axios.get(`${API_ROOT}/needlepoint/dmc`, { withCredentials: true }).then((r) => r.data.threads || []).catch(() => []);
+      if (!dmc.length) throw new Error("Your DMC thread chart is empty, so there are no threads to use. Add threads in the Needlepoint Studio first.");
       const o = await openNpKit(API_ROOT, club.trim()); close = o.close;
       const colors = slots.filter(Boolean).map((m) => m.hex);
-      const total = want.length * NP_AUTO_BACKGROUNDS.length; let n = 0, made = 0;
+      const total = want.length * NP_AUTO_BACKGROUNDS.length, items = []; let n = 0;
       for (const [k, product] of want.entries()) {
-        const opt = drafts[k];
-        if (!opt) { showToast(`The AI didn't chart the logo for ${product === "belt" ? "belts" : "key fobs"}.`); continue; }
         for (const bg of NP_AUTO_BACKGROUNDS) {
-          n++;
-          setCustomBusy(`Belts and key fobs: ${n} of ${total}…`);
+          n++; setCustomBusy(`Belts and key fobs: making ${n} of ${total}…`);
           try {
-            const { pkg, fileName } = await buildNpDesign(o.kit, { opt, product, bg, club: club.trim(), colors, threads: dmc });
-            const added = await addNeedlepointDesigns("Needlepoint Belt", [new File([JSON.stringify(pkg)], fileName, { type: "application/json" })], "", { quiet: true });
-            if (added && added.length) made++;
+            const { pkg, fileName } = await buildNpDesign(o.kit, { opt: opts[k], product, bg, club: club.trim(), colors, threads: dmc });
+            if (pkg.order) { delete pkg.order.customerViewPng; delete pkg.order.gridViewPdf; }   // remade when it's saved
+            items.push({ pkg, fileName, label: `${bg.name} ${product === "belt" ? "belt" : "key fob"}` });
           } catch (e) { console.warn("[HeadcoverStudio] needlepoint option", bg.id, e); }
         }
       }
-      if (made) showToast(`Added ${made} belt and key fob designs.`);
+      if (!items.length) throw new Error("The belts and key fobs couldn't be made.");
+      close(); close = () => {};
+      npQueue.current = { items, i: 0 };
+      openQueued(0);
     } catch (e) {
       showToast((e.response && e.response.data && e.response.data.error) || e.message || "The belts and key fobs couldn't be made.");
     } finally { close(); setCustomBusy(null); }
+  };
+  const openQueued = (i, note) => {   // design i of the queue opens in the Needlepoint Studio; Save adds it and opens the next
+    const q = npQueue.current; if (!q) return;
+    if (i >= q.items.length) { npQueue.current = null; setNpEd(null); if (designs.length) setView("review"); showToast(note || "That's all the belts and key fobs."); return; }
+    q.i = i; const it = q.items[i];
+    setNpEd({ key: Date.now(), seed: "np-open:" + JSON.stringify({ contents: JSON.stringify(it.pkg), filePath: npPathOf(it.fileName), name: it.fileName }),
+      queue: { i, n: q.items.length, label: it.label }, saved: note || "" });
+  };
+  const addRestQueued = async () => {   // the rest go in as they are, without opening each one
+    const q = npQueue.current; if (!q) return;
+    const rest = q.items.slice(q.i); let made = 0;
+    setNpEd(null); npQueue.current = null;
+    try {
+      for (const [k, it] of rest.entries()) {
+        setCustomBusy(`Adding belts and key fobs: ${k + 1} of ${rest.length}…`);
+        const added = await addNeedlepointDesigns("Needlepoint Belt", [new File([JSON.stringify(it.pkg)], it.fileName, { type: "application/json" })], "", { quiet: true });
+        if (added && added.length) made++;
+      }
+    } finally { setCustomBusy(null); }
+    if (designs.length) setView("review");
+    showToast(`Added ${made} belt and key fob designs.`);
   };
   const onNpLogoPick = async (e) => {
     const f = e.target.files[0]; e.target.value = ""; if (!f) return;
@@ -1772,7 +1808,9 @@ function HeadcoverStudioInner() {
         setNpEd((p) => p && { ...p, saved: "Saving…" });
         const file = new File([d.contents], d.name || "Design.jrneedlepoint.json", { type: "application/json" });
         const added = await addNeedlepointDesigns("Needlepoint Belt", [file], "", { path: d.filePath, replaces: d.replaces, quiet: true });
-        setNpEd((p) => p && { ...p, saved: added && added.length ? `Saved “${added[0].spec.name}” to this session ✓` : "That save didn't go: try Save again." });
+        const ok = added && added.length;
+        if (ok && npQueue.current && npEd.queue) openQueued(npQueue.current.i + 1, `Saved “${added[0].spec.name}” ✓`);
+        else setNpEd((p) => p && { ...p, saved: ok ? `Saved “${added[0].spec.name}” to this session ✓` : "That save didn't go: try Save again." });
       }
     };
     window.addEventListener("message", onMsg);
@@ -4476,7 +4514,7 @@ function HeadcoverStudioInner() {
         <div className="modal" onClick={() => setNpBatch(false)}>
           <div className="box addone" onClick={(e) => e.stopPropagation()}>
             <h3>Belts and key fobs</h3>
-            <div className="small" style={{ marginBottom: 8 }}>One of each on every stock background ({NP_AUTO_BACKGROUNDS.map((b) => b.name).join(", ")}), in this session's colors, caramel leather with silver hardware. They go on the end of the strip; nothing else changes.</div>
+            <div className="small" style={{ marginBottom: 8 }}>One of each on every stock background ({NP_AUTO_BACKGROUNDS.map((b) => b.name).join(", ")}), in this session's colors, caramel leather with silver hardware. First the AI charts a belt logo and a key fob logo, each at the size you set. Then each design opens in the Needlepoint Studio: Save adds it to the end of the strip and opens the next.</div>
             <div className="lines" style={{ marginBottom: 10 }}>
               <button className={npMake.belt ? "on" : ""} onClick={() => setNpMake((m) => ({ ...m, belt: !m.belt }))}>Belts</button>
               <button className={npMake.fob ? "on" : ""} onClick={() => setNpMake((m) => ({ ...m, fob: !m.fob }))}>Key fobs</button>
@@ -4495,7 +4533,7 @@ function HeadcoverStudioInner() {
             <div className="row" style={{ gap: 8, marginTop: 14 }}>
               <button onClick={() => setNpBatch(false)}>Cancel</button>
               <button className="primary" disabled={!(npMake.belt || npMake.fob)} onClick={() => { setNpBatch(false); makeNpOptions(npMake); }}>
-                Make {(npMake.belt ? NP_AUTO_BACKGROUNDS.length : 0) + (npMake.fob ? NP_AUTO_BACKGROUNDS.length : 0)} designs</button>
+                Next: chart the {npMake.belt && npMake.fob ? "logos" : "logo"}</button>
             </div>
           </div>
         </div>
@@ -4659,12 +4697,15 @@ function HeadcoverStudioInner() {
           <div className="npbar">
             <b>Needlepoint Studio</b>
             <span className="small">{club.trim() || "No customer yet"}</span>
-            <span className={"small" + (npEd.saved ? " npsaved" : "")}>{npEd.saved || "Save (Ctrl+S) adds the design to this session"}</span>
+            {npEd.queue && <span className="small"><b>{npEd.queue.label}</b> · {npEd.queue.i + 1} of {npEd.queue.n}</span>}
+            <span className={"small" + (npEd.saved ? " npsaved" : "")}>{npEd.saved || (npEd.queue ? "Touch it up, then Save (Ctrl+S) adds it and opens the next" : "Save (Ctrl+S) adds the design to this session")}</span>
             <div className="sp" />
+            {npEd.queue && <button onClick={() => openQueued(npEd.queue.i + 1, `Skipped ${npEd.queue.label}`)} title="Leave this one out and open the next">Skip</button>}
+            {npEd.queue && <button onClick={addRestQueued} title="Add this one and the rest to the session as they are">Add the rest as they are</button>}
             <button className="npai-btn" onClick={() => setNpAi("layer")} title="The AI charts a logo as needlepoint and adds the draft you pick to this design as a new logo layer">✦ AI logo</button>
             <button className="nplib-btn" onClick={() => setNpLib(true)} title="Every logo from your saved needlepoint designs, for every customer">Logo library</button>
             <button className="nplib-btn" onClick={() => setNpDmc(true)} title="Your DMC chart: change the color on screen for each DMC number">DMC colors</button>
-            <button onClick={() => { setNpEd(null); if (designs.length) setView("review"); }}>Done</button>
+            <button onClick={() => { npQueue.current = null; setNpEd(null); if (designs.length) setView("review"); }} title={npEd.queue ? "Stop here: the ones not saved yet aren't added" : ""}>Done</button>
           </div>
           <iframe ref={npFrame} key={npEd.key} name={npEd.seed} title="Needlepoint Studio"
             src={`/needlepoint/index.html?club=${encodeURIComponent(club.trim())}&api=${encodeURIComponent(new URL(`${API_ROOT}/needlepoint`, window.location.href).href)}`} />
@@ -4687,6 +4728,10 @@ function HeadcoverStudioInner() {
             </div>
           )}
         </div>
+      )}
+      {npFlow && (
+        <NeedlepointAiModal key={npFlow.k} apiRoot={API_ROOT} logoCanvas={npFlow.logo} club={club}
+          batch={{ product: npFlow.want[npFlow.k], step: npFlow.k + 1, of: npFlow.want.length }} onBatch={onNpFlowPick} onClose={() => setNpFlow(null)} />
       )}
       {npAi === "headcover" && (
         <NeedlepointAiModal apiRoot={API_ROOT} logoCanvas={npHcOrig.current || logoView} club={club} onHeadcover={openNpHcDraft} onClose={() => setNpAi(false)} />
