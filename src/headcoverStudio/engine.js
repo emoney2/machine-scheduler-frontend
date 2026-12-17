@@ -2194,6 +2194,15 @@ export function createStudio({ materials, furs, templates, proofs }) {
     }
     return { F, cx, cy, t, yAt: (xx) => cy - (xx - cx) * t, x0: b.x - ppi, x1: b.x + b.w + ppi };
   }
+  // Split on the back too (Driver, Fairway, Hybrid): the back panel is the front's shape this far across the sheet,
+  // and gets the same seam at the same height and angle
+  const CB_BACK_DX = { Driver: 10.5, Fairway: 7, Hybrid: 7 };
+  function backSeam(T, C, S) {
+    if (!C.back || !CB_BACK_DX[T.product]) return null;
+    const ppi = T.pxPerInch || 60, dx = CB_BACK_DX[T.product] * ppi, b = S.F.box;
+    const F = frontPanel(T, { x: (b.x + b.w / 2 + dx) / T.w, y: (b.y + b.h * 0.6) / T.h });
+    return { F, cx: S.cx + dx, cy: S.cy, t: S.t, yAt: (xx) => S.yAt(xx - dx), x0: S.x0 + dx, x1: S.x1 + dx, back: true };
+  }
   // a whole piece in the second leather instead of a seam: the zipper pouch's back, the range finder case's gusset
   const PANEL_SPLIT = { "Zipper Pouch": { x: 0.5, y: 0.73 }, "Range Finder Case": { x: 0.694, y: 0.5 } };
   function drawColorBlock(ctx, T, C, ppi) {
@@ -2208,7 +2217,9 @@ export function createStudio({ materials, furs, templates, proofs }) {
       ctx.drawImage(f, 0, 0); freeCanvas(f);
       return;
     }
-    const S = seamLine(T, C), F = S.F, W = T.w, H = T.h;
+    const S0 = seamLine(T, C), W = T.w, H = T.h;
+    for (const S of [S0, backSeam(T, C, S0)].filter(Boolean)) {
+    const F = S.F;
     const c = makeCanvas(W, H), x = c.getContext("2d");
     x.fillStyle = matStyle(x, C.top, ppi); x.fillRect(0, 0, W, H);
     x.save(); x.beginPath(); x.moveTo(S.x0, S.yAt(S.x0)); x.lineTo(S.x1, S.yAt(S.x1)); x.lineTo(S.x1, H + ppi); x.lineTo(S.x0, H + ppi); x.closePath(); x.clip();
@@ -2221,7 +2232,8 @@ export function createStudio({ materials, furs, templates, proofs }) {
     seam("rgba(255,255,255,.18)", ppi * 0.025, ppi * 0.02, -ppi * 0.04);
     seam("rgba(0,0,0,.6)", Math.max(1, ppi * 0.014), 0, 0);
     x.globalCompositeOperation = "destination-in"; x.drawImage(F.img, 0, 0, W, H);
-    ctx.drawImage(c, 0, 0);
+    ctx.drawImage(c, 0, 0); freeCanvas(c);
+    }
     if (T.product === "Wine Tote") {   // the base disc matches the bottom leather
       const D = frontPanel(T, { x: 0.5, y: 0.13 }), d = makeCanvas(W, H), z = d.getContext("2d");
       z.fillStyle = matStyle(z, C.bottom, ppi); z.fillRect(0, 0, W, H); z.fillStyle = grain(z); z.fillRect(0, 0, W, H);
@@ -2232,8 +2244,11 @@ export function createStudio({ materials, furs, templates, proofs }) {
   // the two cut pieces for production: each runs 3/8" past the seam; cut line black, sew line red dashes
   function colorBlockPieces(T, C) {
     if (PANEL_SPLIT[T.product]) return null;   // whole pieces: cut from the usual pattern
-    const S = seamLine(T, C), F = S.F, ppi = T.pxPerInch || 60, A = SEAM_ALLOWANCE_IN * ppi, W = T.w, H = T.h;
-    const cosA = Math.cos(Math.atan(S.t)), off = A / cosA;   // vertical offset for a perpendicular 3/8"
+    const S0 = seamLine(T, C), ppi = T.pxPerInch || 60, A = SEAM_ALLOWANCE_IN * ppi, W = T.w, H = T.h;
+    const cosA = Math.cos(Math.atan(S0.t)), off = A / cosA;   // vertical offset for a perpendicular 3/8"
+    const all = [];
+    for (const S of [S0, backSeam(T, C, S0)].filter(Boolean)) {
+    const F = S.F;
     const piece = (top) => {
       const c = makeCanvas(W, H), x = c.getContext("2d");
       x.beginPath();
@@ -2260,11 +2275,14 @@ export function createStudio({ materials, furs, templates, proofs }) {
       cx2.beginPath(); cx2.moveTo(S.x0, S.yAt(S.x0)); cx2.lineTo(S.x1, S.yAt(S.x1)); cx2.stroke(); cx2.globalCompositeOperation = "destination-in"; cx2.drawImage(m, 0, 0);
       x.drawImage(cl, ox, oy); x.restore();
       x.fillStyle = "#111"; x.font = `600 ${Math.round(ppi * 0.28)}px Helvetica, Arial, sans-serif`;
-      x.fillText(`${T.product} · front ${i ? "bottom" : "top"} piece · ${mat.name}`, pad, pad * 0.8);
+      x.fillText(`${T.product} · ${S.back ? "back" : "front"} ${i ? "bottom" : "top"} piece · ${mat.name}`, pad, pad * 0.8);
       return c;
     });
-    const gap = Math.round(ppi * 0.4), Wt = Math.max(out[0].width, out[1].width), c = makeCanvas(Wt, out[0].height + out[1].height + gap), x = c.getContext("2d");
-    x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(out[0], 0, 0); x.drawImage(out[1], 0, out[0].height + gap);
+    all.push(...out);
+    }
+    const gap = Math.round(ppi * 0.4), Wt = Math.max(...all.map((o) => o.width)), c = makeCanvas(Wt, all.reduce((h, o) => h + o.height + gap, -gap)), x = c.getContext("2d");
+    x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
+    let yy = 0; all.forEach((o) => { x.drawImage(o, 0, yy); yy += o.height + gap; });
     return c;
   }
   // distance (in px) from every front-panel pixel to the panel edge: two-pass chamfer, working size, cached

@@ -3629,6 +3629,9 @@ function HeadcoverStudioInner() {
                         <label className="patrow"><span>Seam height<b>{Math.round(C.height * 100)}%</b></span>
                           <input type="range" min="0.25" max="0.85" step="0.01" value={C.height} onChange={(e) => setCB({ height: +e.target.value })} /></label>
                         <div className="small">The seam always stays clear of the logo.</div>
+                        {/^(Driver|Fairway|Hybrid)$/.test(cur.spec.product) && (
+                          <label className="chk"><input type="checkbox" checked={!!C.back} onChange={(e) => setCB({ back: e.target.checked || undefined })} /> Split on the back too (same seam)</label>
+                        )}
                         <button className="ghost" onClick={async () => {
                           showToast("Drawing the cut pieces at 300 dpi…");
                           const c = await S.colorBlockPieces(cur.spec, 300, optsFor(cur.spec).logoScale);
@@ -3665,7 +3668,9 @@ function HeadcoverStudioInner() {
                         )}
                         {cur.spec.logoStroke && cur.spec.logoStroke.width > 0 && <button className="ghost" onClick={() => setDesignStroke(null)}>No outline</button>}
                         {(() => {   // Fill inside the logo: everything inside its outline filled in behind it
-                          const B = cur.spec.logoPatch, setB = (q) => liveSpec({ ...cur.spec, logoPatch: q ? { fill: "#ffffff", gap: 0.15, ...(B || {}), ...q } : undefined });
+                          // (a fill saved by the first version has no gap: it gets the default)
+                          const B = cur.spec.logoPatch ? { fill: "#ffffff", ...cur.spec.logoPatch, gap: cur.spec.logoPatch.gap == null ? 0.15 : cur.spec.logoPatch.gap } : null;
+                          const setB = (q) => liveSpec({ ...cur.spec, logoPatch: q ? { fill: B ? B.fill : "#ffffff", gap: B ? B.gap : 0.15, ...q } : undefined });
                           return (<>
                             <div className="small" style={{ marginTop: 10 }}>Fill inside the logo{B ? "" : " · none"}</div>
                             {!B ? <button className="ghost" title="Fill everything inside the logo's outline behind the logo, in one colour" onClick={() => setB({})}>Fill inside the logo</button> : (<>
