@@ -315,6 +315,16 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
             {drafts.options.map((o, i) => <Draft key={i} opt={o} bg={forHeadcover ? { hex: "#E9E6E0" } : bg} onPick={() => pick(o)} />)}
           </div>
         )}
+        {batch && batch.belt && (() => {   // the key fob step: the logo just made for the belts, as it is
+          const o = batch.belt, fits = o.cols <= SIZES["key-fob"].cols && o.rows <= SIZES["key-fob"].rows;
+          return (
+            <div className="row" style={{ gap: 10, alignItems: "center", margin: "10px 0", flexWrap: "wrap" }}>
+              <div style={{ width: 110 }}><Draft opt={o} bg={bg} onPick={() => fits && onBatch(o, product)} /></div>
+              <button className="primary" disabled={!fits || busy} onClick={() => onBatch(o, product)}>Use the belt logo</button>
+              <span className="small">{fits ? `The same logo, ${o.rows} tall and ${o.cols} wide.` : `The belt logo is ${o.cols} wide; a key fob takes ${SIZES["key-fob"].cols} at most, so make a key fob logo here.`}</span>
+            </div>
+          );
+        })()}
         {err && <div className="small" style={{ color: "#b91c1c", margin: "8px 0" }}>{err}</div>}
         <div className="row" style={{ gap: 8, marginTop: 12 }}>
           <button className="primary" disabled={busy || reading} onClick={make}>{busy ? "Charting… (about 20 seconds)" : drafts ? "Make 3 new drafts" : "Make 3 drafts"}</button>

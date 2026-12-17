@@ -4735,7 +4735,7 @@ function HeadcoverStudioInner() {
       )}
       {npFlow && (
         <NeedlepointAiModal key={npFlow.k} apiRoot={API_ROOT} logoCanvas={npFlow.logo} club={club}
-          batch={{ product: npFlow.want[npFlow.k], step: npFlow.k + 1, of: npFlow.want.length }} onBatch={onNpFlowPick} onClose={() => setNpFlow(null)} />
+          batch={{ product: npFlow.want[npFlow.k], step: npFlow.k + 1, of: npFlow.want.length, belt: npFlow.want[npFlow.k] === "key-fob" && npFlow.want[0] === "belt" ? npFlow.opts[0] : null }} onBatch={onNpFlowPick} onClose={() => setNpFlow(null)} />
       )}
       {npAi === "headcover" && (
         <NeedlepointAiModal apiRoot={API_ROOT} logoCanvas={npHcOrig.current || logoView} club={club} onHeadcover={openNpHcDraft} onClose={() => setNpAi(false)} />
