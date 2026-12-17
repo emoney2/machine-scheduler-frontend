@@ -159,7 +159,9 @@ export function npInfo(pkg) {
   });
   const logos = (pkg.layers || []).filter(isLogo);
   return { bg: [...bg].sort((a, b) => a - b), logo: [...logo].sort((a, b) => a - b), palette: d.palette || [],
-    combo: (d.preview && d.preview.materialComboId) || "caramel-silver", product: (d.preview && d.preview.productType) || "belt",
+    combo: (d.preview && d.preview.materialComboId) || "caramel-silver",
+    gap: logos[0] && logos[0].repeatAcrossBelt ? (logos[0].repeatGap ?? 12) : null,
+    y: logos[0] ? logos[0].logo.y || 0 : null, room: logos[0] ? Math.max(0, (d.height || 0) - (logos[0].logo.height || logos[0].logo.sourceCells.length)) : 0, product: (d.preview && d.preview.productType) || "belt",
     outline: logos.some((l) => l.logo.borderEnabled), oneLogo: logos.length === 1 };
 }
 
@@ -216,6 +218,16 @@ export async function npRemake(kit, pkg0, change, ctx) {
     const { role, index, t } = change.thread, ni = paletteAt(pkg, t);
     remapAll(pkg, (v, r) => (v === index && r === role ? ni : v));
     compact(pkg);
+  }
+  if (change.gap !== undefined || change.dy !== undefined) {   // space between the logos along a belt; the logo up or down
+    const H = d.height || (pkg.baseCells || d.cells || []).length;
+    (pkg.layers || []).filter(isLogo).forEach((l) => {
+      if (change.gap !== undefined && l.repeatAcrossBelt) l.repeatGap = Math.max(0, Math.min(200, Math.round(change.gap)));
+      if (change.dy !== undefined) {
+        const h = l.logo.height || l.logo.sourceCells.length;
+        l.logo = { ...l.logo, y: Math.max(0, Math.min(Math.max(0, H - h), (l.logo.y || 0) + change.dy)) };
+      }
+    });
   }
   if (change.combo) {
     const m = kit.pd(product, change.combo);

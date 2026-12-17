@@ -1938,6 +1938,17 @@ function HeadcoverStudioInner() {
   const [npAdj, setNpAdj] = useState(null);   // { id, info } for the design in the panel, or { id, err }
   const [npPick, setNpPick] = useState(null);   // { role, index } while picking a thread
   const [npQ, setNpQ] = useState("");
+  const [npMove, setNpMove] = useState(null);   // spacing / up-down clicks not applied yet: { gap, dy }
+  const npMoveT = useRef(null);
+  const npNudge = (k, v) => {   // clicks gather for a moment, then go in as one change
+    setNpMove((m) => {
+      const n = { ...(m || {}) };
+      if (k === "gap") n.gap = v; else n.dy = (n.dy || 0) + v;
+      clearTimeout(npMoveT.current);
+      npMoveT.current = setTimeout(() => { setNpMove(null); npApply(n, k === "gap" ? "Spacing the logos" : "Moving the logo"); }, 700);
+      return n;
+    });
+  };
   const [npChart] = useMyDmcChart(API_ROOT);
   const npKit = () => { if (!npKitP.current) npKitP.current = openNpKit(API_ROOT, club.trim()).catch((e) => { npKitP.current = null; throw e; }); return npKitP.current; };
   const npPkgOf = async (np) => {
@@ -2019,6 +2030,28 @@ function HeadcoverStudioInner() {
             </div>
           </div>
         )}
+        {I.y !== null && (() => {
+          const gap = npMove && npMove.gap !== undefined ? npMove.gap : I.gap;
+          const y = Math.max(0, Math.min(I.room, I.y + ((npMove && npMove.dy) || 0)));
+          return (
+            <div className="row" style={{ gap: 14, flexWrap: "wrap", alignItems: "center" }}>
+              {I.gap !== null && (
+                <div className="row" style={{ gap: 4, alignItems: "center" }}>
+                  <span className="small" style={{ fontWeight: 700 }}>Space between logos</span>
+                  <button disabled={busy || gap <= 0} onClick={() => npNudge("gap", Math.max(0, gap - 2))} title="Closer together">−</button>
+                  <span className="small" style={{ minWidth: 56, textAlign: "center" }}>{gap} stitches</span>
+                  <button disabled={busy || gap >= 200} onClick={() => npNudge("gap", gap + 2)} title="Further apart">+</button>
+                </div>
+              )}
+              <div className="row" style={{ gap: 4, alignItems: "center" }}>
+                <span className="small" style={{ fontWeight: 700 }}>Logo</span>
+                <button disabled={busy || y <= 0} onClick={() => npNudge("dy", -1)} title="Up one stitch">▲ Up</button>
+                <button disabled={busy || y >= I.room} onClick={() => npNudge("dy", 1)} title="Down one stitch">▼ Down</button>
+                <span className="small">{y === Math.round(I.room / 2) ? "centered" : `${y} from the top`}</span>
+              </div>
+            </div>
+          );
+        })()}
         <div>
           <div className="small" style={{ fontWeight: 700, marginBottom: 4 }}>Leather and hardware</div>
           <select value={I.combo} disabled={busy} onChange={(e) => npApply({ combo: e.target.value }, "Changing the leather")} style={{ width: "100%" }}>
