@@ -2219,7 +2219,10 @@ export function createStudio({ materials, furs, templates, proofs }) {
     if (!C.back || !CB_BACK_DX[T.product]) return null;
     const ppi = T.pxPerInch || 60, dx = CB_BACK_DX[T.product] * ppi, b = S.F.box;
     const F = frontPanel(T, { x: (b.x + b.w / 2 + dx) / T.w, y: (b.y + b.h * 0.6) / T.h });
-    return { F, cx: S.cx + dx, cy: S.cy, t: S.t, yAt: (xx) => S.yAt(xx - dx), x0: S.x0 + dx, x1: S.x1 + dx, back: true };
+    // mirrored: the back's left edge is sewn to the front's right edge, so a slanted seam slants the other way and
+    // meets the front's seam at both side seams
+    const cxB = S.cx + dx;
+    return { F, cx: cxB, cy: S.cy, t: -S.t, yAt: (xx) => S.yAt(S.cx - (xx - cxB)), x0: S.x0 + dx, x1: S.x1 + dx, back: true };
   }
   // a whole piece in the second leather instead of a seam: the zipper pouch's back, the range finder case's gusset
   const PANEL_SPLIT = { "Zipper Pouch": { x: 0.5, y: 0.73 }, "Range Finder Case": { x: 0.694, y: 0.5 } };
