@@ -116,17 +116,8 @@ export async function buildNpDesign(kit, { opt, product, bg, club, colors, threa
   // the logo: repeated along a belt, centred on a key fob
   const src = opt.cells.map((row) => row.map((v) => (v < 0 ? -1 : v + k)));
   const x = belt ? GAP : Math.max(0, Math.floor((W - opt.cols) / 2)), y = Math.max(0, Math.floor((H - opt.rows) / 2));
-  let logo = { name: "Logo", sourceCells: src, x, y, height: opt.rows, mirror: false, rotation: 0, borderEnabled: false, borderColor: 0, borderWidth: 1 };
-  if (kit.busy && kit.busy(preset)) logo = kit.withOutline(logo, palette, { preset, paletteIndexes: bgIdx });
-  else {   // a logo that would disappear into its background gets a one stitch outline in whichever colour stands out
-    const cnt = {}; src.forEach((r) => r.forEach((v) => { if (v >= 0) cnt[v] = (cnt[v] || 0) + 1; }));
-    const main = +Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
-    if (palette[main] && Math.abs(lum(palette[main].hex) - lum(cols[0].hex)) < 0.18 && dist(palette[main].hex, cols[0].hex) < 90) {
-      const out = lum(cols[0].hex) > 0.5 ? BLACK : WHITE;
-      palette.push({ id: uid(), code: out.code, name: out.name, hex: out.hex, provenance: "DMC thread", resolved: true });
-      logo = { ...logo, borderEnabled: true, borderWidth: 1, borderColor: palette.length - 1 };
-    }
-  }
+  // the logo exactly as drawn: no outline is added (one can still be turned on in the Needlepoint Studio)
+  const logo = { name: "Logo", sourceCells: src, x, y, height: opt.rows, mirror: false, rotation: 0, borderEnabled: false, borderColor: 0, borderWidth: 1 };
   const layers = [
     { id: "layer-background", name: "Background", kind: "background", visible: true, locked: false },
     { id: uid(), name: "Logo", kind: "logo", visible: true, locked: false, logo, repeatAcrossBelt: belt, repeatGap: GAP },

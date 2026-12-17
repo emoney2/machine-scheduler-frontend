@@ -1127,7 +1127,9 @@ function HeadcoverStudioInner() {
   };
   const npEdited = ({ cells, palette }) => {   // the editor's grid, trimmed to the stitches, back in the AI draft's shape
     const used = (r) => r.some((v) => v >= 0);
-    let rows = cells.filter(used); if (!rows.length) { showToast("The logo is empty."); return; }
+    const top = cells.findIndex(used), bottom = cells.length - 1 - [...cells].reverse().findIndex(used);   // only the empty edges go; gaps inside stay
+    if (top < 0) { showToast("The logo is empty."); return; }
+    let rows = cells.slice(top, bottom + 1);
     let x0 = Infinity, x1 = -1; rows.forEach((r) => r.forEach((v, i) => { if (v >= 0) { x0 = Math.min(x0, i); x1 = Math.max(x1, i); } }));
     rows = rows.map((r) => r.slice(x0, x1 + 1));
     npFlowDone({ cells: rows, palette: palette.map((p) => ({ code: p.code, name: p.name, hex: p.hex })), rows: rows.length, cols: rows[0].length });
