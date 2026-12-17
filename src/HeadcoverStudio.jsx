@@ -18,6 +18,7 @@ import { putJob, deleteJob, listJobs, shareToken as shareToken_, isOffline } fro
 import { qrSvg } from "./headcoverStudio/qrcode";
 import NeedlepointAiModal, { NP_LAYER_CLIPBOARD } from "./headcoverStudio/NeedlepointAiModal";
 import NeedlepointLibraryModal from "./headcoverStudio/NeedlepointLibraryModal";
+import { openNpKit, buildNpDesign, NP_AUTO_BACKGROUNDS } from "./headcoverStudio/npAuto";
 import DmcChartModal from "./headcoverStudio/DmcChartModal";
 import NeedlepointLogoEditor, { toHeadcoverGrid, stitchedPng, chartPng } from "./headcoverStudio/NeedlepointLogoEditor";
 import "./HeadcoverStudio.css";
@@ -685,7 +686,10 @@ function HeadcoverStudioInner() {
   const [npDmc, setNpDmc] = useState(false);   // your DMC chart: edit the color under each DMC number
   const [npLib, setNpLib] = useState(false);   // the logo library (every customer's needlepoint logos)
   const [npHcEdit, setNpHcEdit] = useState(null);   // the headcover needlepoint logo being touched up: { start, title }
-  const [npHcLogo, setNpHcLogo] = useState(null);   // the needlepoint logo now on the headcovers: { cells, palette }
+  const [npHcLogo, setNpHcLogo] = useState(null);
+  const [npMake, setNpMake] = useState({ belt: false, fob: false });   // Design covers also makes belts / key fobs
+  const [npLogoFile, setNpLogoFile] = useState(null);   // their needlepoint logo, when it isn't the headcover logo: { file, url }
+  const npLogoRef = useRef(null);   // the needlepoint logo now on the headcovers: { cells, palette }
   const npHcOrig = useRef(null);                    // the club's own logo (canvas) from before it was swapped for stitches
   const designsLive = useRef([]);
   const [pickRole, setPickRole] = useState(null);     // role index being changed in the editor
@@ -1084,6 +1088,48 @@ function HeadcoverStudioInner() {
   // Design covers / Redesign / Create new ones. The batch has one place per product design + colorway.
   // A locked design keeps its place; every other place gets a design (a new combination of the picks
   // when "Create new ones" is pressed, falling back to the current one if no new combination exists).
+  /* Belts and key fobs with Design covers: the AI charts the needlepoint logo (their own, or the headcover logo)
+     once for belts and once for key fobs, then each stock background becomes its own design, drawn by the
+     Needlepoint Studio out of sight, in the session's colours. They are added after the headcovers. */
+  const makeNpOptions = async () => {
+    const want = [npMake.belt && "belt", npMake.fob && "key-fob"].filter(Boolean);
+    if (!want.length) return;
+    let close = () => {};
+    try {
+      setCustomBusy("Belts and key fobs: charting the needlepoint logo…");
+      let blob = npLogoFile ? npLogoFile.file : logoView ? await canvasToBlob(npHcOrig.current || logoView) : null;
+      if (!blob) throw new Error("Add the needlepoint logo first.");
+      blob = await vectorLogo(blob);
+      const [dmc, ...drafts] = await Promise.all([
+        axios.get(`${API_ROOT}/needlepoint/dmc`, { withCredentials: true }).then((r) => r.data.threads || []).catch(() => []),
+        ...want.map((product) => { const fd = new FormData(); fd.append("file", blob, blob.name || "logo.png"); fd.append("product", product);
+          return axios.post(`${API_ROOT}/needlepoint/ai-logo`, fd, { withCredentials: true, timeout: 240000 }).then((r) => (r.data.options || [])[0]); }),
+      ]);
+      if (!dmc.length) throw new Error("Your DMC thread chart is empty, so there are no threads to use. Add threads in the Needlepoint Studio first.");
+      setCustomBusy("Belts and key fobs: opening the Needlepoint Studio…");
+      const o = await openNpKit(API_ROOT, club.trim()); close = o.close;
+      const colors = slots.filter(Boolean).map((m) => m.hex);
+      const total = want.length * NP_AUTO_BACKGROUNDS.length; let n = 0, made = 0;
+      for (const [k, product] of want.entries()) {
+        const opt = drafts[k];
+        if (!opt) { showToast(`The AI didn't chart the logo for ${product === "belt" ? "belts" : "key fobs"}.`); continue; }
+        for (const bg of NP_AUTO_BACKGROUNDS) {
+          n++;
+          setCustomBusy(`Belts and key fobs: ${n} of ${total}…`);
+          try {
+            const { pkg, fileName } = await buildNpDesign(o.kit, { opt, product, bg, club: club.trim(), colors, threads: dmc });
+            const added = await addNeedlepointDesigns("Needlepoint Belt", [new File([JSON.stringify(pkg)], fileName, { type: "application/json" })], "", { quiet: true });
+            if (added && added.length) made++;
+          } catch (e) { console.warn("[HeadcoverStudio] needlepoint option", bg.id, e); }
+        }
+      }
+      if (made) showToast(`Added ${made} belt and key fob designs.`);
+    } catch (e) {
+      showToast((e.response && e.response.data && e.response.data.error) || e.message || "The belts and key fobs couldn't be made.");
+    } finally { close(); setCustomBusy(null); }
+  };
+  const designCovers = async () => { await buildBatch({ fresh: true }); makeNpOptions(); };
+
   const buildBatch = useCallback(async ({ fresh = false, next = false } = {}) => {
     const s = studioRef.current;
     if (!s || !s.hasLogo() || !slots.some(Boolean)) return;
@@ -2652,7 +2698,7 @@ function HeadcoverStudioInner() {
         if (e.key === "Delete") removeDesign(cur);
         return;
       }
-      if (e.key === "Enter" && canGo && tag !== "BUTTON") buildBatch({ fresh: true });
+      if (e.key === "Enter" && canGo && tag !== "BUTTON") designCovers();
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -4168,6 +4214,27 @@ function HeadcoverStudioInner() {
               onChange={(e) => { if (e.target.files[0]) loadCourse(e.target.files[0]); e.target.value = ""; }} />
           </div>
 
+          <div className="course">
+            <div className="small"><b>Belts and key fobs</b> · optional: Design covers also makes {NP_AUTO_BACKGROUNDS.length} of each, one on every stock background ({NP_AUTO_BACKGROUNDS.map((b) => b.name).join(", ")}), in your colors</div>
+            <div className="row">
+              <button className={npMake.belt ? "on" : ""} onClick={() => setNpMake((m) => ({ ...m, belt: !m.belt }))}>Belts</button>
+              <button className={npMake.fob ? "on" : ""} onClick={() => setNpMake((m) => ({ ...m, fob: !m.fob }))}>Key fobs</button>
+              <span style={{ flex: 1 }} />
+              {npLogoFile ? (<>
+                <img src={npLogoFile.url} alt="" className="coursePrev" onClick={() => npLogoRef.current?.click()} title="The needlepoint logo" />
+                <button onClick={() => npLogoRef.current?.click()}>Change</button>
+                <button onClick={() => { URL.revokeObjectURL(npLogoFile.url); setNpLogoFile(null); }}>Use the headcover logo</button>
+              </>) : (
+                <button onClick={() => npLogoRef.current?.click()} title="A simpler logo for needlepoint. Without one, the headcover logo is used.">Add needlepoint logo</button>
+              )}
+            </div>
+            {(npMake.belt || npMake.fob) && <div className="small">{npLogoFile ? "Uses the needlepoint logo." : "Uses the headcover logo."} The AI charts it first, so this adds a few minutes after the headcovers.</div>}
+            <input type="file" ref={npLogoRef} accept="image/*,.pdf,.ai,application/pdf" hidden
+              onChange={async (e) => { const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+                try { const png = await vectorLogo(f); if (npLogoFile) URL.revokeObjectURL(npLogoFile.url); setNpLogoFile({ file: png, url: URL.createObjectURL(png) }); setNpMake((m) => (m.belt || m.fob ? m : { belt: true, fob: true })); }
+                catch (er) { showToast(er.message); } }} />
+          </div>
+
           <h2><span className="n">2</span>Pick up to 4 materials</h2>
           <div className="slots">
             {slots.map((m, i) => (
@@ -4229,7 +4296,7 @@ function HeadcoverStudioInner() {
             </span>
           </div>
           <div className="row"><label><input type="checkbox" checked={quick} onChange={(e) => setQuick(e.target.checked)} /> Include quick styles (stand-in shapes)</label></div>
-          <button className="primary" disabled={!canGo || busy} onClick={() => buildBatch({ fresh: true })}>
+          <button className="primary" disabled={!canGo || busy} onClick={designCovers}>
             {designs.length ? "Redesign (keeps locked)" : "Design covers"} &nbsp;↵
           </button>
           {(!canGo || busy) && (

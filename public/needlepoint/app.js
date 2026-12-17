@@ -369,3 +369,5 @@ jspdf/dist/jspdf.es.min.js:
    * http://opensource.org/licenses/mit-license
    *)
 */
+
+;window.__jrNpKit={Ey,Js,GM,Cy,FE,sh,bs,withOutline:__jrWithOutline,busy:__jrBusy};
