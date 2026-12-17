@@ -1830,15 +1830,26 @@ export function createStudio({ materials, furs, templates, proofs }) {
       });
     } finally { Object.assign(LOGO, saved); ACTIVE = savedActive; }
   }
+  /* Gradient letters (Camo Text): instead of camo, each letter is one solid colour, stepping from the first colour
+     on the first letter to the second on the last, letter by letter (spaces don't count) */
+  const gradAt = (C, i) => {
+    const n = Math.max(1, (C._gn || 1) - 1), t = Math.max(0, Math.min(1, ((C._g0 || 0) + i) / n));
+    const a = parseInt(String(C.grad[0]).slice(1), 16), b = parseInt(String(C.grad[1]).slice(1), 16);
+    const m = (sh) => Math.round(((a >> sh) & 255) * (1 - t) + ((b >> sh) & 255) * t);
+    return `rgb(${m(16)},${m(8)},${m(0)})`;
+  };
   function drawCamoText(ctx, T, C, ppi) {
     if (T.camotext.spots) { T.camotext.spots.forEach((sp) => drawCamoText(ctx, { ...T, camotext: { ...T.camotext, ...sp, spots: null } }, C, ppi)); return; }   // e.g. blade: one word on each side
     if (T.camotext.taper) return drawCamoTaper(ctx, T, C, ppi);
     const B = T.camotext, txt = String((C.text && C.text.trim()) || camoWord(CLUB_NAME) || "CLUB").toUpperCase().trim() || "CLUB", chars = [...txt];
     const lines = B._line ? [txt] : camoLines(txt);
+    if (C.grad && C._gn == null) C = { ...C, _g0: 0, _gn: chars.filter((c) => c !== " ").length };   // the gradient runs over the whole name
     if (lines.length === 2) {   // two lines stacked across the panel, each a bit over half the one-line letter height
       const a = ((B.rot || 0) * Math.PI) / 180, nx = -Math.sin(a), ny = Math.cos(a), off = B.thick * 0.36;
+      let g0 = 0;
       lines.forEach((ln, j) => { const d = j ? off : -off;   // first line on the side the letter tops face
-        drawCamoText(ctx, { ...T, camotext: { ...B, _line: true, thick: B.thick * 0.6, cx: B.cx + nx * d, cy: B.cy + ny * d } }, { ...C, text: ln }, ppi); });
+        drawCamoText(ctx, { ...T, camotext: { ...B, _line: true, thick: B.thick * 0.6, cx: B.cx + nx * d, cy: B.cy + ny * d } }, { ...C, text: ln, _g0: g0 }, ppi);
+        g0 += [...ln].filter((c) => c !== " ").length; });
       return;
     }
     const L = makeCanvas(T.w, T.h), x = L.getContext("2d");
@@ -1862,10 +1873,12 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const fs = capPx * (100 / cap100); x.font = `${fs}px ${fam}`;
     const kf = (fs / 100) * wk, widths = ink.map((m) => m.w * kf), gap = gapK * capPx, total = lenAt(capPx), px = -total / 2;
     const glyph = (c, q, stroke, i) => { x.save(); x.translate(q + ink[i].l * kf, capPx / 2); x.scale(wk, 1); if (stroke) x.strokeText(c, 0, 0); else x.fillText(c, 0, 0); x.restore(); };
-    const each = (stroke) => { let q = px; chars.forEach((c, i) => { if (c !== " ") glyph(c, q, stroke, i); q += widths[i] + gap + (c === " " ? WORD_GAP * capPx : 0); }); };
-    x.fillStyle = "#000"; each(false);
+    const each = (stroke, colour) => { let q = px, n = 0; chars.forEach((c, i) => { if (c !== " ") { if (colour) x.fillStyle = colour(n++); glyph(c, q, stroke, i); } q += widths[i] + gap + (c === " " ? WORD_GAP * capPx : 0); }); };
+    if (C.grad) each(false, (n) => gradAt(C, n));
+    else { x.fillStyle = "#000"; each(false); }
     x.globalCompositeOperation = "source-in";
-    if (C.fill && C.fill !== "camo") fillLetters(x, C, -total / 2, -capPx / 2, total, capPx, ppi);   // Flag Text: the flag inside the letters, laid along the word
+    if (C.grad) { /* solid letters already */ }
+    else if (C.fill && C.fill !== "camo") fillLetters(x, C, -total / 2, -capPx / 2, total, capPx, ppi);   // Flag Text: the flag inside the letters, laid along the word
     else {
     const tile = camoTileIn(T.camoTile, C.colors), seed = C.seed || 0, [cx0, cy0, cw, ch] = B.camo || [0, 0, T.w, T.h];
     x.save(); x.setTransform(1, 0, 0, 1, 0, 0);
@@ -1915,18 +1928,21 @@ export function createStudio({ materials, furs, templates, proofs }) {
     }
     const off = (half - R.end) / 2;   // centre what is left over
     const wk = wk0 * sig * (C.wide || 1);
-    const each = (stroke) => R.G.forEach((g) => {
+    if (C.grad && C._gn == null) C = { ...C, _g0: 0, _gn: chars.filter((c) => c !== " ").length };
+    const each = (stroke, colour) => { let n = 0; R.G.forEach((g) => {
+      if (g.c === " ") return;
       const fs = g.cp * (100 / cap100), kf = (fs / 100) * wk;
+      if (colour) x.fillStyle = colour(n++);
       x.save(); x.font = `${fs}px ${fam}`; x.translate(g.p + off + ink[g.i].l * kf, g.cp / 2); x.scale(wk, 1);
       if (stroke) x.strokeText(g.c, 0, 0); else x.fillText(g.c, 0, 0); x.restore();
-    });
-    x.fillStyle = "#000"; each(false);
+    }); };
+    if (C.grad) each(false, (n) => gradAt(C, n)); else { x.fillStyle = "#000"; each(false); }
     x.globalCompositeOperation = "source-in";
-    const tile = camoTileIn(T.camoTile, C.colors), seed = C.seed || 0, k = C.camoScale || 1, big = Math.max(t0, t1) * 1.3;
+    const tile = C.grad ? null : camoTileIn(T.camoTile, C.colors), seed = C.seed || 0, k = C.camoScale || 1, big = Math.max(t0, t1) * 1.3;
     x.save(); x.rotate((-(B.rot || 0) * Math.PI) / 180);   // camo stays upright on the flat, like the other panels
     if (seed & 1) x.scale(-1, 1); if (seed & 2) x.scale(1, -1);
     const vert = Math.abs(Math.sin(((B.rot || 0) * Math.PI) / 180)) > 0.7, cw = vert ? big : B.len * 1.1, ch = vert ? B.len * 1.1 : big;
-    x.drawImage(tile, (-cw / 2) * k, (-ch / 2) * k, cw * k, ch * k); x.restore();
+    if (tile) x.drawImage(tile, (-cw / 2) * k, (-ch / 2) * k, cw * k, ch * k); x.restore();
     x.globalCompositeOperation = "destination-over";
     x.lineJoin = "miter"; x.lineWidth = (2 * Math.max(0.6, ppi * (C.outlineW == null ? 0.06 : C.outlineW))) / wk; x.strokeStyle = C.outline;
     each(true);
@@ -3531,7 +3547,9 @@ export function createStudio({ materials, furs, templates, proofs }) {
       }
       case "logoscatter": mats = [r[0], r[0], r[0], r[0]]; break;
       case "patch": mats = [r[0], r[0], r[0], r[0]]; patch = { ...PATCH_DEFAULT, ...(spec.patch || {}), bottom: r[1], top: r[2], engrave: (spec.patch && spec.patch.engrave) || PATCH_ENGRAVE }; break;
-      case "camotext": mats = [r[0], r[0], r[0], r[0]]; camotext = { ...CAMOTEXT_DEFAULT, ...(spec.camotext || {}), colors: [r[1].hex, r[2].hex, r[0].hex], outline: r[3].hex }; break;
+      case "camotext": mats = [r[0], r[0], r[0], r[0]]; camotext = { ...CAMOTEXT_DEFAULT, ...(spec.camotext || {}), colors: [r[1].hex, r[2].hex, r[0].hex], outline: r[3].hex };
+        if (camotext.gradient) camotext.grad = [r[1].hex, r[2].hex];   // gradient letters: Camo 1 on the first letter to Camo 2 on the last
+        break;
       case "painted": mats = [r[0], r[0], r[0], r[0]];
         { const P = { ...PAINT_DEFAULT, ...(spec.paint || {}) }; if (photoOf(P).src) paint = { ...P, img: await paintedCourse(P) }; }
         break;

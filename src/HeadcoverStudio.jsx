@@ -3847,9 +3847,16 @@ function HeadcoverStudioInner() {
                         {sl("Letter size", "size", 0.6, 1.2, 0.02, (v) => `${Math.round(v * 100)}%`)}
                         {sl("Letter width", "wide", 0.7, 1.4, 0.02, (v) => `${Math.round(v * 100)}%`)}
                         {sl("Letter spacing", "spacing", 0, 0.3, 0.01, (v) => v.toFixed(2))}
-                        {isCamo && sl("Camo size", "camoScale", 1, 3, 0.05, (v) => `${Math.round(v * 100)}%`)}
+                        {isCamo && (
+                          <div className="lines" style={{ margin: "4px 0" }}>
+                            <button className={!C.gradient ? "on" : ""} onClick={() => setCamoText({ gradient: undefined })}>Camo letters</button>
+                            <button className={C.gradient ? "on" : ""} onClick={() => setCamoText({ gradient: true })} title="Each letter one solid colour, stepping from Camo 1 on the first letter to Camo 2 on the last">Gradient letters</button>
+                          </div>
+                        )}
+                        {isCamo && C.gradient && <div className="small">First letter in Camo 1, last letter in Camo 2, each letter in between a step along. Pick the two colors below.</div>}
+                        {isCamo && !C.gradient && sl("Camo size", "camoScale", 1, 3, 0.05, (v) => `${Math.round(v * 100)}%`)}
                         {sl("Outline width", "outlineW", 0, 0.12, 0.01, (v) => `${v.toFixed(2)}"`)}
-                        {isCamo && <button className="ghost" onClick={() => setCamoText({ seed: ((C.seed || 0) + 1) % 4 })}>Flip camo</button>}
+                        {isCamo && !C.gradient && <button className="ghost" onClick={() => setCamoText({ seed: ((C.seed || 0) + 1) % 4 })}>Flip camo</button>}
                       </div>
                     );
                   })()}
