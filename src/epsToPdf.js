@@ -55,3 +55,20 @@ export async function epsToPdf(blob) {
   const name = (blob.name || "logo.eps").replace(/\.(eps|epsf|ps|ai)$/i, "") + ".pdf";
   return new File([out], name, { type: "application/pdf" });
 }
+
+/* Any logo file → a picture the browser can use: EPS is made into a PDF here, then PDF / Illustrator files are read on
+   the server (clear background, cut down to the artwork). Ordinary pictures come back as they are. */
+export async function logoAsPicture(blob, apiRoot, axios) {
+  const head = new Uint8Array(await blob.slice(0, 1024).arrayBuffer()), txt = String.fromCharCode(...head);
+  const binEps = head[0] === 0xc5 && head[1] === 0xd0 && head[2] === 0xd3 && head[3] === 0xc6;
+  const named = /\.(pdf|ai|eps|epsf)$/i.test(blob.name || "");
+  if (!named && !txt.startsWith("%PDF") && !txt.startsWith("%!PS") && !binEps) return blob;   // an ordinary picture
+  const pdf = (await isEpsBlob(blob)) ? await epsToPdf(blob) : blob;
+  const fd = new FormData(); fd.append("file", pdf, pdf.name || "logo.pdf"); fd.append("logo", "1");
+  try {
+    const r = await axios.post(`${apiRoot}/headcover-studio/pdf-pages`, fd, { withCredentials: true, timeout: 120000 });
+    const pg = (r.data.pages || [])[0]; if (!pg) throw new Error("That file has no pages.");
+    const png = await (await fetch(pg.png)).blob();
+    return new File([png], (blob.name || "logo").replace(/\.(pdf|ai|eps|epsf)$/i, "") + ".png", { type: "image/png" });
+  } catch (e) { throw new Error((e.response && e.response.data && e.response.data.error) || e.message || "That file couldn't be read."); }
+}

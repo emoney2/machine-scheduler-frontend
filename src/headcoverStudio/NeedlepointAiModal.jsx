@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import NumberThreads, { useMyDmcChart } from "./NumberThreads";
+import { logoAsPicture } from "../epsToPdf";
 
 /* Logo to needlepoint: the AI charts the logo on a blank stitch grid (3 drafts, about a penny each), the server
    snaps every square to the grid, and colors close to a thread on the shop's own DMC chart come pre-numbered.
@@ -141,6 +142,7 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [reading, setReading] = useState(false);   // an EPS / PDF / AI logo being made into a picture
   const [drafts, setDrafts] = useState(null);
   const [src, setSrc] = useState(null);       // the logo as a canvas
   const [parts, setParts] = useState([]);     // its separate pieces, when it has more than one
@@ -254,9 +256,19 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
         <div className="row" style={{ gap: 12, alignItems: "center", flexWrap: "wrap" }}>
           <div className="npai-logo">{preview ? <img src={preview} alt="" /> : <span className="small">No logo yet</span>}</div>
           <div>
-            <label className="filebtn">{file || logoCanvas ? "Use a different logo…" : "Add a logo…"}
-              <input type="file" accept="image/*" style={{ display: "none" }}
-                onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) { setFile(f); setDrafts(null); } }} />
+            <label className="filebtn">{reading ? "Reading the logo…" : file || logoCanvas ? "Use a different logo…" : "Add a logo…"}
+              <input type="file" accept="image/*,.eps,.pdf,.ai,application/pdf,application/postscript" style={{ display: "none" }} disabled={busy || reading}
+                onChange={async (e) => {
+                  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+                  setErr("");
+                  try {   // EPS, PDF and Illustrator logos are made into a picture first
+                    const vec = /\.(eps|epsf|pdf|ai)$/i.test(f.name || "") || /postscript|pdf|illustrator/i.test(f.type || "");
+                    if (vec) setReading(true);
+                    const pic = await logoAsPicture(f, apiRoot, axios);
+                    setFile(pic); setDrafts(null);
+                  } catch (x) { setErr(x.message || "That logo couldn't be read."); }
+                  finally { setReading(false); }
+                }} />
             </label>
             {file && logoCanvas && <button className="ghost" style={{ marginLeft: 6 }} onClick={() => { setFile(null); setDrafts(null); }}>Use the session's logo</button>}
           </div>
@@ -301,7 +313,7 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
         )}
         {err && <div className="small" style={{ color: "#b91c1c", margin: "8px 0" }}>{err}</div>}
         <div className="row" style={{ gap: 8, marginTop: 12 }}>
-          <button className="primary" disabled={busy} onClick={make}>{busy ? "Charting… (about 20 seconds)" : drafts ? "Make 3 new drafts" : "Make 3 drafts"}</button>
+          <button className="primary" disabled={busy || reading} onClick={make}>{busy ? "Charting… (about 20 seconds)" : drafts ? "Make 3 new drafts" : "Make 3 drafts"}</button>
           <button onClick={onClose} disabled={busy}>Cancel</button>
         </div>
       </div>
