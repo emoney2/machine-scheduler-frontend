@@ -1955,7 +1955,7 @@ function HeadcoverStudioInner() {
     npPkgOf(curNp).then((pkg) => live && setNpAdj({ id: curNp.pkg, info: npInfo(pkg) }))
       .catch(() => live && setNpAdj({ id: curNp.pkg, err: "This design's Studio file couldn't be loaded." }));
     return () => { live = false; };
-  }, [editing, curNp && curNp.pkg]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [editing, curNp && curNp.pkg]);
   const npApply = async (change, what) => {
     const np = curNp, d = cur; if (!np || !d) return;
     setNpPick(null);
