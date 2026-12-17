@@ -1090,7 +1090,8 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const v = parseInt(String(B.fill || "#ffffff").replace("#", "").padEnd(6, "0").slice(0, 6), 16), fr = (v >> 16) & 255, fg = (v >> 8) & 255, fb = v & 255;
     const id = x.createImageData(W, H), o = id.data;
     for (let i = 0; i < W * H; i++) {
-      const a = Math.max(0, Math.min(1, E[i] - g / 2 + 0.5)); if (!a) continue;
+      // also under the logo itself, so fill and outline join with no seam between them
+      const a = Math.max(0, Math.min(1, E[i] - g / 2 + 0.5), d[i * 4 + 3] / 255); if (!a) continue;
       o[i * 4] = fr; o[i * 4 + 1] = fg; o[i * 4 + 2] = fb; o[i * 4 + 3] = Math.round(255 * a);
     }
     x.clearRect(0, 0, W, H); x.putImageData(id, 0, 0);
@@ -1111,8 +1112,12 @@ export function createStudio({ materials, furs, templates, proofs }) {
     // no automatic outline: a logo only gets a stroke when one is set for that design in Edit (Logo outline)
     let draw = img, dx = x, dy = y;
     if (STROKE && STROKE.width > 0) { const k = stroked(img, STROKE.color, STROKE.width * PPI); draw = k.img; dx = x - k.pad; dy = y - k.pad; }
+    if (PATCHBG && !opts.noPatch) {   // fill and logo become one piece first, so the only shadow is round the outside
+      const b = patchBacking(img, w, h, PATCHBG, PPI), p = Math.max(b.pad, x - dx), c = makeCanvas(Math.ceil(w + 2 * p), Math.ceil(h + 2 * p)), q = c.getContext("2d");
+      q.drawImage(b.img, p - b.pad, p - b.pad, w + 2 * b.pad, h + 2 * b.pad); q.drawImage(draw, p + dx - x, p + dy - y);
+      draw = c; dx = x - p; dy = y - p;
+    }
     if (!opts.flat) { ctx.shadowColor = "rgba(0,0,0,.5)"; ctx.shadowBlur = pxk(3); ctx.shadowOffsetX = pxk(1.2); ctx.shadowOffsetY = pxk(2.2); }
-    if (PATCHBG && !opts.noPatch) { const b = patchBacking(img, w, h, PATCHBG, PPI); ctx.drawImage(b.img, x - b.pad, y - b.pad, w + 2 * b.pad, h + 2 * b.pad); }
     ctx.drawImage(draw, dx, dy);
     if (opts.zigzag) { ctx.shadowColor = "transparent"; drawZigzag(ctx, img, w, h, opts.zigzag, PPI, [Math.round(w), Math.round(h), tint ? tint.hex || tint : ""].join(":")); }
     ctx.restore();
