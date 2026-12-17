@@ -138,3 +138,103 @@ export async function buildNpDesign(kit, { opt, product, bg, club, colors, threa
   const pkg = await kit.GM(doc, layers, base, fileName);
   return { pkg, fileName };
 }
+
+/* ---- Adjusting a belt or key fob from the side panel: each change remakes the saved Studio file ---- */
+
+export const NP_COMBOS = [
+  ["caramel-silver", "Caramel · silver"], ["caramel-brass", "Caramel · brass"], ["london-tan-silver", "London tan · silver"],
+  ["tan-brass", "London tan · brass"], ["red-brown-silver", "Red brown · silver"], ["red-brown-brass", "Red brown · brass"],
+  ["brown-silver", "Dark brown · silver"], ["brown-brass", "Dark brown · brass"], ["black-silver", "Black · silver"], ["black-brass", "Black · brass"],
+];
+
+const isLogo = (l) => l && l.kind === "logo" && l.logo && Array.isArray(l.logo.sourceCells);
+
+/** Which palette entries the background uses and which the logo uses: { bg: [i], logo: [i], palette, combo, outline, product } */
+export function npInfo(pkg) {
+  const d = pkg.document || {}, bg = new Set(), logo = new Set();
+  (pkg.baseCells || []).forEach((r) => r.forEach((v) => { if (v >= 0) bg.add(v); }));
+  ((d.background && d.background.paletteIndexes) || []).forEach((v) => bg.add(v));
+  (pkg.layers || []).filter(isLogo).forEach((l) => {
+    l.logo.sourceCells.forEach((r) => r.forEach((v) => { if (v >= 0) logo.add(v); }));
+  });
+  const logos = (pkg.layers || []).filter(isLogo);
+  return { bg: [...bg].sort((a, b) => a - b), logo: [...logo].sort((a, b) => a - b), palette: d.palette || [],
+    combo: (d.preview && d.preview.materialComboId) || "caramel-silver", product: (d.preview && d.preview.productType) || "belt",
+    outline: logos.some((l) => l.logo.borderEnabled), oneLogo: logos.length === 1 };
+}
+
+// every palette reference in the file, so entries can be swapped, merged and the unused ones dropped
+function remapAll(pkg, f) {
+  const d = pkg.document;
+  if (pkg.baseCells) pkg.baseCells = pkg.baseCells.map((r) => r.map((v) => (v >= 0 ? f(v, "bg") : v)));
+  if (d.background && d.background.paletteIndexes) d.background.paletteIndexes = d.background.paletteIndexes.map((v) => f(v, "bg"));
+  (pkg.layers || []).forEach((l) => {
+    if (isLogo(l)) {
+      l.logo.sourceCells = l.logo.sourceCells.map((r) => r.map((v) => (v >= 0 ? f(v, "logo") : v)));
+      if (l.logo.borderEnabled && l.logo.borderColor >= 0) l.logo.borderColor = f(l.logo.borderColor, "logo");
+    } else if (Array.isArray(l.cells)) l.cells = l.cells.map((r) => r.map((v) => (v >= 0 ? f(v, "other") : v)));
+  });
+}
+function compact(pkg) {
+  const used = new Set(); remapAll(pkg, (v) => { used.add(v); return v; });
+  const keep = [...used].sort((a, b) => a - b), to = new Map(keep.map((v, i) => [v, i]));
+  pkg.document.palette = keep.map((v) => pkg.document.palette[v]);
+  remapAll(pkg, (v) => to.get(v));
+}
+function paletteAt(pkg, t) {
+  const pal = pkg.document.palette, key = String(t.code).toUpperCase();
+  const i = pal.findIndex((p) => String(p.code).toUpperCase() === key);
+  if (i >= 0) return i;
+  pal.push({ id: uid(), code: String(t.code), name: t.name, hex: t.hex, provenance: "DMC thread", resolved: true });
+  return pal.length - 1;
+}
+
+/**
+ * Remake a saved belt or key fob with one change:
+ *   { bg }                          another stock background (the logo kept as it is)
+ *   { thread: { role, index, t } }  role "bg" | "logo": palette entry index becomes thread t, for that part only
+ *   { combo }                       leather and hardware
+ *   { outline: true | false }       a one stitch outline round the logo
+ * ctx: { club, colors, threads }. Returns { pkg, fileName }.
+ */
+export async function npRemake(kit, pkg0, change, ctx) {
+  const pkg = JSON.parse(JSON.stringify(pkg0)), d = pkg.document;
+  delete pkg.order;
+  const product = (d.preview && d.preview.productType) === "key-fob" ? "key-fob" : "belt";
+  const combo = (d.preview && d.preview.materialComboId) || "caramel-silver";
+  const fileName0 = `${(d.name || "Needlepoint").replace(/[\\/:*?"<>|]+/g, " ")}.jrneedlepoint.json`;
+  if (change.bg) {
+    const L = (pkg.layers || []).find(isLogo); if (!L) throw new Error("This design has no logo layer to move onto another background.");
+    const used = new Set(); L.logo.sourceCells.forEach((r) => r.forEach((v) => { if (v >= 0) used.add(v); }));
+    const ids = [...used], to = new Map(ids.map((v, i) => [v, i]));
+    const opt = { cells: L.logo.sourceCells.map((r) => r.map((v) => (v >= 0 ? to.get(v) : -1))), rows: L.logo.sourceCells.length, cols: L.logo.sourceCells[0].length,
+      palette: ids.map((v) => d.palette[v]).map((p) => ({ code: p.code, name: p.name, hex: p.hex })) };
+    const r = await buildNpDesign(kit, { opt, product, bg: change.bg, club: ctx.club, colors: ctx.colors, threads: ctx.threads });
+    return npRemake(kit, r.pkg, { combo }, ctx);   // the same leather and hardware as before
+  }
+  if (change.thread) {
+    const { role, index, t } = change.thread, ni = paletteAt(pkg, t);
+    remapAll(pkg, (v, r) => (v === index && r === role ? ni : v));
+    compact(pkg);
+  }
+  if (change.combo) {
+    const m = kit.pd(product, change.combo);
+    d.preview = { ...d.preview, materialComboId: m.id, leather: m.leather, buckle: m.buckle };
+  }
+  if (change.outline !== undefined) {
+    (pkg.layers || []).filter(isLogo).forEach((l) => {
+      if (!change.outline) { l.logo = { ...l.logo, borderEnabled: false }; return; }
+      // white on a dark background, black on a light one
+      const bgI = (d.background && d.background.paletteIndexes && d.background.paletteIndexes[0]) ?? 0;
+      const dark = lum((d.palette[bgI] || {}).hex || "#808080") < 0.5;
+      const t = dark ? (ctx.threads.find((q) => /^blanc$/i.test(q.code)) || WHITE) : (ctx.threads.find((q) => q.code === "310") || BLACK);
+      l.logo = { ...l.logo, borderEnabled: true, borderWidth: 1, borderColor: paletteAt(pkg, t) };
+    });
+    compact(pkg);
+  }
+  if (!pkg.baseCells) pkg.baseCells = d.cells;   // a file saved without its background on its own
+  d.cells = kit.Js(pkg.baseCells, pkg.layers);
+  d.updatedAt = new Date().toISOString();
+  const out = await kit.GM(d, pkg.layers, pkg.baseCells, fileName0);
+  return { pkg: out, fileName: fileName0 };
+}

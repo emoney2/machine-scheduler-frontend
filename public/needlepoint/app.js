@@ -370,4 +370,4 @@ jspdf/dist/jspdf.es.min.js:
    *)
 */
 
-;window.__jrNpKit={Ey,Js,GM,Cy,FE,sh,bs,pd,withOutline:__jrWithOutline,busy:__jrBusy};
+;window.__jrNpKit={Ey,Js,GM,Cy,FE,sh,bs,pd,Fv,withOutline:__jrWithOutline,busy:__jrBusy};

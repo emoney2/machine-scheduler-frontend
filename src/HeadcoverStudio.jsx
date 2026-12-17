@@ -18,7 +18,8 @@ import { putJob, deleteJob, listJobs, shareToken as shareToken_, isOffline } fro
 import { qrSvg } from "./headcoverStudio/qrcode";
 import NeedlepointAiModal, { NP_LAYER_CLIPBOARD } from "./headcoverStudio/NeedlepointAiModal";
 import NeedlepointLibraryModal from "./headcoverStudio/NeedlepointLibraryModal";
-import { openNpKit, buildNpDesign, NP_AUTO_BACKGROUNDS } from "./headcoverStudio/npAuto";
+import { openNpKit, buildNpDesign, NP_AUTO_BACKGROUNDS, npInfo, npRemake, NP_COMBOS } from "./headcoverStudio/npAuto";
+import { useMyDmcChart } from "./headcoverStudio/NumberThreads";
 import DmcChartModal from "./headcoverStudio/DmcChartModal";
 import NeedlepointLogoEditor, { toHeadcoverGrid, stitchedPng, chartPng } from "./headcoverStudio/NeedlepointLogoEditor";
 import "./HeadcoverStudio.css";
@@ -1731,7 +1732,7 @@ function HeadcoverStudioInner() {
       const r = await S.renderSpec(spec, optsFor(spec));
       if (r) Object.assign(d, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200), outside: r.outside });
       added.push(d);
-      if (was >= 0) setDesigns((p) => { const at = p.findIndex((x) => x.uid === d.uid); if (at < 0) return [...p, d]; setIdx(at); return p.map((x, i) => (i === at ? d : x)); });
+      if (was >= 0) setDesigns((p) => { const at = p.findIndex((x) => x.uid === d.uid); if (at < 0) return [...p, d]; setIdx(at); return p.map((x, i) => (i === at ? { ...x, ...d } : x)); });   // its letter, order and notes stay
       else if (opts.together) fresh.push(d);
       else setDesigns((p) => { if (added.length === 1) setIdx(p.length); return [...p, d]; });
       queueArtUpload(d.uid, pc.file, !pv);
@@ -1739,7 +1740,7 @@ function HeadcoverStudioInner() {
     if (fresh.length) setDesigns((p) => [...p, ...fresh]);
     setCustomBusy(null);
     if (!added.length) return added;
-    setView("review"); setCustomOpen(false); setPickRole(null); setEditing(false);
+    if (!opts.stay) { setView("review"); setCustomOpen(false); setPickRole(null); setEditing(false); }   // stay: changed from the side panel, which stays open
     if (opts.quiet) return added;
     showToast(added.length === 1 ? `Added ${added[0].spec.design}.` : `Added ${added.length} needlepoint designs, one per page.`);
   };
@@ -1929,12 +1930,115 @@ function HeadcoverStudioInner() {
     } catch (e) { showToast(e.message || "That art couldn't be added."); }
     finally { setCustomBusy(null); }
   };
+  /* Adjusting a belt or key fob in the side panel (background, threads, leather, outline): its saved Studio file is
+     remade by the Needlepoint Studio out of sight and put back in the same place on the strip */
+  const npPkgs = useRef(new Map());   // Studio files already loaded, by Drive file id
+  const npKitP = useRef(null);
+  useEffect(() => () => { if (npKitP.current) npKitP.current.then((o) => o.close()).catch(() => {}); }, []);
+  const [npAdj, setNpAdj] = useState(null);   // { id, info } for the design in the panel, or { id, err }
+  const [npPick, setNpPick] = useState(null);   // { role, index } while picking a thread
+  const [npQ, setNpQ] = useState("");
+  const [npChart] = useMyDmcChart(API_ROOT);
+  const npKit = () => { if (!npKitP.current) npKitP.current = openNpKit(API_ROOT, club.trim()).catch((e) => { npKitP.current = null; throw e; }); return npKitP.current; };
+  const npPkgOf = async (np) => {
+    if (npPkgs.current.has(np.pkg)) return npPkgs.current.get(np.pkg);
+    const r = await axios.get(`${API_ROOT}/headcover-studio/needlepoint-package/${np.pkg}/package`, { responseType: "text", withCredentials: true, timeout: 120000 });
+    const pkg = typeof r.data === "string" ? JSON.parse(r.data) : r.data;
+    npPkgs.current.set(np.pkg, pkg); return pkg;
+  };
+  const curNp = cur && cur.spec.kind === "custom" && cur.spec.custom && cur.spec.custom.np && cur.spec.custom.np.pkg ? cur.spec.custom.np : null;
+  useEffect(() => {
+    setNpPick(null);
+    if (!editing || !curNp) return undefined;
+    let live = true;
+    if (!npAdj || npAdj.id !== curNp.pkg) setNpAdj({ id: curNp.pkg, loading: true });
+    npPkgOf(curNp).then((pkg) => live && setNpAdj({ id: curNp.pkg, info: npInfo(pkg) }))
+      .catch(() => live && setNpAdj({ id: curNp.pkg, err: "This design's Studio file couldn't be loaded." }));
+    return () => { live = false; };
+  }, [editing, curNp && curNp.pkg]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const npApply = async (change, what) => {
+    const np = curNp, d = cur; if (!np || !d) return;
+    setNpPick(null);
+    try {
+      setCustomBusy(`${what}…`);
+      const [o, pkg] = await Promise.all([npKit(), npPkgOf(np)]);
+      const threads = (npChart && npChart.threads) || [];
+      const { pkg: out, fileName } = await npRemake(o.kit, pkg, change, { club: club.trim(), colors: slots.filter(Boolean).map((m) => m.hex), threads });
+      const added = await addNeedlepointDesigns(d.spec.product, [new File([JSON.stringify(out)], fileName, { type: "application/json" })], "", { quiet: true, path: np.path, stay: true });
+      const nnp = added && added[0] && added[0].spec.custom && added[0].spec.custom.np;
+      if (!nnp) throw new Error("That change didn't save. Try again.");
+      npPkgs.current.set(nnp.pkg, out);
+      setNpAdj({ id: nnp.pkg, info: npInfo(out) });
+    } catch (e) { showToast((e.response && e.response.data && e.response.data.error) || e.message || "That change didn't go through."); }
+    finally { setCustomBusy(null); }
+  };
+  const npAdjust = () => {
+    if (!curNp) return null;
+    if (!npAdj || npAdj.id !== curNp.pkg || npAdj.loading) return <div className="small" style={{ margin: "8px 0" }}>Loading the design…</div>;
+    if (npAdj.err) return <div className="small" style={{ margin: "8px 0", color: "#b91c1c" }}>{npAdj.err}</div>;
+    const I = npAdj.info, busy = !!customBusy;
+    const sw = (role, i) => {
+      const t = I.palette[i] || {}, on = npPick && npPick.role === role && npPick.index === i;
+      return (
+        <button key={`${role}${i}`} className={"npsw" + (on ? " on" : "")} disabled={busy} title={`DMC ${t.code} ${t.name}: click to change`}
+          onClick={() => { setNpQ(""); setNpPick(on ? null : { role, index: i }); }}
+          style={{ display: "flex", alignItems: "center", gap: 6, padding: "3px 8px" }}>
+          <span style={{ width: 16, height: 16, borderRadius: 3, background: t.hex || "#ccc", border: "1px solid #0003", flex: "none" }} />
+          <span className="small">{t.code}</span>
+        </button>
+      );
+    };
+    const list = ((npChart && npChart.threads) || []).filter((t) => { const q = npQ.trim().toLowerCase(); return !q || String(t.code).toLowerCase().startsWith(q) || (t.name || "").toLowerCase().includes(q); }).slice(0, 80);
+    return (
+      <div style={{ margin: "8px 0 10px", display: "grid", gap: 8 }}>
+        {I.oneLogo && <div>
+          <div className="small" style={{ fontWeight: 700, marginBottom: 4 }}>Background</div>
+          <div className="lines" style={{ flexWrap: "wrap" }}>
+            {NP_AUTO_BACKGROUNDS.map((b) => <button key={b.id} disabled={busy} onClick={() => npApply({ bg: b }, `Changing to ${b.name}`)}>{b.name}</button>)}
+          </div>
+        </div>}
+        {I.bg.length > 0 && <div>
+          <div className="small" style={{ fontWeight: 700, marginBottom: 4 }}>Background threads</div>
+          <div className="lines" style={{ flexWrap: "wrap" }}>{I.bg.map((i) => sw("bg", i))}</div>
+        </div>}
+        {I.logo.length > 0 && <div>
+          <div className="small" style={{ fontWeight: 700, marginBottom: 4 }}>Logo threads</div>
+          <div className="lines" style={{ flexWrap: "wrap" }}>{I.logo.map((i) => sw("logo", i))}</div>
+        </div>}
+        {npPick && (
+          <div className="nplogo-pick">
+            <input autoFocus value={npQ} onChange={(e) => setNpQ(e.target.value)} placeholder={`New thread for DMC ${(I.palette[npPick.index] || {}).code}: number or color name`} />
+            <div className="nplogo-pick-list">
+              {!npChart && <div className="small">Loading threads…</div>}
+              {npChart && !list.length && <div className="small" style={{ gridColumn: "1 / -1" }}>No thread on your chart matches.</div>}
+              {list.map((t) => (
+                <button key={t.code} title={`DMC ${t.code} ${t.name}`} onClick={() => npApply({ thread: { ...npPick, t } }, `Changing to DMC ${t.code}`)}>
+                  <span className="sw" style={{ background: t.hex }} /><span className="small">{t.code}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        <div>
+          <div className="small" style={{ fontWeight: 700, marginBottom: 4 }}>Leather and hardware</div>
+          <select value={I.combo} disabled={busy} onChange={(e) => npApply({ combo: e.target.value }, "Changing the leather")} style={{ width: "100%" }}>
+            {NP_COMBOS.filter(([id]) => I.product !== "key-fob" || /silver$/.test(id)).map(([id, l]) => <option key={id} value={id}>{l}</option>)}
+          </select>
+        </div>
+        <label className="small" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <input type="checkbox" checked={I.outline} disabled={busy} onChange={(e) => npApply({ outline: e.target.checked }, e.target.checked ? "Adding an outline" : "Taking the outline off")} />
+          Outline round the logo (white on a dark background, black on a light one)
+        </label>
+      </div>
+    );
+  };
   const customEditor = () => {
     if (S.isNeedlepoint(cur.spec.product)) {
       const C = cur.spec.custom || {};
       return (
         <div className="patctl">
           <div className="small">Needlepoint · {(C.np && C.np.file) || C.file || "uploaded file"}{C.np && C.np.size ? ` · ${C.np.size} stitches` : C.w ? ` · ${C.w}×${C.h}px` : ""}</div>
+          {C.np && npAdjust()}
           {C.np && (
             <div className="small" style={{ margin: "6px 0" }}>
               {[C.np.customer, C.np.leather && `Leather: ${C.np.leather}`, C.np.buckle && `Buckle: ${C.np.buckle}`].filter(Boolean).join(" · ")}
