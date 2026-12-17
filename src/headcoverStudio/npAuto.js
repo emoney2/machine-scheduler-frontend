@@ -189,7 +189,7 @@ export function npInfo(pkg) {
     combo: (d.preview && d.preview.materialComboId) || "caramel-silver",
     gap: logos[0] && logos[0].repeatAcrossBelt ? (logos[0].repeatGap ?? 12) : null,
     y: logos[0] ? logos[0].logo.y || 0 : null, room: logos[0] ? Math.max(0, (d.height || 0) - (logos[0].logo.height || logos[0].logo.sourceCells.length)) : 0, product: (d.preview && d.preview.productType) || "belt",
-    outline: logos.some((l) => l.logo.borderEnabled),
+    outline: logos.some((l) => l.logo.borderEnabled), rotation: logos[0] ? logos[0].logo.rotation || 0 : 0,
     outlineAt: (logos.find((l) => l.logo.borderEnabled) || { logo: {} }).logo.borderColor ?? null, oneLogo: logos.length === 1 };
 }
 
@@ -262,6 +262,21 @@ export async function npRemake(kit, pkg0, change, ctx) {
         l.logo = { ...l.logo, y: Math.max(0, Math.min(Math.max(0, H - h), (l.logo.y || 0) + change.dy)) };
       }
     });
+  }
+  if (change.rotate) {   // a quarter turn; the logo keeps every stitch (its height follows the turn) and is centred again
+    const L = (pkg.layers || []).find(isLogo);
+    if (L) {
+      const rot = (((L.logo.rotation || 0) + change.rotate) % 360 + 360) % 360, R = L.logo.sourceCells.length, C = L.logo.sourceCells[0].length;
+      L.logo = { ...L.logo, rotation: rot, height: rot % 180 === 0 ? R : C };
+      const base = pkg.baseCells || d.cells, W = d.width, H = d.height;
+      const without = kit.Js(base, pkg.layers.filter((l) => l !== L)), withL = kit.Js(base, pkg.layers);
+      let x0 = W, x1 = -1, y0 = H, y1 = -1;
+      withL.forEach((r, y) => r.forEach((v, x) => { if (v !== without[y][x]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } }));
+      if (x1 >= 0) {
+        const dy = Math.floor((H - (y1 - y0 + 1)) / 2) - y0, dx = product === "key-fob" ? Math.floor((W - (x1 - x0 + 1)) / 2) - x0 : 0;
+        L.logo = { ...L.logo, x: (L.logo.x || 0) + dx, y: (L.logo.y || 0) + dy };
+      }
+    }
   }
   if (change.combo) {
     const m = kit.pd(product, change.combo);

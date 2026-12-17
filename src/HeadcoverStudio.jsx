@@ -1468,7 +1468,21 @@ function HeadcoverStudioInner() {
       try {
         const r = await axios.get(`${API_ROOT}/headcover-studio/custom-art/${id}?preview=1`, { responseType: "blob", withCredentials: true });
         const u = URL.createObjectURL(r.data); S.setCustomArt(id, await loadImage(u));
-      } catch (e) { console.warn("[HeadcoverStudio] custom art not loaded", id, e); }
+      } catch (e) {
+        console.warn("[HeadcoverStudio] custom art not loaded", id, e);
+        // a needlepoint page whose picture was never kept (left as a temporary one): its customer picture comes
+        // from its saved Studio file instead, and is kept now
+        const d = list.find((x) => x.spec && x.spec.custom && srcId(x.spec.custom) === id && x.spec.custom.np && x.spec.custom.np.pkg);
+        if (!d) return;
+        try {
+          const r2 = await axios.get(`${API_ROOT}/headcover-studio/needlepoint-package/${d.spec.custom.np.pkg}/package`, { responseType: "text", withCredentials: true, timeout: 120000 });
+          const pkg = typeof r2.data === "string" ? JSON.parse(r2.data) : r2.data;
+          const png = pkg && pkg.order && pkg.order.customerViewPng; if (!png) return;
+          const blob = await (await fetch(png)).blob(), file = new File([blob], `${d.spec.name || "Needlepoint"}.png`, { type: "image/png" });
+          S.setCustomArt(id, await loadImage(URL.createObjectURL(blob)));
+          queueArtUpload(d.uid, file, false);
+        } catch (e2) { console.warn("[HeadcoverStudio] needlepoint picture not recovered", id, e2); }
+      }
     }));
   };
   /* Add products: the same design (style, colours, options) on other products, as new pages right after this one */
@@ -1729,6 +1743,7 @@ function HeadcoverStudioInner() {
       const pathAt = (path) => (path ? designsLive.current.findIndex((x) => x.spec.custom && x.spec.custom.np && x.spec.custom.np.path === path) : -1);
       let was = pc.np ? pathAt(pc.np.path) : -1;
       if (was < 0 && opts.replaces) was = pathAt(opts.replaces);   // an Untitled design just named: its page is renamed
+      if (opts.uid) was = designsLive.current.findIndex((x) => x.uid === opts.uid);   // the side panel: always that design
       const d = { uid: was >= 0 ? designsLive.current[was].uid : uid(), spec, orig: spec, locked: true };
       const r = await S.renderSpec(spec, optsFor(spec));
       if (r) Object.assign(d, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200), outside: r.outside });
@@ -2015,13 +2030,11 @@ function HeadcoverStudioInner() {
       // on screen straight away: the new customer picture on the strip
       const png = await (await fetch(out.order.customerViewPng)).blob();
       const pv = await artPreview(new File([png], "preview.png", { type: "image/png" }));
-      if (pv) {
-        const tmp = `tmp-${uid()}`; S.setCustomArt(tmp, pv.canvas);
-        const now = designsLive.current.find((x) => x.uid === d.uid) || d;
-        const spec = { ...now.spec, name: out.order.designName || now.spec.name, custom: { ...now.spec.custom, fileId: tmp, w: pv.w, h: pv.h } };
-        spec.design = `${spec.product} · ${spec.name}`;
-        const r = await S.renderSpec(spec, optsFor(spec));
-        updateDesign(d.uid, { spec, ...(r ? { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200), outside: r.outside } : {}) });
+      if (pv) {   // drawn over the picture it has (the session keeps its saved name until the new one is kept)
+        const now = designsLive.current.find((x) => x.uid === d.uid) || d, fid = now.spec.custom && now.spec.custom.fileId;
+        if (fid) S.setCustomArt(fid, pv.canvas);
+        const r = await S.renderSpec(now.spec, optsFor(now.spec));
+        if (r) updateDesign(d.uid, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200), outside: r.outside });
       }
       setNpBusy("");
       npSave(d, np.path, out, fileName);   // kept on the server in the background
@@ -2029,7 +2042,6 @@ function HeadcoverStudioInner() {
   };
   const npSave = (d, path, out, fileName) => {   // one save at a time per design; while one runs, only the newest waits
     const q = npSaves.current.get(d.uid) || {}; npSaves.current.set(d.uid, q);
-    if (q.path) path = q.path;   // already saved once under a new name
     q.next = { out, fileName, path };   // path: where it was; it's saved under its own (new) name
     if (q.running) return;
     const run = async () => {
@@ -2037,8 +2049,7 @@ function HeadcoverStudioInner() {
       q.running = true; setNpBusy((b) => b || "Saving…");
       try {
         const added = await addNeedlepointDesigns(d.spec.product, [new File([JSON.stringify(job.out)], job.fileName, { type: "application/json" })], "",
-          { quiet: true, path: npPathOf(job.fileName), replaces: job.path, stay: true, silent: true, stale: () => !!q.next });
-        q.path = npPathOf(job.fileName);
+          { quiet: true, path: npPathOf(job.fileName), uid: d.uid, stay: true, silent: true, stale: () => !!q.next });
         const nnp = added && added[0] && added[0].spec.custom && added[0].spec.custom.np;
         if (nnp) npPkgs.current.set(nnp.pkg, job.out); else showToast("A change didn't save. Make it again.");
       } catch { showToast("A change didn't save. Make it again."); }
@@ -2114,6 +2125,14 @@ function HeadcoverStudioInner() {
                 <button disabled={busy || y === Math.floor(I.room / 2)} onClick={() => npNudge("dy", Math.floor(I.room / 2) - y)} title="Centered top to bottom">Center</button>
                 <span className="small">{y === Math.floor(I.room / 2) ? "centered" : `${y} from the top`}</span>
               </div>
+              {I.product === "key-fob" && (
+                <div className="row" style={{ gap: 4, alignItems: "center" }}>
+                  <span className="small" style={{ fontWeight: 700 }}>Turn</span>
+                  <button disabled={busy} onClick={() => npApply({ rotate: -90 }, "Turning the logo")} title="A quarter turn to the left">⟲ Left</button>
+                  <button disabled={busy} onClick={() => npApply({ rotate: 90 }, "Turning the logo")} title="A quarter turn to the right">⟳ Right</button>
+                  <span className="small">{I.rotation ? `${I.rotation}°` : "upright"}</span>
+                </div>
+              )}
             </div>
           );
         })()}
