@@ -1831,9 +1831,11 @@ export function createStudio({ materials, furs, templates, proofs }) {
     } finally { Object.assign(LOGO, saved); ACTIVE = savedActive; }
   }
   /* Gradient letters (Camo Text): instead of camo, each letter is one solid colour, stepping from the first colour
-     on the first letter to the second on the last, letter by letter (spaces don't count) */
+     on the first letter to the second on the last (spaces don't count), in at most 4 colours */
   const gradAt = (C, i) => {
-    const n = Math.max(1, (C._gn || 1) - 1), t = Math.max(0, Math.min(1, ((C._g0 || 0) + i) / n));
+    // at most 4 colours (4 threads): the letters fall into up to 4 even groups, first group Camo 1, last Camo 2
+    const N = Math.max(1, C._gn || 1), steps = Math.min(4, N), k = Math.min(steps - 1, Math.floor((((C._g0 || 0) + i) * steps) / N));
+    const t = steps > 1 ? k / (steps - 1) : 0;
     const a = parseInt(String(C.grad[0]).slice(1), 16), b = parseInt(String(C.grad[1]).slice(1), 16);
     const m = (sh) => Math.round(((a >> sh) & 255) * (1 - t) + ((b >> sh) & 255) * t);
     return `rgb(${m(16)},${m(8)},${m(0)})`;
