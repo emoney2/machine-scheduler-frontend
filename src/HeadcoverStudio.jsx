@@ -1146,7 +1146,6 @@ function HeadcoverStudioInner() {
           n++; setCustomBusy(`Belts and key fobs: making ${n} of ${total}…`);
           try {
             const { pkg, fileName } = await buildNpDesign(o.kit, { opt: opts[k], product, bg, club: club.trim(), colors, threads: dmc });
-            if (pkg.order) { delete pkg.order.customerViewPng; delete pkg.order.gridViewPdf; }   // remade when it's saved
             items.push({ pkg, fileName, label: `${bg.name} ${product === "belt" ? "belt" : "key fob"}` });
           } catch (e) { console.warn("[HeadcoverStudio] needlepoint option", bg.id, e); }
         }
@@ -1160,6 +1159,7 @@ function HeadcoverStudioInner() {
         if (added && added.length) made++;
       }
       if (designs.length) setView("review");
+      if (!made) throw new Error("None of the belts or key fobs could be added. Try again.");
       setNpMade((m) => { const n = { ...m }; want.forEach((product, k) => { if (opts[k]) n[product] = opts[k]; }); return n; });
       showToast(`Made ${made} ${want.length > 1 ? "belt and key fob" : want[0] === "belt" ? "belt" : "key fob"} designs.`,
         () => { setNpMake({ belt: want.includes("belt"), fob: want.includes("key-fob") }); setNpBatch(true); }, "Adjust the logo again", 12000);
