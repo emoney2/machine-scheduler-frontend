@@ -1838,6 +1838,13 @@ function HeadcoverStudioInner() {
     const t = setInterval(tidy, 700);
     return () => clearInterval(t);
   }, [npEd && npEd.key]);
+  const npStudioSave = () => {   // the Studio's own Save (Ctrl+S): it sends the file here and the design is kept in the session
+    const f = npFrame.current, w = f && f.contentWindow; if (!w) return;
+    try {
+      f.focus(); w.focus();
+      (w.document.activeElement || w.document.body).dispatchEvent(new w.KeyboardEvent("keydown", { key: "s", code: "KeyS", ctrlKey: true, bubbles: true, cancelable: true }));
+    } catch { showToast("Use File, Save in the Needlepoint Studio."); }
+  };
   const addNpAiLayer = (clip) => {   // the picked AI draft goes on the Studio's layer clipboard and is pasted into the open design
     try { localStorage.setItem(NP_LAYER_CLIPBOARD, JSON.stringify(clip)); } catch { showToast("That draft couldn't be handed to the Needlepoint Studio."); return; }
     setNpAi(false);
@@ -4959,10 +4966,11 @@ function HeadcoverStudioInner() {
             <b>Needlepoint Studio</b>
             <span className="small">{club.trim() || "No customer yet"}</span>
             {npEd.queue && <span className="small"><b>{npEd.queue.label}</b> · {npEd.queue.i + 1} of {npEd.queue.n}</span>}
-            <span className={"small" + (npEd.saved ? " npsaved" : "")}>{npEd.saved || (npEd.queue ? "Touch it up, then Save (Ctrl+S) adds it and opens the next" : "Save (Ctrl+S) adds the design to this session")}</span>
+            <span className={"small" + (npEd.saved ? " npsaved" : "")}>{npEd.saved || (npEd.queue ? "Touch it up, then Save adds it and opens the next" : "Save adds the design to this session")}</span>
             <div className="sp" />
             {npEd.queue && <button onClick={() => openQueued(npEd.queue.i + 1, `Skipped ${npEd.queue.label}`)} title="Leave this one out and open the next">Skip</button>}
             {npEd.queue && <button onClick={addRestQueued} title="Add this one and the rest to the session as they are">Add the rest as they are</button>}
+            <button className="primary" disabled={npEd.saved === "Saving…"} onClick={npStudioSave} title="Saves the design to this session (the same as Ctrl+S)">{npEd.saved === "Saving…" ? "Saving…" : "Save"}</button>
             <button className="npai-btn" onClick={() => setNpAi("layer")} title="The AI charts a logo as needlepoint and adds the draft you pick to this design as a new logo layer">✦ AI logo</button>
             <button className="nplib-btn" onClick={() => setNpLib(true)} title="Every logo from your saved needlepoint designs, for every customer">Logo library</button>
             <button className="nplib-btn" onClick={() => setNpDmc(true)} title="Your DMC chart: change the color on screen for each DMC number">DMC colors</button>
