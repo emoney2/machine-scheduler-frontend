@@ -1178,9 +1178,12 @@ function HeadcoverStudioInner() {
     crumb("design covers", { products: products.join(","), fresh, next });
     const base = await s.plan({ slots, swapped, products, variant: 0 });
     const place = (sp) => `${sp.tpl}|${sp.kind}|${(sp.quilt && sp.quilt.pattern) || sp.numberSlot || ""}|${sp.cw}`;
-    const locked = designs.filter((d) => d.locked);
+    // designs are locked to start; Design covers and Create new ones still remake those untouched since (autoLock),
+    // and keep the ones edited, ordered or locked by hand
+    const keeps = (d) => d.locked && !d.autoLock;
+    const locked = designs.filter(keeps);
     const used = new Set(locked.map((d) => specKey(d.spec)));
-    const current = new Map(designs.filter((d) => !d.locked).map((d) => [place(d.spec), d]));
+    const current = new Map(designs.filter((d) => !keeps(d)).map((d) => [place(d.spec), d]));
     const v = fresh ? 0 : variant;
     const pools = [];   // later orderings of the picks, fetched as needed
     const poolAt = async (k) => { while (pools.length <= k) pools.push(await s.plan({ slots, swapped, products, variant: v + pools.length + 1 })); return pools[k]; };
@@ -1200,7 +1203,7 @@ function HeadcoverStudioInner() {
       pick = pick || (!used.has(specKey(sp)) ? sp : null);
       if (!pick) continue;
       used.add(specKey(pick));
-      list.push({ uid: uid(), spec: pick, orig: pick, locked: false });
+      list.push({ uid: uid(), spec: pick, orig: pick, locked: true, autoLock: true });   // locked to start (Justin deletes the ones he doesn't want)
     }
     locked.filter((d) => !list.includes(d)).forEach((d) => list.push(d));   // locked designs from products no longer selected
     if (next) setVariant((x) => x + 1);
@@ -1251,7 +1254,7 @@ function HeadcoverStudioInner() {
     }
     pick = pick || first;
     if (!pick) { setAddOne((a) => a && { ...a, busy: false }); return showToast(`No ${style} for the ${product}.`); }
-    const d = { uid: uid(), spec: pick, orig: pick, locked: false };
+    const d = { uid: uid(), spec: pick, orig: pick, locked: true, autoLock: true };
     const next = [...designs, d];
     setDesigns(next); setIdx(next.length - 1); setEditing(false); setPickRole(null);
     setAddOne(null);
@@ -1352,7 +1355,8 @@ function HeadcoverStudioInner() {
     tvSentKeys.current = new Set();   // back to designs later: send them again
     return startTvMirror({ root: rootRef.current, code: tvCode, apiRoot: API_ROOT, onState: setTvSent });
   }, [tvOn, tvMode, tvCode, ready]);
-  const updateDesign = (u, patch) => setDesigns((p) => p.map((d) => (d.uid === u ? { ...d, ...patch } : d)));
+  const updateDesign = (u, patch) => setDesigns((p) => p.map((d) => (d.uid !== u ? d
+    : { ...d, ...patch, ...(patch.spec || patch.order || "locked" in patch ? { autoLock: false } : {}) })));   // touched: it stays put
   const toggleLock = (d) => d && updateDesign(d.uid, { locked: !d.locked });
   // low-memory devices: park the full-size pictures of designs that are off screen, unpack the ones coming on
   const parking = useRef(new Set());
@@ -2152,7 +2156,7 @@ function HeadcoverStudioInner() {
           logo: logoBlob.current, course: courseBlob.current, photos: usedPhotos(designs),
           settings: { logoMap, slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken, designNo, orders, rep, request, topLetter: topLetterOf(designs.map((d) => d.letter).filter(Boolean), topLetter.current) },
           // a design's product pages keep being its pages (variant), or after a reopen they'd pass as designs of their own
-          designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: d.letter || null, anyQty: !!d.anyQty,
+          designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, autoLock: !!d.autoLock, order: d.order || null, letter: d.letter || null, anyQty: !!d.anyQty,
             ...(d.variant ? { variant: true, follow: !!d.follow } : {}), ...(d.wants ? { wants: d.wants } : {}), ...(d.wantsAll ? { wantsAll: true } : {}) })),
         };
         await saveSession(rec);
@@ -2227,7 +2231,7 @@ function HeadcoverStudioInner() {
     setDesignNo(st.designNo || null);
     setOrders(st.orders || {});
     setRep(st.rep || ""); repAuto.current = !st.rep; setRequest(st.request || null);
-    let list = (x.designs || []).map((d) => { const sp = unpackSpec(d.spec, S.matById); return { uid: uid(), spec: sp, orig: (d.orig && unpackSpec(d.orig, S.matById)) || sp, locked: d.locked, order: d.order || null, letter: d.letter || null, anyQty: !!d.anyQty,
+    let list = (x.designs || []).map((d) => { const sp = unpackSpec(d.spec, S.matById); return { uid: uid(), spec: sp, orig: (d.orig && unpackSpec(d.orig, S.matById)) || sp, locked: d.locked, autoLock: !!d.autoLock, order: d.order || null, letter: d.letter || null, anyQty: !!d.anyQty,
       ...(d.variant ? { variant: true, follow: !!d.follow } : {}), ...(d.wants ? { wants: d.wants } : {}), ...(d.wantsAll ? { wantsAll: true } : {}) }; }).filter((d) => d.spec);
     // pages the studio laid out by itself from uploaded custom art (Dec 11 to 15) go: custom art stays on its own product
     // and the rest is drawn by hand on request. One that became an order stays.
@@ -3325,7 +3329,7 @@ function HeadcoverStudioInner() {
         logo: await toUrl(logoBlob.current || logo), course: await toUrl(await shrinkPhoto(courseBlob.current)),
         photos: Object.fromEntries(await Promise.all(Object.entries(usedPhotos(designs)).map(async ([k, b]) => [k, await toUrl(await shrinkPhoto(b))]))),
         settings: { logoMap: S.logoMap(), slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken: token, rep, request, topLetter: topLetter.current },
-        designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, order: d.order || null, letter: letters[d.uid] || d.letter || null, anyQty: !!d.anyQty,
+        designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, autoLock: !!d.autoLock, order: d.order || null, letter: letters[d.uid] || d.letter || null, anyQty: !!d.anyQty,
           ...(d.variant ? { variant: true, follow: !!d.follow } : {}), ...(d.wants ? { wants: d.wants } : {}), ...(d.wantsAll ? { wantsAll: true } : {}) })) });
       const firstPick = await unparked(list[0]);   // the picture on the Designs list
       job.thumb = firstPick && firstPick.canvas ? await new Promise((r) => { const c = document.createElement("canvas"), k = 360 / firstPick.canvas.width; c.width = 360; c.height = Math.round(firstPick.canvas.height * k);
