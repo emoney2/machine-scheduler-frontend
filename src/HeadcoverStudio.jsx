@@ -1110,12 +1110,21 @@ function HeadcoverStudioInner() {
     if (!logo) { showToast("Add the needlepoint logo first."); return; }
     setNpFlow({ want, k: 0, opts: [], logo });   // the AI step opens for the first product
   };
-  const onNpFlowPick = (opt) => {   // a draft picked and numbered for one product: on to the next, or make the designs
+  // a draft picked and numbered: adjust it in the stitch editor (the belt logo reused on key fobs is already adjusted)
+  const onNpFlowPick = (opt, reused) => { const f = npFlow; if (!f) return; if (reused) npFlowDone(opt); else setNpFlow({ ...f, editing: opt }); };
+  const npFlowDone = (opt) => {   // this product's logo is final: on to the next product, or make every design
     const f = npFlow; if (!f) return;
     const opts = [...f.opts, opt];
-    if (f.k + 1 < f.want.length) { setNpFlow({ ...f, k: f.k + 1, opts }); return; }
+    if (f.k + 1 < f.want.length) { setNpFlow({ ...f, k: f.k + 1, opts, editing: null }); return; }
     setNpFlow(null);
     buildNpQueue(f.want, opts);
+  };
+  const npEdited = ({ cells, palette }) => {   // the editor's grid, trimmed to the stitches, back in the AI draft's shape
+    const used = (r) => r.some((v) => v >= 0);
+    let rows = cells.filter(used); if (!rows.length) { showToast("The logo is empty."); return; }
+    let x0 = Infinity, x1 = -1; rows.forEach((r) => r.forEach((v, i) => { if (v >= 0) { x0 = Math.min(x0, i); x1 = Math.max(x1, i); } }));
+    rows = rows.map((r) => r.slice(x0, x1 + 1));
+    npFlowDone({ cells: rows, palette: palette.map((p) => ({ code: p.code, name: p.name, hex: p.hex })), rows: rows.length, cols: rows[0].length });
   };
   const buildNpQueue = async (want, opts) => {
     let close = () => {};
@@ -1138,8 +1147,14 @@ function HeadcoverStudioInner() {
       }
       if (!items.length) throw new Error("The belts and key fobs couldn't be made.");
       close(); close = () => {};
-      npQueue.current = { items, i: 0 };
-      openQueued(0);
+      let made = 0;
+      for (const [k, it] of items.entries()) {   // straight into the session; Edit on a design opens it in the Needlepoint Studio
+        setCustomBusy(`Belts and key fobs: adding ${k + 1} of ${items.length}…`);
+        const added = await addNeedlepointDesigns("Needlepoint Belt", [new File([JSON.stringify(it.pkg)], it.fileName, { type: "application/json" })], "", { quiet: true });
+        if (added && added.length) made++;
+      }
+      if (designs.length) setView("review");
+      showToast(`Added ${made} belt and key fob designs.`);
     } catch (e) {
       showToast((e.response && e.response.data && e.response.data.error) || e.message || "The belts and key fobs couldn't be made.");
     } finally { close(); setCustomBusy(null); }
@@ -4518,7 +4533,7 @@ function HeadcoverStudioInner() {
         <div className="modal" onClick={() => setNpBatch(false)}>
           <div className="box addone" onClick={(e) => e.stopPropagation()}>
             <h3>Belts and key fobs</h3>
-            <div className="small" style={{ marginBottom: 8 }}>One of each on every stock background ({NP_AUTO_BACKGROUNDS.map((b) => b.name).join(", ")}), in this session's colors, caramel leather with silver hardware. First the AI charts a belt logo and a key fob logo, each at the size you set. Then each design opens in the Needlepoint Studio: Save adds it to the end of the strip and opens the next.</div>
+            <div className="small" style={{ marginBottom: 8 }}>One of each on every stock background ({NP_AUTO_BACKGROUNDS.map((b) => b.name).join(", ")}), in this session's colors, caramel leather with silver hardware. First the AI charts a belt logo and a key fob logo, each at the size you set, and you adjust each one. Then every design is made and added to the end of the strip. Edit on a design opens it in the Needlepoint Studio.</div>
             <div className="lines" style={{ marginBottom: 10 }}>
               <button className={npMake.belt ? "on" : ""} onClick={() => setNpMake((m) => ({ ...m, belt: !m.belt }))}>Belts</button>
               <button className={npMake.fob ? "on" : ""} onClick={() => setNpMake((m) => ({ ...m, fob: !m.fob }))}>Key fobs</button>
@@ -4737,6 +4752,16 @@ function HeadcoverStudioInner() {
         <NeedlepointAiModal key={npFlow.k} apiRoot={API_ROOT} logoCanvas={npFlow.logo} club={club}
           batch={{ product: npFlow.want[npFlow.k], step: npFlow.k + 1, of: npFlow.want.length, belt: npFlow.want[npFlow.k] === "key-fob" && npFlow.want[0] === "belt" ? npFlow.opts[0] : null }} onBatch={onNpFlowPick} onClose={() => setNpFlow(null)} />
       )}
+      {npFlow && npFlow.editing && (() => {
+        const fob = npFlow.want[npFlow.k] === "key-fob", o = npFlow.editing;
+        const pad = fob ? Math.max(0, Math.floor((21 - o.cols) / 2)) : 2;   // room to draw past the edges (a key fob is 21 wide)
+        const cells = o.cells.map((r) => [...Array(pad).fill(-1), ...r, ...Array(fob ? Math.max(0, 21 - o.cols - pad) : pad).fill(-1)]);
+        return (
+          <NeedlepointLogoEditor apiRoot={API_ROOT} start={{ cells, palette: o.palette }} title={`${club.trim() || "Logo"} ${fob ? "key fob" : "belt"} logo`}
+            heading={fob ? "Key fob logo" : "Belt logo"} sizeNote={fob ? " · a key fob is 21 wide" : ""}
+            useLabel={`Use on all ${fob ? "key fobs" : "belts"}`} onUse={npEdited} onClose={() => setNpFlow({ ...npFlow, editing: null })} />
+        );
+      })()}
       {npAi === "headcover" && (
         <NeedlepointAiModal apiRoot={API_ROOT} logoCanvas={npHcOrig.current || logoView} club={club} onHeadcover={openNpHcDraft} onClose={() => setNpAi(false)} />
       )}

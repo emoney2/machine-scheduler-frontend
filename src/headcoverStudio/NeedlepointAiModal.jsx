@@ -231,7 +231,7 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
     } finally { setBusy(false); }
   };
 
-  const finish = (opt) => (batch ? onBatch(opt, product) : forHeadcover ? onHeadcover(opt) : asLayer ? onLayer(npAiLayerClip(opt, drafts.product, club)) : onOpen(npAiPackage(opt, drafts.product, bg, club)));
+  const finish = (opt) => (batch ? onBatch(opt, false) : forHeadcover ? onHeadcover(opt) : asLayer ? onLayer(npAiLayerClip(opt, drafts.product, club)) : onOpen(npAiPackage(opt, drafts.product, bg, club)));
 
   const pick = (opt) => setNumbering(opt);
   const bgHex = forHeadcover ? "#E9E6E0" : bg.hex;
@@ -251,7 +251,7 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
       <div className="box npai">
         <h3>{batch ? `${product === "key-fob" ? "Key fob" : "Belt"} logo${batch.of > 1 ? ` · ${batch.step} of ${batch.of}` : ""}` : forHeadcover ? "Needlepoint logo for headcovers" : "Logo to needlepoint"}</h3>
         <div className="small" style={{ marginBottom: 10 }}>{batch
-          ? `The AI charts the logo three ways for the ${product === "key-fob" ? "key fobs" : "belts"}. Set how many squares tall, pick a draft and give each color its DMC number. It goes on every background, then each design opens in the Needlepoint Studio for you to check and save.`
+          ? `The AI charts the logo three ways for the ${product === "key-fob" ? "key fobs" : "belts"}. Set how many squares tall, pick a draft and give each color its DMC number, then adjust it stitch by stitch. It goes on every background and the designs are added to the session.`
           : forHeadcover
           ? "The AI charts the logo three ways, 38 stitches wide (2\") unless you set how tall. Pick one, give each color its DMC number, touch it up, then put it on the headcovers."
           : asLayer
@@ -319,8 +319,8 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
           const o = batch.belt, fits = o.cols <= SIZES["key-fob"].cols && o.rows <= SIZES["key-fob"].rows;
           return (
             <div className="row" style={{ gap: 10, alignItems: "center", margin: "10px 0", flexWrap: "wrap" }}>
-              <div style={{ width: 110 }}><Draft opt={o} bg={bg} onPick={() => fits && onBatch(o, product)} /></div>
-              <button className="primary" disabled={!fits || busy} onClick={() => onBatch(o, product)}>Use the belt logo</button>
+              <div style={{ width: 110 }}><Draft opt={o} bg={bg} onPick={() => fits && onBatch(o, true)} /></div>
+              <button className="primary" disabled={!fits || busy} onClick={() => onBatch(o, true)}>Use the belt logo</button>
               <span className="small">{fits ? `The same logo, ${o.rows} tall and ${o.cols} wide.` : `The belt logo is ${o.cols} wide; a key fob takes ${SIZES["key-fob"].cols} at most, so make a key fob logo here.`}</span>
             </div>
           );

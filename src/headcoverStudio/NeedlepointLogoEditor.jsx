@@ -72,7 +72,7 @@ export function chartPng(cells, palette, title) {
   return c;
 }
 
-export default function NeedlepointLogoEditor({ apiRoot, start, title, onUse, onClose }) {
+export default function NeedlepointLogoEditor({ apiRoot, start, title, onUse, onClose, heading, sizeNote, useLabel, extra }) {
   const [cells, setCells] = useState(() => start.cells.map((r) => [...r]));
   const [palette, setPalette] = useState(() => start.palette.map((p) => ({ ...p })));
   const [cur, setCur] = useState(0);
@@ -165,8 +165,8 @@ export default function NeedlepointLogoEditor({ apiRoot, start, title, onUse, on
     <div className="modal">
       <div className="box nplogo">
         <div className="row" style={{ alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <h3 style={{ margin: 0 }}>Headcover needlepoint logo</h3>
-          <span className="small">{cols} × {rows} stitches · 2" wide</span>
+          <h3 style={{ margin: 0 }}>{heading || "Headcover needlepoint logo"}</h3>
+          <span className="small">{cols} × {rows} stitches{sizeNote === undefined ? ` · 2" wide` : sizeNote}</span>
           <div style={{ flex: 1 }} />
           <button onClick={onClose}>Cancel</button>
         </div>
@@ -223,7 +223,8 @@ export default function NeedlepointLogoEditor({ apiRoot, start, title, onUse, on
           </div>
         </div>
         <div className="row" style={{ gap: 8, marginTop: 12, flexWrap: "wrap" }}>
-          <button className="primary" onClick={() => onUse({ cells, palette })}>Use on headcovers</button>
+          <button className="primary" onClick={() => onUse({ cells, palette })}>{useLabel || "Use on headcovers"}</button>
+          {extra}
           <button onClick={download}>Stitch chart</button>
         </div>
       </div>
