@@ -21,12 +21,13 @@ const byCode = (a, b) => {
 
 const S = {
   back: { position: "fixed", inset: 0, background: "rgba(0,0,0,.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 2200 },
-  box: { background: "#fff", color: "#111", borderRadius: 12, padding: "18px 20px", width: "min(620px,94vw)", maxHeight: "90vh", display: "flex", flexDirection: "column", boxShadow: "0 10px 40px rgba(0,0,0,.3)", fontSize: 14 },
+  box: { background: "#fff", color: "#111", borderRadius: 12, padding: "18px 16px", width: "min(680px,96vw)", maxHeight: "92dvh", display: "flex", flexDirection: "column", boxShadow: "0 10px 40px rgba(0,0,0,.3)", fontSize: 14 },
   note: { fontSize: 13, color: "#6b7280" },
   input: { padding: "7px 10px", border: "1px solid #ccc", borderRadius: 8, fontSize: 14 },
   btn: { padding: "7px 12px", border: "1px solid #bbb", borderRadius: 8, background: "#fff", fontWeight: 700, cursor: "pointer" },
   dark: { padding: "7px 12px", border: 0, borderRadius: 8, background: "#111", color: "#fff", fontWeight: 700, cursor: "pointer" },
-  row: { display: "flex", alignItems: "center", gap: 12, padding: "8px 0", borderTop: "1px solid #eee" },
+  row: { display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderTop: "1px solid #eee", flexWrap: "wrap" },
+  star: { color: "#b45309", fontWeight: 900, marginLeft: 2 },
   sw: { position: "relative", width: 40, height: 40, borderRadius: 8, border: "1px solid rgba(0,0,0,.25)", cursor: "pointer", flex: "none", overflow: "hidden" },
   picker: { position: "absolute", inset: 0, opacity: 0, cursor: "pointer", width: "100%", height: "100%", border: 0, padding: 0 },
 };
@@ -40,7 +41,7 @@ function Swatch({ hex, onPick, title }) {
   );
 }
 
-function Row({ t, onSave, onRemove }) {
+function Row({ t, onSave, onRemove, onCheck }) {
   const [hex, setHex] = useState(t.hex);
   const [hexText, setHexText] = useState(t.hex);
   const [name, setName] = useState(t.name || "");
@@ -71,8 +72,8 @@ function Row({ t, onSave, onRemove }) {
   return (
     <div style={S.row}>
       <Swatch hex={hex} onPick={pick} title={`Change the color of DMC ${t.code}`} />
-      <div style={{ width: 96, fontWeight: 800, whiteSpace: "nowrap" }}>DMC {t.code}</div>
-      <input style={{ ...S.input, flex: 1, minWidth: 0 }} value={name} placeholder="Thread name"
+      <div style={{ width: 96, fontWeight: 800, whiteSpace: "nowrap" }}>DMC {t.code}{t.checked && <span style={S.star} title="Checked against your real thread">*</span>}</div>
+      <input style={{ ...S.input, flex: "1 1 140px", minWidth: 0 }} value={name} placeholder="Thread name"
         onChange={(e) => setName(e.target.value)}
         onBlur={() => { if (name.trim() !== (t.name || "")) save({ name: name.trim() }); }}
         onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
@@ -81,6 +82,11 @@ function Row({ t, onSave, onRemove }) {
       <div style={{ width: 64, fontSize: 12, color: state && state !== "saving" && state !== "saved" ? "#b91c1c" : "#16a34a" }}>
         {state === "saving" ? "Saving…" : state === "saved" ? "Saved" : state}
       </div>
+      <button style={{ ...S.btn, minHeight: 40, ...(t.checked ? { background: "#16a34a", color: "#fff", borderColor: "#16a34a" } : {}) }}
+        onClick={() => onCheck(t.code, !t.checked)}
+        title={t.checked ? "You checked this swatch against your real thread. Tap to take the mark off." : "Tap once you've checked this swatch against your real thread"}>
+        {t.checked ? "✓ Checked" : "Check"}
+      </button>
       {sure
         ? <span style={{ display: "flex", gap: 4 }}>
             <button style={{ ...S.btn, color: "#b91c1c", borderColor: "#e5a3a3" }} onClick={() => onRemove(t.code)}>Remove</button>
@@ -107,6 +113,17 @@ export default function DmcChartModal({ apiRoot, onChanged, onClose }) {
 
   const took = (list) => { setChart((c) => ({ ...(c || { names: {} }), threads: list })); if (onChanged) onChanged(list); };
   const saveOne = async (t) => took(await saveDmcThreads(apiRoot, [t]));
+  const checkOne = async (code, on) => {
+    setErr("");
+    setChart((c) => c && ({ ...c, threads: c.threads.map((x) => (x.code === code ? { ...x, checked: on } : x)) }));   // shows at once
+    try {
+      const r = await axios.post(`${apiRoot}/needlepoint/dmc/${encodeURIComponent(code)}/checked`, { checked: on }, { withCredentials: true });
+      took(r.data.threads || []);
+    } catch {
+      setChart((c) => c && ({ ...c, threads: c.threads.map((x) => (x.code === code ? { ...x, checked: !on } : x)) }));
+      setErr(`DMC ${code} couldn't be marked. Check your connection and try again.`);
+    }
+  };
   const removeOne = async (code) => {
     setErr("");
     try {
@@ -138,10 +155,12 @@ export default function DmcChartModal({ apiRoot, onChanged, onClose }) {
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <div style={{ fontSize: 18, fontWeight: 800 }}>Your DMC chart</div>
           <div style={{ flex: 1 }} />
-          <span style={S.note}>{chart ? `${threads.length} thread${threads.length === 1 ? "" : "s"}` : ""}</span>
+          <span style={S.note}>{chart ? `${threads.length} thread${threads.length === 1 ? "" : "s"} · ${threads.filter((x) => x.checked).length} checked *` : ""}</span>
         </div>
         <div style={{ ...S.note, margin: "4px 0 12px" }}>
-          Click a swatch to change its color so it matches your real thread. Changes save right away.
+          Tap a swatch to change its color so it matches your real thread. Once you've held a swatch up to the real thread
+          and it matches, tap Check: it gets an asterisk (*) everywhere you pick colors. Changing the color takes the
+          mark off until you check it again. Saved online, so every device sees the same chart.
         </div>
 
         <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
@@ -169,7 +188,7 @@ export default function DmcChartModal({ apiRoot, onChanged, onClose }) {
           {!chart && <div style={S.note}>Loading your chart…</div>}
           {chart && !threads.length && <div style={S.note}>Your chart is empty. Add a number to start it.</div>}
           {chart && threads.length > 0 && !shown.length && <div style={S.note}>No thread on your chart matches.</div>}
-          {shown.map((t) => <Row key={t.code} t={t} onSave={saveOne} onRemove={removeOne} />)}
+          {shown.map((t) => <Row key={t.code} t={t} onSave={saveOne} onRemove={removeOne} onCheck={checkOne} />)}
         </div>
 
         <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}>

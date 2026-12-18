@@ -578,3 +578,49 @@
 .hcs .club-thread button{align-self:flex-start}
 .hcs .club-msg-err{color:#b3261e;font-size:12px}
 .hcs .rep-pick select.need{border-color:#b00020;color:#8a8a8a}
+
+/* Needlepoint setup: Design belts (logos, DMC colors, belts / key fobs). Big touch targets for phone and tablet. */
+.hcs .npset h2 .small { font-weight: 500; margin-left: 6px; }
+.hcs .npset .nplogos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.hcs .npset .nplogo { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 4px; border: 1px solid #d0d0d0; border-radius: 12px; padding: 6px; background: #fff; min-width: 0; }
+.hcs .npset .nplogo img { width: 100%; aspect-ratio: 1; object-fit: contain; background: repeating-conic-gradient(#f2f2f2 0 25%, #fff 0 50%) 0 0/16px 16px; border-radius: 8px; image-rendering: auto; }
+.hcs .npset .nplogo-lab { font-size: 12px; font-weight: 700; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hcs .npset .nplogo-btns { display: flex; gap: 4px; justify-content: center; }
+.hcs .npset .nplogo-btns button { flex: 1; min-height: 36px; padding: 0; font-size: 15px; }
+.hcs .npset .nplogo-add { border-style: dashed; cursor: pointer; justify-content: center; align-items: center; aspect-ratio: 0.8; color: #555; font-weight: 600; }
+.hcs .npset .nplogo-add .plus { font-size: 32px; line-height: 1; }
+.hcs .npset .npbtns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.hcs .npset .npbtns button { flex: 1 1 auto; min-height: 44px; font-weight: 600; }
+.hcs .npset .npwant button { flex: 1; font-size: 16px; }
+.hcs .npset .npwant button.on, .hcs .npset .npcp-tools button.on { background: #111; color: #fff; border-color: #111; }
+.hcs .npset .npgo { width: 100%; min-height: 54px; font-size: 18px; }
+.hcs .npset .npmore { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 18px; padding-top: 12px; border-top: 1px solid #e6e6e6; }
+.hcs .npset .npmore button { min-height: 40px; }
+
+.hcs .npcp-picked { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.hcs .npcp-slot { position: relative; display: flex; align-items: center; gap: 8px; padding: 6px; border: 1px dashed #c8c8c8; border-radius: 10px; min-height: 52px; min-width: 0; }
+.hcs .npcp-slot.on { border-style: solid; border-color: #111; cursor: pointer; }
+.hcs .npcp-sw { flex: none; width: 34px; height: 34px; border-radius: 8px; border: 1px solid rgba(0,0,0,.2); }
+.hcs .npcp-lab { display: flex; flex-direction: column; font-size: 12px; line-height: 1.2; min-width: 0; }
+.hcs .npcp-lab span { color: #555; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hcs .npcp-x { position: absolute; top: 2px; right: 6px; color: #888; }
+.hcs .npcp-tools { display: flex; gap: 8px; margin-bottom: 8px; }
+.hcs .npcp-tools input { flex: 1; min-width: 0; min-height: 42px; font-size: 16px; padding: 0 10px; border: 1px solid #ccc; border-radius: 8px; }
+.hcs .npcp-tools button { min-height: 42px; white-space: nowrap; }
+.hcs .npcp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; max-height: 300px; overflow-y: auto; padding: 2px; -webkit-overflow-scrolling: touch; }
+.hcs .npcp-t { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 4px; border: 1px solid transparent; border-radius: 8px; background: transparent; min-width: 0; cursor: pointer; }
+.hcs .npcp-t.on { border-color: #111; background: #f3f1ec; }
+.hcs .npcp-tsw { position: relative; height: 40px; border-radius: 6px; border: 1px solid rgba(0,0,0,.2); }
+.hcs .npcp-n { position: absolute; inset: auto 3px 3px auto; background: #111; color: #fff; font-size: 11px; font-weight: 800; width: 18px; height: 18px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+.hcs .npcp-code { font-size: 12px; font-weight: 800; text-align: left; }
+.hcs .npcp-star { color: #b45309; margin-left: 1px; }
+.hcs .npcp-name { font-size: 10px; color: #666; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 600px) {
+  .hcs .npset .nplogos { gap: 8px; }
+  .hcs .npcp-grid { grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); max-height: 260px; }
+  .hcs .npcp-slot { flex-direction: column; align-items: flex-start; }
+}
+@media (orientation: portrait) and (min-width: 600px) {
+  .hcs .npset { max-width: 760px; }
+  .hcs .npcp-grid { max-height: 380px; }
+}

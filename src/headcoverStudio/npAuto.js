@@ -16,6 +16,25 @@ export const NP_AUTO_BACKGROUNDS = [
   { id: "usa", name: "USA Flag" },
 ];
 
+// belts made with two or more logos also come alternating the logos, on these backgrounds
+export const NP_ALT_BACKGROUNDS = ["solid-1", "tonal-camo", "herringbone", "equator-line", "golf-flags"];
+
+/* The belt colors when none were picked: the logos' own threads, most stitches first (near-white last, since
+   a white belt is rarely the main color), at most 3. */
+export function npAutoColors(opts) {
+  const n = {};
+  (opts || []).forEach((o) => {
+    if (!o) return;
+    const count = {}; o.cells.forEach((r) => r.forEach((v) => { if (v >= 0) count[v] = (count[v] || 0) + 1; }));
+    o.palette.forEach((p, i) => { const k = String(p.hex).toLowerCase(); n[k] = (n[k] || 0) + (count[i] || 0); });
+  });
+  const all = Object.keys(n).filter((h) => n[h] > 0).sort((a, b) => n[b] - n[a]);
+  const light = (h) => lum(h) > 0.88;
+  const out = [];
+  [...all.filter((h) => !light(h)), ...all.filter(light)].forEach((h) => { if (out.length < 3 && !out.some((x) => dist(x, h) < 30)) out.push(h); });
+  return out;
+}
+
 const GAP = 12;   // stitches between repeats of the logo along a belt (as the AI drafts use)
 const uid = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : `id-${Date.now()}-${Math.random().toString(16).slice(2)}`);
 const rgbOf = (h) => { const v = parseInt(String(h || "#808080").replace("#", "").slice(0, 6), 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; };
@@ -71,9 +90,11 @@ function tweedCells(W, H, vertical) {
  * opt: the AI draft ({ cells, palette, rows, cols }); product: "belt" | "key-fob"; colors: the session's colours
  * (hex, most important first); threads: the DMC threads in stock. Returns { pkg, fileName } (a saved package).
  */
-export async function buildNpDesign(kit, { opt, product, bg, club, colors, threads }) {
+export async function buildNpDesign(kit, { opt, opts: optList, product, bg, club, colors, threads, tag = "" }) {
+  // opts: two or more logos alternate along a belt (logo 1, logo 2, logo 1…); one logo repeats as before
+  const opts = (optList && optList.length ? optList : [opt]).filter(Boolean);
   const belt = product !== "key-fob";
-  const label = `${bg.name} ${belt ? "belt" : "key fob"}`;
+  const label = `${bg.name} ${belt ? "belt" : "key fob"}${tag ? ` ${tag}` : ""}`;
   const doc0 = kit.sh(label, { productType: product });
   const W = doc0.width, H = doc0.height;
   // the club's colours as threads
@@ -119,25 +140,31 @@ export async function buildNpDesign(kit, { opt, product, bg, club, colors, threa
     if (i >= 0) return i;
     palette.push({ id: uid(), code: c.code, name: c.name, hex: c.hex, provenance: "DMC thread", resolved: true }); return palette.length - 1;
   };
-  const bgIdx = cols.map(at), logoIdx = opt.palette.map((c) => at(thread(c.code, c.name, c.hex)));
+  const bgIdx = cols.map(at);
+  const logoIdxs = opts.map((o) => o.palette.map((c) => at(thread(c.code, c.name, c.hex))));
   if (base) base = base.map((r) => r.map((v) => bgIdx[v]));   // the tweed's own colour slots, as palette entries
   if (!base) base = preset === "solid" ? Array.from({ length: H }, () => Array(W).fill(0)) : kit.Ey(preset, W, H, bgIdx, kit.Cy(product, {}));
-  // the logo: repeated along a belt, centred on a key fob
-  const src = opt.cells.map((row) => row.map((v) => (v < 0 ? -1 : logoIdx[v])));
+  // each logo: repeated along a belt (alternating when there are several), centred on a key fob
   // centred top to bottom (and across, on a key fob) on the stitches themselves, measured here, not on the size it was given;
-  // an odd stitch left over goes below
-  const ink = (r) => r.some((v) => v >= 0), R = src.length, C = Math.max(...src.map((r) => r.length));
-  const t0 = Math.max(0, src.findIndex(ink)), t1 = R - 1 - Math.max(0, [...src].reverse().findIndex(ink));
-  let l0 = C, l1 = -1; src.forEach((r) => r.forEach((v, i) => { if (v >= 0) { l0 = Math.min(l0, i); l1 = Math.max(l1, i); } }));
-  if (l1 < 0) { l0 = 0; l1 = C - 1; }
-  const x = belt ? GAP : Math.max(0, Math.floor((W - (l1 - l0 + 1)) / 2) - l0);
-  const y = Math.max(0, Math.min(H - R, Math.floor((H - (t1 - t0 + 1)) / 2) - t0));
-  // the logo exactly as drawn: no outline is added (one can still be turned on in the Needlepoint Studio)
-  const logo = { name: "Logo", sourceCells: src, x, y, height: R, mirror: false, rotation: 0, borderEnabled: false, borderColor: 0, borderWidth: 1 };
-  const layers = [
-    { id: "layer-background", name: "Background", kind: "background", visible: true, locked: false },
-    { id: uid(), name: "Logo", kind: "logo", visible: true, locked: false, logo, repeatAcrossBelt: belt, repeatGap: GAP },
-  ];
+  // an odd stitch left over goes below. No outline is added (one can still be turned on in the Needlepoint Studio).
+  const layers = [{ id: "layer-background", name: "Background", kind: "background", visible: true, locked: false }];
+  let x = GAP, firstId = null;
+  opts.forEach((o, n) => {
+    const src = o.cells.map((row) => row.map((v) => (v < 0 ? -1 : logoIdxs[n][v])));
+    const ink = (r) => r.some((v) => v >= 0), R = src.length, C = Math.max(...src.map((r) => r.length));
+    const t0 = Math.max(0, src.findIndex(ink)), t1 = R - 1 - Math.max(0, [...src].reverse().findIndex(ink));
+    let l0 = C, l1 = -1; src.forEach((r) => r.forEach((v, i) => { if (v >= 0) { l0 = Math.min(l0, i); l1 = Math.max(l1, i); } }));
+    if (l1 < 0) { l0 = 0; l1 = C - 1; }
+    const lx = belt ? x - l0 : Math.max(0, Math.floor((W - (l1 - l0 + 1)) / 2) - l0);
+    const y = Math.max(0, Math.min(H - R, Math.floor((H - (t1 - t0 + 1)) / 2) - t0));
+    const id = uid(), name = opts.length > 1 ? `Logo ${n + 1}` : "Logo";
+    const logo = { name, sourceCells: src, x: lx, y, height: R, mirror: false, rotation: 0, borderEnabled: false, borderColor: 0, borderWidth: 1 };
+    const layer = { id, name, kind: "logo", visible: true, locked: false, logo, repeatAcrossBelt: belt, repeatGap: GAP };
+    if (belt && opts.length > 1) { if (firstId) layer.nestWithLayerId = firstId; else firstId = id; }   // the Studio alternates nested logos
+    layers.push(layer);
+    x += (l1 - l0 + 1) + GAP;
+  });
+  if (belt && opts.length > 1) layers[1].nestWithLayerId = layers[2].id;
   const now = new Date().toISOString();
   const doc = { ...doc0, name: label, customerName: (club || "").trim(), palette, cells: kit.Js(base, layers),
     background: { preset, paletteIndexes: bgIdx, jrStock: bg.id }, updatedAt: now };   // jrStock: redrawn from its colour slots when one changes

@@ -13,7 +13,9 @@ export const dmcKey = (c) => {
   return s.toUpperCase();
 };
 
-/** The shop's DMC chart from the server: { threads: [{code,name,hex}], names: {CODE: name} }. */
+/** The shop's DMC chart from the server: { threads: [{code,name,hex,checked}], names: {CODE: name} }.
+    checked = Justin compared that swatch with his real thread and approved it: shown with an asterisk. */
+export const dmcStar = (t) => (t && t.checked ? " *" : "");
 export function useMyDmcChart(apiRoot) {
   const [chart, setChart] = useState(null);
   useEffect(() => {
@@ -61,7 +63,7 @@ export default function NumberThreads({ apiRoot, opt, bg, chart, setChart, onBac
     const k = dmcKey(r.code), t = onChart[k];
     const name = (t && t.name) || (chart && chart.names[k]) || "";
     const hex = t && !r.nudged ? t.hex : r.hex;
-    return { key: k, name, hex, known: !!t, isDmc: !k || !!(t || (chart && chart.names[k])) };
+    return { key: k, name, hex, known: !!t, checked: !!(t && t.checked && !r.nudged), isDmc: !k || !!(t || (chart && chart.names[k])) };
   });
   const setRow = (i, ch) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...ch } : r)));
   const typed = (i, v) => {
@@ -117,7 +119,7 @@ export default function NumberThreads({ apiRoot, opt, bg, chart, setChart, onBac
                   <div className="small npnum-note">
                     {!x.key ? `${counts[i] || 0} stitches · needs a number`
                       : !x.isDmc ? `${x.key} isn't a DMC number I know. It will still be saved.`
-                      : x.known ? `${x.name || "On your chart"} · on your chart${r.nudged ? " (new shade will be saved)" : ""}`
+                      : x.known ? `${x.checked ? "* " : ""}${x.name || "On your chart"} · on your chart${x.checked ? " · checked against your thread" : ""}${r.nudged ? " (new shade will be saved)" : ""}`
                       : `${x.name ? x.name + " · " : ""}new: this color will be saved as DMC ${x.key}`}
                   </div>
                 </div>
