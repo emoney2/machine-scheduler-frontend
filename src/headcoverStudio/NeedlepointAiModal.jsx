@@ -128,7 +128,7 @@ function Draft({ opt, bg, onPick }) {
   return (
     <button className="npai-draft" onClick={onPick} title="Pick this draft and number its colors">
       <canvas ref={ref} style={{ maxWidth: "100%", imageRendering: "pixelated", display: "block" }} />
-      <span className="small">{opt.palette.map((p) => p.code || "?").join(" · ")}</span>
+      <span className="small">{opt.label === "Exact shape" ? <b>Exact shape · </b> : opt.label === "AI" ? "AI · " : ""}{opt.palette.map((p) => p.code || "?").join(" · ")}</span>
     </button>
   );
 }
@@ -203,7 +203,7 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
   const tallN = Math.max(6, Math.min(LIMIT, parseInt(tall, 10) || autoTall));
   const wideN = product === "headcover" ? (tall ? Math.max(6, Math.min(38, Math.round(tallN * aspect))) : 38)
     : product === "key-fob" ? (tall ? Math.max(6, Math.min(21, Math.round((tallN - 2) * aspect))) : 17)
-    : Math.max(10, Math.min(70, Math.round(tallN * aspect) + 2));
+    : Math.max(10, Math.min(150, Math.round(tallN * aspect) + 2));   // as the server: a wordmark keeps its real width
 
   const make = async () => {
     setErr(""); setDrafts(null); setNumbering(null);
