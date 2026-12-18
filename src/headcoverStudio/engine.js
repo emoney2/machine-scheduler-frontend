@@ -3284,13 +3284,23 @@ export function createStudio({ materials, furs, templates, proofs }) {
     if (B._inside) return B._inside;
     const W = B.w, H = B.h, N = W * H, c = makeCanvas(W, H), x = c.getContext("2d"); x.drawImage(B.frameImg, 0, 0, W, H);
     const d = x.getImageData(0, 0, W, H).data, wall = new Uint8Array(N); for (let i = 0; i < N; i++) wall[i] = d[i * 4 + 3] > 20 && Math.min(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]) < 215 ? 1 : 0;   // the drawn lines (some frames are white outside the pieces)
-    const out = new Uint8Array(N), st = [];
-    for (let xx = 0; xx < W; xx++) st.push(xx, (H - 1) * W + xx);
-    for (let y = 0; y < H; y++) st.push(y * W, y * W + W - 1);
-    while (st.length) { const k = st.pop(); if (out[k] || wall[k]) continue; out[k] = 1; const xx = k % W, y = (k / W) | 0;
-      if (xx > 0) st.push(k - 1); if (xx < W - 1) st.push(k + 1); if (y > 0) st.push(k - W); if (y < H - 1) st.push(k + W); }
+    const flood = (bar) => {   // everything reachable from the page edge without crossing bar
+      const out = new Uint8Array(N), st = [];
+      for (let xx = 0; xx < W; xx++) st.push(xx, (H - 1) * W + xx);
+      for (let y = 0; y < H; y++) st.push(y * W, y * W + W - 1);
+      while (st.length) { const k = st.pop(); if (out[k] || bar[k]) continue; out[k] = 1; const xx = k % W, y = (k / W) | 0;
+        if (xx > 0) st.push(k - 1); if (xx < W - 1) st.push(k + 1); if (y > 0) st.push(k - W); if (y < H - 1) st.push(k + W); }
+      return out;
+    };
+    let out = flood(wall), paper = null, n1 = 0;
+    for (let i = 0; i < N; i++) if (!out[i] && !wall[i]) n1++;
+    if (n1 < N * 0.02) {   // no cut lines drawn (DF3 Mallet): the pieces are the clear holes in a white sheet, so the sheet is the outside
+      paper = new Uint8Array(N); for (let i = 0; i < N; i++) paper[i] = d[i * 4 + 3] > 20 && !wall[i] ? 1 : 0;
+      const bar = new Uint8Array(N); for (let i = 0; i < N; i++) bar[i] = wall[i] | paper[i];
+      out = flood(bar);
+    }
     const r = Math.max(3, Math.round((B.pxPerInch || 60) * 0.1)), M = new Uint8Array(N);   // the template's drawing, widened 0.1"
-    for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) { const i = y * W + xx; if (!out[i] && !wall[i]) M[i] = 1; }
+    for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) { const i = y * W + xx; if (!out[i] && !wall[i] && !(paper && paper[i])) M[i] = 1; }
     for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) if (wall[y * W + xx])
       for (let dy = -r; dy <= r; dy += 2) for (let dx = -r; dx <= r; dx += 2) { const X = xx + dx, Y = y + dy; if (X >= 0 && Y >= 0 && X < W && Y < H && M[Y * W + X] !== 1) M[Y * W + X] = 2; }
     return (B._inside = M);
