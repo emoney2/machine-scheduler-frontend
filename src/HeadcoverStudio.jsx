@@ -2803,49 +2803,54 @@ function HeadcoverStudioInner() {
       showToast(e?.response?.data?.error || "Couldn't reach the Client Portal. Try again.");
     }
   };
-  const notifyCancel = useRef(false);   // Cancel while the email waits on pictures: it saves, but doesn't email
+  const notifyCancel = useRef(false);   // "Don't email" while the email waits on pictures: it saves, but doesn't email
+  // the email waiting in the background (shown in the top bar) once the box has closed: { club, n, waiting }
+  const [mailQ, setMailQ] = useState(null);
   const sendNotify = async () => {
     const n = notify;
     const ids = n.people.filter((x) => x.checked).map((x) => x.id);
     if (!ids.length) return;
-    setNotify({ ...n, sending: true });
+    if (mailQ) return showToast(`Still waiting to email ${mailQ.club}. Try again once that one goes.`);
+    // the box closes right away: the save, the pictures and the email carry on in the background (top bar)
+    const clubName = club.trim(), kind = n.kind;
+    notifyCancel.current = false;
+    setNotify(null);
+    if (kind === "changes") setClubAsk(null);
+    setMailQ({ club: n.club.name, n: ids.length, waiting: "Saving" });
+    const done = (msg, ms) => { setMailQ(null); showToast(msg, null, null, ms || 9000); };
     const until = async (ok, ms) => { const end = Date.now() + ms; while (!(await ok()) && Date.now() < end) await new Promise((r) => setTimeout(r, 2000)); return ok(); };
-    const needSave = n.kind === "new" || !askSaved.current;
+    const needSave = kind === "new" || !askSaved.current;
+    let savedNo = designNo || "";
     if (needSave) {
       askSaved.current = false;
       lastSavedNo.current = null;
-      showToast(`Saving for ${n.club.name}. The email goes out once it's in their portal. Keep this tab open.`, null, null, 12000);
+      showToast(`Saving for ${n.club.name}. Keep working: the email goes out once it's in their portal. Keep this tab open.`, null, null, 8000);
       saveToFolder();
-      if (!(await until(() => askSaved.current && lastSavedNo.current, 10 * 60 * 1000))) {
-        setNotify({ ...n, sending: false });
-        return showToast("The save didn't finish, so no email went out. Check the save, then try again.");
+      if (!(await until(() => (askSaved.current && lastSavedNo.current) || notifyCancel.current, 10 * 60 * 1000))) {
+        return done(`The save for ${n.club.name} didn't finish, so no email went out. Check the save, then try again.`);
       }
     }
-    // the email goes once every one of this club's portal pictures is drawn and up (it used to give up waiting after
-    // 2 minutes, so a club could open the email to half their designs); the box shows how many are left
-    const mine = (j) => j.type === "pictures" && (j.club || "").trim().toLowerCase() === club.trim().toLowerCase();
-    notifyCancel.current = false;
+    if (lastSavedNo.current) savedNo = lastSavedNo.current;   // this save's number, kept even if another session saves next
+    // the email goes once every one of this club's portal pictures is drawn and up, so a club never opens the email
+    // to half their designs; the top bar shows how many are left
+    const mine = (j) => j.type === "pictures" && (j.club || "").trim().toLowerCase() === clubName.toLowerCase();
     const left = async () => (await listJobs()).filter(mine).reduce((t, j) => t + (j.pics || []).filter((x) => !x.done).length, 0);
     const end = Date.now() + 60 * 60 * 1000;
     for (;;) {
+      if (notifyCancel.current) return done(`Saved. No email went to ${n.club.name}.`, 6000);
       const n_ = await left();
-      if (notifyCancel.current) { setNotify(null); return showToast("Saved. No email went out."); }
       if (!drawingPics.current && !n_) break;
-      if (Date.now() > end) { setNotify({ ...n, sending: false }); return showToast("The pictures are still going up, so no email went out yet. Try again once they're in."); }
-      setNotify((v) => (v ? { ...v, waiting: drawingPics.current ? "Drawing their pictures…" : `Uploading their pictures: ${n_} to go` } : v));
+      if (Date.now() > end) return done(`${n.club.name}'s pictures are still going up, so no email went out yet. Try again once they're in.`);
+      setMailQ((v) => (v ? { ...v, waiting: drawingPics.current ? "Drawing pictures" : `${n_} to go` } : v));
       await new Promise((r) => setTimeout(r, 2000));
     }
     try {
       const r = await axios.post(`${API_ROOT}/portal/admin/notify-designs`, {
-        clubId: n.club.id, kind: n.kind, alertId: n.alertId || null, memberIds: ids,
-        designNo: lastSavedNo.current || designNo || "",
+        clubId: n.club.id, kind, alertId: n.alertId || null, memberIds: ids, designNo: savedNo,
       }, { withCredentials: true });
-      showToast(`Emailed ${r.data.sent.join(", ")}: their ${n.kind === "changes" ? "updated" : "new"} designs are ready.`, null, null, 9000);
-      setNotify(null);
-      if (n.kind === "changes") setClubAsk(null);
+      done(`Emailed ${r.data.sent.join(", ")}: their ${kind === "changes" ? "updated" : "new"} designs are ready.`);
     } catch (e) {
-      setNotify({ ...n, sending: false });
-      showToast(e?.response?.data?.error || "Couldn't send the email. Try again.");
+      done(e?.response?.data?.error || `Couldn't send the email to ${n.club.name}. Try Save and email again.`);
     }
   };
   // the same email, sent by the portal to Justin only: nothing is saved, closed or sent to the club
@@ -4402,6 +4407,12 @@ function HeadcoverStudioInner() {
             </div>
           );
         })()}
+        {mailQ ? (
+          <div className="status portalq mailq" title="The email to the club goes out by itself once every picture is in their portal. Keep this tab open.">
+            ✉ Email to {mailQ.club} · {mailQ.waiting}
+            <button type="button" onClick={() => { notifyCancel.current = true; setMailQ((v) => (v ? { ...v, waiting: "cancelling" } : v)); }}>Don't email</button>
+          </div>
+        ) : null}
         <button className={"head-btn" + (dropNew ? " dropnew" : "")} onClick={() => setDropOpen(true)} title="Logos customers sent from their phones">
           📱 Phone logos{dropNew ? ` · ${dropNew} new` : drops.length ? ` (${drops.length})` : ""}
         </button>
@@ -4874,8 +4885,7 @@ function HeadcoverStudioInner() {
                       </label>
                     ))}
                   </div>
-                  <div className="small">It saves first, then sends once every picture is in their portal. Keep this tab open.</div>
-                  {notify.sending && notify.waiting ? <div className="small" style={{ color: "#2f6b3a", fontWeight: 600, marginTop: 6 }}>{notify.waiting}. The email goes when they're all in.</div> : null}
+                  <div className="small">It closes right away so you can keep working. It saves, then emails once every picture is in their portal (watch the top bar). Keep this tab open.</div>
                 </>
               )}
             <div className="row" style={{ gap: 8, marginTop: 10 }}>
