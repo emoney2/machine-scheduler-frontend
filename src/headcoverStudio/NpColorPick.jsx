@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import axios from "axios";
 
 /* Belt colors for Design belts: up to 3 threads from the shop's own DMC chart, tapped in order (1 = main color).
    A thread Justin has checked against the real thread shows an asterisk. Big swatches so it works by touch on a
@@ -13,7 +14,7 @@ const byCode = (a, b) => {
   return x[0] - y[0] || x[1] - y[1] || x[2].localeCompare(y[2]);
 };
 
-export default function NpColorPick({ chart, value, onChange, max = 3 }) {
+export default function NpColorPick({ chart, value, onChange, max = 3, apiRoot, onChart }) {
   const [q, setQ] = useState("");
   const [onlyChecked, setOnlyChecked] = useState(false);
   const threads = useMemo(() => (chart ? [...chart.threads].sort(byCode) : []), [chart]);
@@ -22,6 +23,20 @@ export default function NpColorPick({ chart, value, onChange, max = 3 }) {
     return threads.filter((x) => (!onlyChecked || x.checked)
       && (!t || String(x.code).toLowerCase().startsWith(t) || (x.name || "").toLowerCase().includes(t)));
   }, [threads, q, onlyChecked]);
+  const [err, setErr] = useState("");
+  // mark a picked thread checked against the real thread (or take it off), saved to the shared chart
+  const check = async (t, on) => {
+    setErr("");
+    const flip = (v) => (x) => (String(x.code) === String(t.code) ? { ...x, checked: v } : x);
+    onChange(value.map(flip(on))); if (onChart && chart) onChart({ ...chart, threads: chart.threads.map(flip(on)) });
+    try {
+      const r = await axios.post(`${apiRoot}/needlepoint/dmc/${encodeURIComponent(t.code)}/checked`, { checked: on }, { withCredentials: true });
+      if (onChart && chart) onChart({ ...chart, threads: r.data.threads || chart.threads });
+    } catch {
+      onChange(value.map(flip(!on))); if (onChart && chart) onChart({ ...chart, threads: chart.threads.map(flip(!on)) });
+      setErr("That couldn't be saved. Check your connection and try again.");
+    }
+  };
   const at = (t) => value.findIndex((v) => String(v.code) === String(t.code));
   const tap = (t) => {
     const i = at(t);
@@ -36,22 +51,30 @@ export default function NpColorPick({ chart, value, onChange, max = 3 }) {
         {[0, 1, 2].slice(0, max).map((i) => {
           const t = value[i];
           return (
-            <div key={i} className={"npcp-slot" + (t ? " on" : "")} onClick={() => t && onChange(value.filter((_, j) => j !== i))}
-              title={t ? "Tap to remove" : ""}>
-              <span className="npcp-sw" style={{ background: t ? t.hex : "transparent" }} />
-              <span className="npcp-lab">
-                <b>{i === 0 ? "Main" : `Color ${i + 1}`}</b>
-                <span>{t ? `DMC ${t.code}${t.checked ? " *" : ""}` : "empty"}</span>
-              </span>
-              {t && <span className="npcp-x">×</span>}
+            <div key={i} className={"npcp-slot" + (t ? " on" : "")}>
+              <div className="npcp-top">
+                <span className="npcp-sw" style={{ background: t ? t.hex : "transparent" }} />
+                <span className="npcp-lab">
+                  <b>{i === 0 ? "Main" : `Color ${i + 1}`}</b>
+                  <span>{t ? <>DMC {t.code}{t.checked && <span className="npcp-star">*</span>}</> : "empty"}</span>
+                </span>
+                {t && <button className="npcp-x" onClick={() => onChange(value.filter((_, j) => j !== i))} aria-label="Remove">×</button>}
+              </div>
+              {t && apiRoot && (
+                <button className={"npcp-check" + (t.checked ? " on" : "")} onClick={() => check(t, !t.checked)}
+                  title={t.checked ? "Checked against your real thread. Tap to take the mark off." : "Tap once you've held this swatch up to the real thread"}>
+                  {t.checked ? "✓ Checked *" : "Check"}
+                </button>
+              )}
             </div>
           );
         })}
       </div>
       <div className="small" style={{ margin: "6px 0" }}>
-        {value.length ? "Tap a picked color to remove it." : "Leave empty to use the logo's own colors, or tap up to 3 threads."}
+        {value.length ? "× removes a color. Check marks it as matching your real thread." : "Leave empty to use the logo's own colors, or tap up to 3 threads."}
         {" "}* = checked against your real thread.
       </div>
+      {err && <div className="small" style={{ color: "#b91c1c", marginBottom: 6 }}>{err}</div>}
       <div className="npcp-tools">
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a DMC number or name" inputMode="search" />
         <button className={onlyChecked ? "on" : ""} onClick={() => setOnlyChecked(!onlyChecked)}>Only checked *</button>

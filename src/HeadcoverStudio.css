@@ -649,3 +649,13 @@
 @media (max-width: 900px) { .hcs-main { grid-template-columns: minmax(0, 1fr); } .hcs aside { width: 100%; box-sizing: border-box; } }
 @media (orientation: portrait) and (min-width: 600px) { .hcs-main { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 600px) { .hcs .npset .npbtns button { flex: 1 1 40%; } }
+
+/* color picker: picked slots with a Check button; the picked swatch keeps dark text */
+.hcs .npcp-slot { flex-direction: column; align-items: stretch; gap: 6px; }
+.hcs .npcp-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.hcs .npcp-x { position: static; margin-left: auto; border: 0; background: transparent; font-size: 20px; color: #888; min-width: 32px; min-height: 32px; padding: 0; }
+.hcs .npcp-check { min-height: 38px; font-weight: 700; font-size: 13px; padding: 0 6px; }
+.hcs .npcp-check.on { background: #16a34a; color: #fff; border-color: #16a34a; }
+.hcs .npcp-t.on, .hcs .npcp-t.on .npcp-code { color: #111; }
+.hcs .npcp-t.on .npcp-name { color: #555; }
+@media (max-width: 600px) { .hcs .npcp-slot { flex-direction: column; align-items: stretch; } .hcs .npcp-lab b { font-size: 12px; } }

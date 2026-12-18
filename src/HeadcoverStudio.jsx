@@ -2103,7 +2103,7 @@ function HeadcoverStudioInner() {
       return n;
     });
   };
-  const [npChart] = useMyDmcChart(API_ROOT);
+  const [npChart, setNpChart] = useMyDmcChart(API_ROOT);
   const npKit = () => { if (!npKitP.current) npKitP.current = openNpKit(API_ROOT, club.trim()).catch((e) => { npKitP.current = null; throw e; }); return npKitP.current; };
   const npPkgOf = async (np) => {
     if (npPkgs.current.has(np.pkg)) return npPkgs.current.get(np.pkg);
@@ -4604,7 +4604,7 @@ function HeadcoverStudioInner() {
           )}
 
           <h2><span className="n">3</span>Colors <span className="small">optional</span></h2>
-          <NpColorPick chart={npChart} value={npColors} onChange={setNpColors} />
+          <NpColorPick chart={npChart} value={npColors} onChange={setNpColors} apiRoot={API_ROOT} onChart={setNpChart} />
 
           <h2><span className="n">4</span>Make</h2>
           <div className="npbtns npwant">
