@@ -1002,6 +1002,16 @@ function showMMDDorRaw(v) {
   const dt = parseDate(v);
   return dt ? fmtMMDD(dt) : (v ?? "");
 }
+// Due date for material job lists: MM/DD, plus the year when it isn't this year or is overdue.
+function showDueWithYear(v) {
+  const dt = parseDate(v);
+  if (!dt) return v ?? "";
+  const mmdd = fmtMMDD(dt);
+  const days = daysUntil(dt);
+  const otherYear = dt.getFullYear() !== new Date().getFullYear();
+  const label = otherYear || (days != null && days < 0) ? `${mmdd}/${String(dt.getFullYear()).slice(-2)}` : mmdd;
+  return days != null && days < 0 ? `${label} (overdue)` : label;
+}
 function pickHardSoft(job) {
   return job["Hard Date/Soft Date"]
       ?? job["Hard/Soft"]
@@ -1396,7 +1406,7 @@ function MaterialToOrderLine({ it, vendor, isOpen, onToggle }) {
           ) : (
             jobs.map((job) => {
               const detail = [job.company, job.design, job.product].filter(Boolean).join(" · ");
-              const due = showMMDDorRaw(job.due);
+              const due = showDueWithYear(job.due);
               return (
                 <div
                   key={job.order}
@@ -3934,7 +3944,7 @@ function col(width, center = false) {
                   Order now
                 </div>
                 <div style={{ fontSize: 11, color: "#6b7280", marginBottom: 8 }}>
-                  Stock covers near-term jobs first · shortfall for Due ≤ 60 days. Click a material for jobs not yet cut.
+                  Short for jobs due within 60 days (or overdue), plus restock to reorder level. Click a material for its jobs not yet cut.
                 </div>
                 {!materials.length ? (
                   <div style={{ fontSize: 12, color: "#9ca3af" }}>Nothing in this column.</div>
@@ -4034,7 +4044,7 @@ function col(width, center = false) {
                   Plan ahead
                 </div>
                 <div style={{ fontSize: 11, color: "#6b7280", marginBottom: 8 }}>
-                  Leftover stock after near-term · shortfall for Due in 60+ days. Click a material for jobs not yet cut.
+                  Still short after near-term jobs are covered, for jobs due 60+ days out. Click a material for its jobs not yet cut.
                 </div>
                 {!materialsFuture.length ? (
                   <div style={{ fontSize: 12, color: "#9ca3af" }}>Nothing deferred to this column.</div>
