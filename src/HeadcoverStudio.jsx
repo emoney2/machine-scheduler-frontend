@@ -21,6 +21,7 @@ import NeedlepointLibraryModal from "./headcoverStudio/NeedlepointLibraryModal";
 import { openNpKit, buildNpDesign, NP_AUTO_BACKGROUNDS, NP_ALT_BACKGROUNDS, npAutoColors, npInfo, npRemake, NP_COMBOS } from "./headcoverStudio/npAuto";
 import { useMyDmcChart } from "./headcoverStudio/NumberThreads";
 import NpColorPick from "./headcoverStudio/NpColorPick";
+import { splitLogo, canvasFile } from "./headcoverStudio/splitLogo";
 import DmcChartModal from "./headcoverStudio/DmcChartModal";
 import NeedlepointLogoEditor, { toHeadcoverGrid, stitchedPng, chartPng } from "./headcoverStudio/NeedlepointLogoEditor";
 import "./HeadcoverStudio.css";
@@ -703,6 +704,7 @@ function HeadcoverStudioInner() {
   const [npColors, setNpColors] = useState([]);   // DMC threads from the shop's chart, main color first; empty = the logo's colors
   const [npWant, setNpWant] = useState({ belt: true, fob: false });
   const npLogoAddRef = useRef(null);
+  const [npSplit, setNpSplit] = useState(null);   // a logo split into its parts: { id, options: [{ id, label, logos: [canvas], urls }] }, or { id, busy }
   const npPasteTo = useRef(null);   // while the Needlepoint setup is showing, a pasted picture becomes one of its logos
   const [npBatch, setNpBatch] = useState(false);   // "+ Belts & key fobs" in a started session   // the needlepoint logo now on the headcovers: { cells, palette }
   const npHcOrig = useRef(null);                    // the club's own logo (canvas) from before it was swapped for stitches
@@ -1236,6 +1238,27 @@ function HeadcoverStudioInner() {
     setNpLibPick(false);
     const got = npLibToLogo(clip); if (!got) return;
     setNpLogos((L) => (L.length >= 3 ? L : [...L, { id: npNewId(), ...got }]));
+  };
+  /* Split: the art and the text (or year) under or beside it become separate logos, so belts can alternate them */
+  const openNpSplit = async (g) => {
+    if (!g.file) return;
+    setNpSplit({ id: g.id, busy: true });
+    try {
+      const r = await splitLogo(g.file);
+      if (!r.options.length) { setNpSplit(null); showToast("This logo is all one piece, so there's nothing to split."); return; }
+      setNpSplit({ id: g.id, options: r.options.map((o) => ({ ...o, urls: o.logos.map((c) => c.toDataURL("image/png")) })) });
+    } catch (e) { setNpSplit(null); showToast(e.message || "That logo couldn't be split."); }
+  };
+  const useNpSplit = async (opt) => {
+    const sp = npSplit; if (!sp || !sp.options) return;
+    const i = npLogos.findIndex((x) => x.id === sp.id); if (i < 0) { setNpSplit(null); return; }
+    const room = 3 - (npLogos.length - 1);
+    if (opt.logos.length > room) { showToast(`That makes ${opt.logos.length} logos and there's room for ${room}. Remove a logo first, or pick another split.`); return; }
+    const files = await Promise.all(opt.logos.map((c, k) => canvasFile(c, `logo part ${k + 1}.png`)));
+    const fresh = files.map((f) => ({ id: npNewId(), file: f, url: URL.createObjectURL(f), part: true }));
+    setNpLogos((L) => { const j = L.findIndex((x) => x.id === sp.id); if (j < 0) return L; if (L[j].file) URL.revokeObjectURL(L[j].url); return [...L.slice(0, j), ...fresh, ...L.slice(j + 1)].slice(0, 3); });
+    setNpSplit(null);
+    showToast(opt.logos.length > 1 ? `Split into ${opt.logos.length} logos. Belts will alternate them.` : "Using that part as the logo.");
   };
   const removeNpLogo = (id) => setNpLogos((L) => { const g = L.find((x) => x.id === id); if (g && g.file) URL.revokeObjectURL(g.url); return L.filter((x) => x.id !== id); });
   const moveNpLogo = (i, d) => setNpLogos((L) => { const j = i + d; if (j < 0 || j >= L.length) return L; const n = [...L]; [n[i], n[j]] = [n[j], n[i]]; return n; });
@@ -4540,6 +4563,8 @@ function HeadcoverStudioInner() {
               <div key={g.id} className="nplogo">
                 <img src={g.url} alt="" />
                 <div className="nplogo-lab">Logo {i + 1}{g.lib ? " · saved" : ""}</div>
+                {g.file && <button className="nplogo-split" onClick={() => openNpSplit(g)} disabled={npSplit && npSplit.busy}
+                  title="Split the art from the text or year under it, so each is its own logo">{npSplit && npSplit.busy && npSplit.id === g.id ? "Splitting…" : "✂ Split"}</button>}
                 <div className="nplogo-btns">
                   {npLogos.length > 1 && <button onClick={() => moveNpLogo(i, -1)} disabled={i === 0} aria-label="Move left">←</button>}
                   <button onClick={() => removeNpLogo(g.id)} aria-label="Remove">✕</button>
@@ -4553,6 +4578,7 @@ function HeadcoverStudioInner() {
               </button>
             )}
           </div>
+          {npLogos.some((g) => g.file && !g.part) && <div className="small" style={{ marginTop: 6 }}>Logo with text or a year under it? Tap ✂ Split to make the art and the text separate logos.</div>}
           {npLogos.length < 3 && (
             <div className="npbtns">
               <button onClick={pasteNpLogo}>📋 Paste</button>
@@ -5210,6 +5236,25 @@ function HeadcoverStudioInner() {
             w.__JR_DMC_LIST__ = list; w.__JR_DMC_CHART__ = m;
           } catch { /* the Studio isn't open */ }
         }} />
+      )}
+      {npSplit && npSplit.options && (
+        <div className="npsplit-back" onMouseDown={(e) => { if (e.target === e.currentTarget) setNpSplit(null); }}>
+          <div className="npsplit">
+            <div className="npsplit-head">
+              <b>Split the logo</b>
+              <button onClick={() => setNpSplit(null)}>Keep it whole</button>
+            </div>
+            <div className="small" style={{ marginBottom: 10 }}>Tap the one you want. Each part becomes its own logo, and belts alternate them. Small marks like ™ are left out.</div>
+            <div className="npsplit-grid">
+              {npSplit.options.map((o) => (
+                <button key={o.id} className="npsplit-opt" onClick={() => useNpSplit(o)}>
+                  <span className="npsplit-lab">{o.label}<span className="small"> · {o.logos.length} logo{o.logos.length > 1 ? "s" : ""}</span></span>
+                  <span className="npsplit-pics">{o.urls.map((u, k) => <span key={k} className="npsplit-pic"><img src={u} alt="" /><em>Logo {k + 1}</em></span>)}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
       {npLibPick && (
         <NeedlepointLibraryModal apiRoot={API_ROOT} club={club} onLayer={npLibPick === "set" ? addNpLibLogo : onNpLibLogo} onClose={() => setNpLibPick(false)} />
