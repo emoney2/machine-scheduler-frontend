@@ -18,7 +18,7 @@ import { putJob, deleteJob, listJobs, shareToken as shareToken_, isOffline } fro
 import { qrSvg } from "./headcoverStudio/qrcode";
 import NeedlepointAiModal, { NP_LAYER_CLIPBOARD } from "./headcoverStudio/NeedlepointAiModal";
 import NeedlepointLibraryModal from "./headcoverStudio/NeedlepointLibraryModal";
-import { openNpKit, buildNpDesign, NP_AUTO_BACKGROUNDS, NP_ALT_BACKGROUNDS, npAutoColors, npInfo, npRemake, NP_COMBOS } from "./headcoverStudio/npAuto";
+import { openNpKit, buildNpDesign, NP_AUTO_BACKGROUNDS, NP_ALT_BACKGROUNDS, npAutoColors, npTurnRight, NP_FOB, npInfo, npRemake, NP_COMBOS } from "./headcoverStudio/npAuto";
 import { useMyDmcChart } from "./headcoverStudio/NumberThreads";
 import NpColorPick from "./headcoverStudio/NpColorPick";
 import { splitLogo, canvasFile } from "./headcoverStudio/splitLogo";
@@ -1133,7 +1133,8 @@ function HeadcoverStudioInner() {
   useEffect(() => { setNpMade({}); }, [sessionId]);   // another session: its own batches
   const adjustNpAgain = (product) => { const o = npMade[product]; if (!o) return; setNpBatch(false); setNpFlow({ want: [product], k: 0, opts: [], lib: o, editing: o }); };
   // a flow is a list of steps, each one logo charted for one product (several logos: each logo, belt then key fob)
-  const npSteps = (f) => f.steps || f.want.map((product) => ({ product, li: 0 }));
+  // only the belt logo is charted: key fobs use it turned 90° to the right
+  const npSteps = (f) => f.steps || [{ product: "belt", li: 0 }];
   const npSrc = (f, k = f.k) => (f.logos ? f.logos[npSteps(f)[k].li] : { logo: f.logo, lib: f.lib });
   const onNpFlowPick = (opt, reused) => { const f = npFlow; if (!f) return; if (reused) npFlowDone(opt); else setNpFlow({ ...f, editing: opt }); };
   const npFlowDone = (opt) => {   // this product's logo is final: on to the next product, or make every design
@@ -1153,7 +1154,7 @@ function HeadcoverStudioInner() {
     npFlowDone({ cells: rows, palette: palette.map((p) => ({ code: p.code, name: p.name, hex: p.hex })), rows: rows.length, cols: rows[0].length });
   };
   const buildNpQueue = async (want, opts, steps, colorPick) => {
-    const st = steps || want.map((product) => ({ product, li: 0 }));
+    const st = steps || [{ product: "belt", li: 0 }];
     const oneLogo = new Set(st.map((x) => x.li)).size === 1;
     let close = () => {};
     try {
@@ -1169,7 +1170,13 @@ function HeadcoverStudioInner() {
       for (const [k, product] of want.entries()) {
         const what = product === "belt" ? "belts" : "key fobs", files = [];
         // every logo on every stock background; with two or more logos, belts that alternate them too
-        const mine = st.map((x, i) => (x.product === product ? opts[i] : null)).filter(Boolean);
+        const belts = st.map((x, i) => (x.product === "belt" ? opts[i] : null)).filter(Boolean);
+        let mine = belts;
+        if (product === "key-fob") {   // each belt logo turned 90° to the right; one too big for a key fob is left off it
+          mine = belts.map(npTurnRight).filter((o) => o.cols <= NP_FOB.cols && o.rows <= NP_FOB.rows);
+          if (mine.length < belts.length) showToast(mine.length ? "One logo is too big for a key fob turned on its side, so it's on belts only." : "The logo is too big for a key fob turned on its side, so no key fobs were made.", null, null, 9000);
+          if (!mine.length) continue;
+        }
         const jobs = [];
         mine.forEach((one, n) => NP_AUTO_BACKGROUNDS.forEach((bg) => jobs.push({ opts: [one], bg, tag: mine.length > 1 ? `logo ${n + 1}` : "" })));
         if (product === "belt" && mine.length > 1) NP_ALT_BACKGROUNDS.forEach((id) => {
@@ -1294,7 +1301,7 @@ function HeadcoverStudioInner() {
       if (!canvas) { showToast("One of the logos couldn't be opened. Remove it and add it again."); return; }
       logos.push({ logo: canvas });
     }
-    const steps = []; logos.forEach((_, li) => want.forEach((product) => steps.push({ product, li })));
+    const steps = logos.map((_, li) => ({ product: "belt", li }));   // key fobs use each belt logo turned to the right
     setNpFlow({ want, k: 0, opts: [], steps, logos, colors: npColors, editing: logos[0].lib || null });
   };
   const onNpLibLogo = (clip) => {   // one of the club's saved needlepoint logos, used as it is (no AI)

@@ -35,6 +35,24 @@ export function npAutoColors(opts) {
   return out;
 }
 
+// a key fob, in stitches (the same as the Needlepoint Studio's)
+export const NP_FOB = { cols: 21, rows: 51 };
+
+/* A belt logo turned 90° to the right (clockwise) for a key fob: the top of the logo ends up on the right. */
+export function npTurnRight(opt) {
+  // empty edges off first, so only the stitches themselves have to fit the key fob
+  let rows = opt.cells.filter((r) => r.some((v) => v >= 0));
+  if (!rows.length) rows = opt.cells;
+  let l = Infinity, r = -1; rows.forEach((row) => row.forEach((v, i) => { if (v >= 0) { l = Math.min(l, i); r = Math.max(r, i); } }));
+  if (r >= l) rows = rows.map((row) => row.slice(l, r + 1));
+  opt = { ...opt, cells: rows };
+  const R = opt.cells.length, C = Math.max(...opt.cells.map((r) => r.length));
+  const cells = Array.from({ length: C }, (_, y) => Array.from({ length: R }, (_, x) => {
+    const v = opt.cells[R - 1 - x][y]; return v === undefined ? -1 : v;
+  }));
+  return { ...opt, cells, rows: C, cols: R };
+}
+
 const GAP = 12;   // stitches between repeats of the logo along a belt (as the AI drafts use)
 const uid = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : `id-${Date.now()}-${Math.random().toString(16).slice(2)}`);
 const rgbOf = (h) => { const v = parseInt(String(h || "#808080").replace("#", "").slice(0, 6), 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; };
