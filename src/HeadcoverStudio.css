@@ -641,3 +641,11 @@
 .hcs .npsplit-pic img { max-width: 100%; max-height: 110px; object-fit: contain; border: 1px dashed #ccc; border-radius: 6px; }
 .hcs .npsplit-pic em { font-style: normal; font-size: 11px; color: #777; }
 @media (max-width: 600px) { .hcs .npsplit-grid { grid-template-columns: 1fr; } .hcs .npsplit { padding: 12px; } }
+
+/* phones and portrait tablets: the setup column fits the screen (a wide row inside, like the phone-logo strip,
+   scrolls on its own instead of pushing the whole column off the right edge) */
+.hcs-main > aside, .hcs-main > section { min-width: 0; }
+.hcs .droprow { max-width: 100%; }
+@media (max-width: 900px) { .hcs-main { grid-template-columns: minmax(0, 1fr); } .hcs aside { width: 100%; box-sizing: border-box; } }
+@media (orientation: portrait) and (min-width: 600px) { .hcs-main { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) { .hcs .npset .npbtns button { flex: 1 1 40%; } }

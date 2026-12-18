@@ -41,12 +41,18 @@ function inkMask(c) {
   return { m, W, H };
 }
 
-// runs of ink along one direction, split by gaps of empty lines
-function bandsAlong(mask, x0, y0, x1, y1, vertical) {
-  const { m, W } = mask, len = vertical ? x1 - x0 : y1 - y0, across = vertical ? y1 - y0 : x1 - x0;
+// runs of ink along one direction, split by gaps of empty lines. A line counts as empty when it holds only a
+// trace of ink (a faint rule, a stray stroke or soft edges crossing it), measured against the busiest line.
+function profile(mask, x0, y0, x1, y1, vertical) {
+  const { m, W } = mask, len = vertical ? x1 - x0 : y1 - y0;
   const count = new Int32Array(len);
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (m[y * W + x]) count[vertical ? x - x0 : y - y0]++;
-  const noise = Math.max(1, Math.round(across * 0.002)), minGap = Math.max(4, Math.round(len * 0.025));
+  return count;
+}
+function bandsAlong(mask, x0, y0, x1, y1, vertical) {
+  const count = profile(mask, x0, y0, x1, y1, vertical), len = count.length, across = vertical ? y1 - y0 : x1 - x0;
+  let peak = 0; for (let i = 0; i < len; i++) if (count[i] > peak) peak = count[i];
+  const noise = Math.max(1, Math.round(across * 0.003), Math.round(peak * 0.03)), minGap = Math.max(3, Math.round(len * 0.015));
   const out = []; let s = -1, empty = 0;
   for (let i = 0; i <= len; i++) {
     const on = i < len && count[i] > noise;
@@ -54,6 +60,20 @@ function bandsAlong(mask, x0, y0, x1, y1, vertical) {
     else if (s >= 0) { empty++; if (empty >= minGap || i === len) { out.push([s, i - empty + 1]); s = -1; empty = 0; } }
   }
   return out.map(([a, b]) => (vertical ? [x0 + a, y0, x0 + b, y1] : [x0, y0 + a, x1, y0 + b]));
+}
+
+/* No clean gap (the art's swoosh nearly touches the words, say): cut at the thinnest line in the middle of the
+   logo, when it is much thinner than the lines around it. */
+function valleyCut(mask, box, vertical) {
+  const [x0, y0, x1, y1] = box, count = profile(mask, x0, y0, x1, y1, vertical), len = count.length;
+  if (len < 20) return null;
+  const sm = Array.from(count, (_, i) => { let t = 0, n = 0; for (let k = -2; k <= 2; k++) if (count[i + k] !== undefined) { t += count[i + k]; n++; } return t / n; });
+  const sorted = [...sm].filter((v) => v > 0).sort((a, b) => a - b), median = sorted[Math.floor(sorted.length / 2)] || 0;
+  let best = -1;
+  for (let i = Math.round(len * 0.25); i < Math.round(len * 0.85); i++) if (best < 0 || sm[i] < sm[best]) best = i;
+  if (best < 0 || sm[best] > median * 0.18) return null;
+  const cut = (vertical ? x0 : y0) + best;
+  return vertical ? [[x0, y0, cut, y1], [cut, y0, x1, y1]] : [[x0, y0, x1, cut], [x0, cut, x1, y1]];
 }
 
 function inkIn(mask, [x0, y0, x1, y1]) {
@@ -122,12 +142,17 @@ function stackParts(parts, vertical, gap = 16) {
 
 export async function splitLogo(file) {
   const img = await loadImage(file), src = toCanvas(img), mask = inkMask(src);
-  const all = [0, 0, mask.W, mask.H];
+  const all = inkIn(mask, [0, 0, mask.W, mask.H]).box || [0, 0, mask.W, mask.H];
   let vertical = false, bands = bandsAlong(mask, ...all, false);
   if (bands.length < 2) { const cols = bandsAlong(mask, ...all, true); if (cols.length >= 2) { bands = cols; vertical = true; } }
+  if (bands.length < 2) { const v = valleyCut(mask, all, false); if (v) bands = v; }
   // each band tightened to its ink; specks (under 1% of the ink) left out
-  const total = inkIn(mask, all).n || 1;
-  let found = bands.map((b) => ({ b, ...inkIn(mask, b) })).filter((x) => x.box && x.n > total * 0.01);
+  const total = inkIn(mask, [0, 0, mask.W, mask.H]).n || 1;
+  // specks and hairlines (a faint rule under the logo, say) are left out: under 1% of the ink, or a sliver
+  // under 3% of the logo's height holding under 10% of the ink
+  const tall = all[3] - all[1], wide = all[2] - all[0];
+  let found = bands.map((b) => ({ b, ...inkIn(mask, b) })).filter((x) => x.box && x.n > total * 0.01
+    && !((vertical ? x.box[2] - x.box[0] < wide * 0.03 : x.box[3] - x.box[1] < tall * 0.03) && x.n < total * 0.1));
   if (found.length < 2) return { parts: [], options: [] };
   // the art is the band with the most ink; the rest are text or a year
   const artI = found.reduce((best, x, i) => (x.n > found[best].n ? i : best), 0);
@@ -140,7 +165,7 @@ export async function splitLogo(file) {
   if (texts.length > 1) options.push({ id: "art-main", label: "Art + main text", logos: [art, mainText] });
   if (texts.length === 2) options.push({ id: "art-lines", label: "Art + each line", logos: [art, ...texts] });
   options.push({ id: "art", label: "Art only", logos: [art] });
-  if (texts.length > 1) options.push({ id: "text", label: "Text only", logos: [textAll] });
+  options.push({ id: "text", label: "Text only", logos: [textAll] });
   return { parts, options };
 }
 
