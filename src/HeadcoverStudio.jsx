@@ -225,8 +225,77 @@ const ago = (t) => {
   return new Date(t).toLocaleDateString();
 };
 
+/* A needlepoint belt or key fob, shown so a customer can see it on a tablet: the proof page's white space and
+   heading are cut away, the whole belt (or key fob) fills the width, and under a belt a close-up of the strap shows
+   the logo and pattern big. The parts are found on the proof itself (its wide strips of ink). */
+const npCrops = new WeakMap();
+function npFindParts(canvas) {
+  if (npCrops.has(canvas)) return npCrops.get(canvas);
+  let out = null;
+  try {
+    const k = Math.min(1, 700 / canvas.width), w = Math.max(1, Math.round(canvas.width * k)), h = Math.max(1, Math.round(canvas.height * k));
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    const g = c.getContext("2d", { willReadFrequently: true }); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(canvas, 0, 0, w, h);
+    const d = g.getImageData(0, 0, w, h).data, bg = [d[0], d[1], d[2]];   // the page's own color, from its corner
+    const ink = (x, y) => { const i = (y * w + x) * 4; return Math.abs(d[i] - bg[0]) + Math.abs(d[i + 1] - bg[1]) + Math.abs(d[i + 2] - bg[2]) > 45; };
+    const rows = [];
+    for (let y = 0; y < h; y++) { let l = -1, r = -1, n = 0; for (let x = 0; x < w; x++) if (ink(x, y)) { n++; if (l < 0) l = x; r = x; } rows.push({ n, l, r }); }
+    const bands = []; let b = null;
+    rows.forEach((rw, y) => {
+      if (rw.n > 2) { if (!b) b = { y0: y, y1: y, l: rw.l, r: rw.r, n: 0, most: 0 }; b.y1 = y; b.l = Math.min(b.l, rw.l); b.r = Math.max(b.r, rw.r); b.n += rw.n; b.most = Math.max(b.most, rw.n); }
+      else if (b) { bands.push(b); b = null; }
+    });
+    if (b) bands.push(b);
+    // the product itself: solid strips more than a third of the page wide, or tall shapes (a key fob). The heading
+    // (a title on one side, a logo on the other) is wide but mostly empty, so it is left out.
+    const parts = bands.filter((x) => x.most > w * 0.33 || ((x.y1 - x.y0) > h * 0.25 && x.n / ((x.y1 - x.y0 + 1) * (x.r - x.l + 1)) > 0.2));
+    if (parts.length) {
+      const pad = 4, sc = 1 / k, box = (x) => ({ x: Math.max(0, (x.l - pad) * sc), y: Math.max(0, (x.y0 - pad) * sc), w: (x.r - x.l + pad * 2) * sc, h: (x.y1 - x.y0 + pad * 2) * sc });
+      const all = { l: Math.min(...parts.map((x) => x.l)), r: Math.max(...parts.map((x) => x.r)), y0: Math.min(...parts.map((x) => x.y0)), y1: Math.max(...parts.map((x) => x.y1)) };
+      const whole = box(all);
+      // a belt (long and thin): a close-up of the first strap, from a quarter of the way along, about a quarter long
+      const first = parts[0], fw = first.r - first.l, fh = first.y1 - first.y0;
+      const belt = fw / Math.max(1, fh) > 6;
+      const close = belt ? box({ l: first.l + fw * 0.28, r: first.l + fw * 0.28 + Math.max(fh * 6, fw * 0.25), y0: first.y0, y1: first.y1 }) : null;
+      out = { whole, close };
+    }
+  } catch (e) { out = null; }
+  npCrops.set(canvas, out);
+  return out;
+}
+function CropView({ canvas, box, className }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current; if (!el || !canvas || !box) return undefined;
+    const c = document.createElement("canvas"); el.innerHTML = ""; el.appendChild(c);
+    const draw = () => {
+      const bw = el.clientWidth, bh = el.clientHeight; if (!bw || !bh) return;
+      const kk = Math.min(bw / box.w, bh / box.h), dpr = Math.min(3, window.devicePixelRatio || 1);
+      const cw = Math.round(box.w * kk), ch = Math.round(box.h * kk);
+      c.width = Math.round(cw * dpr); c.height = Math.round(ch * dpr); c.style.width = cw + "px"; c.style.height = ch + "px";
+      const g = c.getContext("2d"); g.imageSmoothingQuality = "high";
+      g.drawImage(canvas, box.x, box.y, box.w, box.h, 0, 0, c.width, c.height);
+    };
+    draw();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => draw()) : null;
+    if (ro) ro.observe(el);
+    return () => { if (ro) ro.disconnect(); c.width = c.height = 0; };
+  }, [canvas, box]);
+  return <div ref={ref} className={className} />;
+}
+function NpStage({ canvas, art }) {
+  const src = art || canvas, parts = src ? npFindParts(src) : null;
+  if (!parts) return <StageView canvas={canvas} className="stage" />;
+  return (
+    <div className={"stage npstage" + (parts.close ? "" : " fob")}>
+      <CropView canvas={src} box={parts.whole} className="npstage-whole" />
+      {parts.close && <CropView canvas={src} box={parts.close} className="npstage-close" />}
+    </div>
+  );
+}
+
 /** Swipe-through of the session's designs, one per page. */
-function Carousel({ designs, idx, setIdx, flat, children }) {
+function Carousel({ designs, idx, setIdx, flat, children, artOf }) {
   const [dx, setDx] = useState(0);
   const drag = useRef(null);
   const n = designs.length;
@@ -247,7 +316,9 @@ function Carousel({ designs, idx, setIdx, flat, children }) {
           {designs.map((d, i) => (
             <div key={d.uid} className="slide">
               {Math.abs(i - idx) <= 1 && (d.canvas
-                ? <StageView canvas={flat && d.flat ? d.flat : d.canvas} className="stage" />
+                ? (d.spec && d.spec.custom && d.spec.custom.np
+                  ? <NpStage canvas={d.canvas} art={artOf ? artOf(d) : null} />
+                  : <StageView canvas={flat && d.flat ? d.flat : d.canvas} className="stage" />)
                 : <div className="stage pending">{d.parked ? "" : "Rendering…"}</div>)}
             </div>
           ))}
@@ -687,6 +758,12 @@ function HeadcoverStudioInner() {
   const [studioKind, setStudioKind] = useState(() => { try { return localStorage.getItem("hcs-kind") || "headcovers"; } catch { return "headcovers"; } });
   useEffect(() => { try { localStorage.setItem("hcs-kind", studioKind); } catch {} }, [studioKind]);
   const [npZoom, setNpZoom] = useState(null);   // a needlepoint design's picture shown big: { url, zoom }
+  // a needlepoint design's full-size proof (kept under its first, temporary name until its upload finished)
+  const npArtOf = (d) => {
+    const C = d && d.spec && d.spec.custom; if (!C || !S) return null;
+    const tmp = [...tmpReal.current.entries()].find(([, v]) => v.fileId === C.fileId);
+    return S.customArt(C.fileId) || (tmp && S.customArt(tmp[0])) || null;
+  };
   const [npEd, setNpEd] = useState(null);   // the Needlepoint Studio open over the Studio: { key, seed, saved, picking }
   const [npAi, setNpAi] = useState(false);   // Logo to needlepoint (AI drafts) pop-up: "new" (a new design) or "layer" (into the open one)
   const [npDmc, setNpDmc] = useState(false);   // your DMC chart: edit the color under each DMC number
@@ -3793,15 +3870,12 @@ function HeadcoverStudioInner() {
   );
   const emptyEl = <div className="empty-state"><div className="big">Every design is deleted.</div><button className="on" onClick={() => buildBatch({ next: true })}>Create new ones</button></div>;
   const carouselEl = (
-                <Carousel designs={designs} idx={idx} setIdx={(i) => { setIdx(i); setPickRole(null); }} flat={flatView}>
+                <Carousel designs={designs} idx={idx} setIdx={(i) => { setIdx(i); setPickRole(null); }} flat={flatView} artOf={npArtOf}>
                   {cur?.locked && <div className="lockbadge">🔒 Locked</div>}
                   {cur?.spec?.custom?.np && (
                     <div className="npstagebtns">
                       <button onClick={() => {
-                        const C = cur.spec.custom;
-                        // the full-size proof (kept under its first, temporary name until its upload finished)
-                        const tmp = [...tmpReal.current.entries()].find(([, v]) => v.fileId === C.fileId);
-                        const art = (S && (S.customArt(C.fileId) || (tmp && S.customArt(tmp[0])))) || cur.flat || cur.canvas;
+                        const art = npArtOf(cur) || cur.flat || cur.canvas;
                         try { setNpZoom({ url: art.toDataURL("image/png"), zoom: 3 }); } catch { showToast("That picture couldn't be shown big."); }
                       }}>🔍 Close-up</button>
                       <button className="on" onClick={() => openNeedlepoint(cur.spec.custom.np)}>✎ Edit</button>

@@ -670,3 +670,12 @@
 .hcs .npzoom-scroll { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y pinch-zoom; background: #fff; }
 .hcs .npzoom-scroll img { display: block; max-width: none; height: auto; image-rendering: pixelated; }
 .hcs .npzoom-tip { color: #bbb; text-align: center; padding: 6px; padding-bottom: max(6px, env(safe-area-inset-bottom)); }
+
+/* needlepoint on the stage: the whole belt cropped tight, then a big close-up of the strap */
+.hcs .stage.npstage { display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 14px; padding: 18px 16px; box-sizing: border-box; }
+.hcs .npstage-whole, .hcs .npstage-close { display: flex; align-items: center; justify-content: center; min-height: 0; }
+.hcs .npstage-whole { flex: 2 1 0; }
+.hcs .npstage-close { flex: 3 1 0; }
+.hcs .stage.npstage.fob .npstage-whole { flex: 1 1 0; }
+.hcs .npstage canvas { display: block; border-radius: 6px; }
+.hcs .npstage-close canvas { box-shadow: 0 2px 14px rgba(0,0,0,.12); }
