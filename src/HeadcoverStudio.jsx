@@ -686,6 +686,7 @@ function HeadcoverStudioInner() {
   // Headcovers or Needlepoint: picked on the setup screen; one session can hold both kinds of design
   const [studioKind, setStudioKind] = useState(() => { try { return localStorage.getItem("hcs-kind") || "headcovers"; } catch { return "headcovers"; } });
   useEffect(() => { try { localStorage.setItem("hcs-kind", studioKind); } catch {} }, [studioKind]);
+  const [npZoom, setNpZoom] = useState(null);   // a needlepoint design's picture shown big: { url, zoom }
   const [npEd, setNpEd] = useState(null);   // the Needlepoint Studio open over the Studio: { key, seed, saved, picking }
   const [npAi, setNpAi] = useState(false);   // Logo to needlepoint (AI drafts) pop-up: "new" (a new design) or "layer" (into the open one)
   const [npDmc, setNpDmc] = useState(false);   // your DMC chart: edit the color under each DMC number
@@ -1783,7 +1784,12 @@ function HeadcoverStudioInner() {
     // up to 3 at a time (2 on a tablet): each waits only for a free slot, not for every file before it
     const job = artSlot().then(async (release) => {
       try {
-        const a = await uploadCustomArt(file);
+        // a phone on cell signal drops an upload now and then: tried up to 3 times before it counts as failed
+        let a = null;
+        for (let tryN = 0; ; tryN++) {
+          try { a = await uploadCustomArt(file); break; }
+          catch (er) { if (tryN >= 2 || (er.response && er.response.status < 500)) throw er; await new Promise((res) => setTimeout(res, tryN ? 6000 : 2000)); }
+        }
         let fit = null, tpl = null, was = null;
         setDesigns((p) => p.map((d) => { if (d.uid !== duid) return d; tpl = d.spec.tpl; was = d.spec.custom && d.spec.custom.fileId; return d; }));
         if (was && String(was).startsWith("tmp-")) tmpReal.current.set(was, { fileId: a.fileId, file: a.name, w: a.width, h: a.height, dpi: a.dpi });
@@ -3789,6 +3795,18 @@ function HeadcoverStudioInner() {
   const carouselEl = (
                 <Carousel designs={designs} idx={idx} setIdx={(i) => { setIdx(i); setPickRole(null); }} flat={flatView}>
                   {cur?.locked && <div className="lockbadge">🔒 Locked</div>}
+                  {cur?.spec?.custom?.np && (
+                    <div className="npstagebtns">
+                      <button onClick={() => {
+                        const C = cur.spec.custom;
+                        // the full-size proof (kept under its first, temporary name until its upload finished)
+                        const tmp = [...tmpReal.current.entries()].find(([, v]) => v.fileId === C.fileId);
+                        const art = (S && (S.customArt(C.fileId) || (tmp && S.customArt(tmp[0])))) || cur.flat || cur.canvas;
+                        try { setNpZoom({ url: art.toDataURL("image/png"), zoom: 3 }); } catch { showToast("That picture couldn't be shown big."); }
+                      }}>🔍 Close-up</button>
+                      <button className="on" onClick={() => openNeedlepoint(cur.spec.custom.np)}>✎ Edit</button>
+                    </div>
+                  )}
                 </Carousel>
   );
   // the products the club picked for this design (their change request), one tab per product page
@@ -5250,6 +5268,18 @@ function HeadcoverStudioInner() {
             w.__JR_DMC_LIST__ = list; w.__JR_DMC_CHART__ = m;
           } catch { /* the Studio isn't open */ }
         }} />
+      )}
+      {npZoom && (
+        <div className="npzoom">
+          <div className="npzoom-bar">
+            {[1, 2, 3, 5].map((z) => <button key={z} className={npZoom.zoom === z ? "on" : ""} onClick={() => setNpZoom({ ...npZoom, zoom: z })}>{z === 1 ? "Whole" : `${z}×`}</button>)}
+            <button className="npzoom-x" onClick={() => setNpZoom(null)}>✕ Close</button>
+          </div>
+          <div className="npzoom-scroll" ref={(el) => { if (el && !el.dataset.z || (el && el.dataset.z !== String(npZoom.zoom))) { el.dataset.z = String(npZoom.zoom); requestAnimationFrame(() => { el.scrollLeft = (el.scrollWidth - el.clientWidth) * 0.3; el.scrollTop = (el.scrollHeight - el.clientHeight) / 2; }); } }}>
+            <img src={npZoom.url} alt="" style={{ width: `${npZoom.zoom * 100}%` }} />
+          </div>
+          <div className="small npzoom-tip">Drag to move around, or pinch to zoom.</div>
+        </div>
       )}
       {npSplit && npSplit.options && (
         <div className="npsplit-back" onMouseDown={(e) => { if (e.target === e.currentTarget) setNpSplit(null); }}>

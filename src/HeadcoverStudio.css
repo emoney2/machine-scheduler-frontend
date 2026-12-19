@@ -659,3 +659,14 @@
 .hcs .npcp-t.on, .hcs .npcp-t.on .npcp-code { color: #111; }
 .hcs .npcp-t.on .npcp-name { color: #555; }
 @media (max-width: 600px) { .hcs .npcp-slot { flex-direction: column; align-items: stretch; } .hcs .npcp-lab b { font-size: 12px; } }
+
+/* needlepoint designs: big Close-up and Edit buttons on the picture, and the close-up viewer */
+.hcs .npstagebtns { position: absolute; top: 12px; right: 12px; display: flex; gap: 8px; z-index: 3; }
+.hcs .npstagebtns button { min-height: 46px; padding: 0 16px; font-size: 16px; font-weight: 700; border-radius: 23px; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+.hcs .npzoom { position: fixed; inset: 0; z-index: 2400; background: #1b1b1b; display: flex; flex-direction: column; }
+.hcs .npzoom-bar { display: flex; gap: 8px; padding: 10px; padding-top: max(10px, env(safe-area-inset-top)); background: #111; }
+.hcs .npzoom-bar button { min-height: 44px; min-width: 64px; font-weight: 700; }
+.hcs .npzoom-bar .npzoom-x { margin-left: auto; }
+.hcs .npzoom-scroll { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y pinch-zoom; background: #fff; }
+.hcs .npzoom-scroll img { display: block; max-width: none; height: auto; image-rendering: pixelated; }
+.hcs .npzoom-tip { color: #bbb; text-align: center; padding: 6px; padding-bottom: max(6px, env(safe-area-inset-bottom)); }
