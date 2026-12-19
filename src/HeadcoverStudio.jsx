@@ -1182,16 +1182,23 @@ function HeadcoverStudioInner() {
         if (product === "belt" && mine.length > 1) NP_ALT_BACKGROUNDS.forEach((id) => {
           const bg = NP_AUTO_BACKGROUNDS.find((b) => b.id === id); if (bg) jobs.push({ opts: mine, bg, tag: "alternating logos" });
         });
+        // one at a time: each design (about 3 MB with its pictures) is made, then saved and let go while the next
+        // is made. Holding them all at once (70 MB and more) made Safari on a phone reload the page.
+        let saving = null;
+        const keep = (file) => addNeedlepointDesigns("Needlepoint Belt", [file], "", { quiet: true, silent: true })
+          .then((added) => { made += (added || []).length; }).catch(() => {});
         for (const [j, job] of jobs.entries()) {
           setCustomBusy(`Making the ${what}: ${j + 1} of ${jobs.length}…`);
+          let file = null;
           try {
             const { pkg, fileName } = await buildNpDesign(o.kit, { opts: job.opts, product, bg: job.bg, tag: job.tag, club: club.trim(), colors, threads: dmc });
-            files.push(new File([JSON.stringify(pkg)], fileName, { type: "application/json" }));
+            file = new File([JSON.stringify(pkg)], fileName, { type: "application/json" });
           } catch (e) { console.warn("[HeadcoverStudio] needlepoint option", job.bg.id, e); }
+          if (saving) await saving;   // the one before is saved before this one starts saving
+          saving = file ? keep(file) : null;
+          files.length = 0;
         }
-        if (!files.length) continue;
-        const added = await addNeedlepointDesigns("Needlepoint Belt", files, "", { quiet: true, parallel: 5, together: true });
-        made += (added || []).length;
+        if (saving) await saving;
       }
       close(); close = () => {};
       if (designs.length || made) setView("review");
