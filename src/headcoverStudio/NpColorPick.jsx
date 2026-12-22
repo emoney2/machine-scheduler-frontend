@@ -98,3 +98,41 @@ export default function NpColorPick({ chart, value, onChange, max = 3, apiRoot, 
     </div>
   );
 }
+
+/* Changing one thread on a belt: a big sheet of swatches (no keyboard popping up over it), this design's own
+   threads first, checked threads marked *, the current one outlined. */
+export function ThreadPickSheet({ chart, title, current, inDesign = [], onPick, onClose }) {
+  const [q, setQ] = useState("");
+  const [onlyChecked, setOnlyChecked] = useState(false);
+  const threads = useMemo(() => (chart ? [...chart.threads].sort(byCode) : []), [chart]);
+  const t = q.trim().toLowerCase().replace(/^dmc\s*/, "");
+  const match = (x) => (!onlyChecked || x.checked) && (!t || String(x.code).toLowerCase().startsWith(t) || (x.name || "").toLowerCase().includes(t));
+  const ownCodes = [...new Set(inDesign.map((x) => String(x.code)))];
+  const own = ownCodes.map((c) => threads.find((x) => String(x.code) === c)).filter(Boolean).filter(match);
+  const rest = threads.filter((x) => !ownCodes.includes(String(x.code)) && match(x));
+  const tile = (x) => (
+    <button key={x.code} className={"npcp-t" + (String(x.code) === String(current) ? " on" : "")} onClick={() => onPick(x)}
+      title={`DMC ${x.code}${x.name ? ` · ${x.name}` : ""}${x.checked ? " · checked against your thread" : ""}`}>
+      <span className="npcp-tsw" style={{ background: x.hex }} />
+      <span className="npcp-code">{x.code}{x.checked && <span className="npcp-star">*</span>}</span>
+      <span className="npcp-name">{x.name}</span>
+    </button>
+  );
+  return (
+    <div className="npsheet-back" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="npsheet">
+        <div className="npsheet-head"><b>{title}</b><button onClick={onClose}>Cancel</button></div>
+        <div className="npcp-tools">
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a DMC number or name" inputMode="search" />
+          <button className={onlyChecked ? "on" : ""} onClick={() => setOnlyChecked(!onlyChecked)}>Only checked *</button>
+        </div>
+        <div className="npsheet-body">
+          {!chart && <div className="small">Loading your DMC chart…</div>}
+          {own.length > 0 && <><div className="small npsheet-lbl">In this design</div><div className="npcp-grid npsheet-grid">{own.map(tile)}</div></>}
+          {rest.length > 0 && <><div className="small npsheet-lbl">Your DMC chart</div><div className="npcp-grid npsheet-grid">{rest.map(tile)}</div></>}
+          {chart && !own.length && !rest.length && <div className="small">No thread matches.</div>}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -679,3 +679,39 @@
 .hcs .stage.npstage.fob .npstage-whole { flex: 1 1 0; }
 .hcs .npstage canvas { display: block; border-radius: 6px; }
 .hcs .npstage-close canvas { box-shadow: 0 2px 14px rgba(0,0,0,.12); }
+
+/* landscape tablet, a belt or key fob: its options at the top of the side panel */
+.hcs .npside { padding: 4px 2px 10px; }
+.hcs .npside-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.hcs .npside-nm { flex: 1; min-width: 0; font-family: Georgia, serif; font-style: italic; font-size: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hcs .npside-head button { min-height: 44px; font-weight: 700; white-space: nowrap; }
+.hcs .npside-more { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
+.hcs .npside-more > summary { cursor: pointer; font-weight: 700; padding: 12px 4px; min-height: 24px; list-style: none; }
+.hcs .npside-more > summary::before { content: "▸ "; }
+.hcs .npside-more[open] > summary::before { content: "▾ "; }
+.hcs .npside-more .rv-meta { padding: 6px 2px; }
+
+/* a belt's threads: bigger swatches with the number and name, tap to change */
+.hcs .npsw { display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 6px; min-height: 48px; border-radius: 10px; text-align: left; }
+.hcs .npsw.on { outline: 2px solid #111; }
+.hcs .npsw-c { width: 34px; height: 34px; border-radius: 7px; border: 1px solid rgba(0,0,0,.2); flex: none; }
+.hcs .npsw-t { display: flex; flex-direction: column; line-height: 1.15; font-size: 13px; }
+.hcs .npsw-t span { font-size: 11px; color: #666; max-width: 110px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* the thread sheet */
+.hcs .npsheet-back { position: fixed; inset: 0; z-index: 2350; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; justify-content: center; }
+.hcs .npsheet { background: #fff; color: #111; width: min(900px, 100%); max-height: 86dvh; border-radius: 18px 18px 0 0; padding: 14px 16px; padding-bottom: max(14px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; }
+.hcs .npsheet-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 18px; }
+.hcs .npsheet-head b { flex: 1; }
+.hcs .npsheet-head button { min-height: 44px; }
+.hcs .npsheet-body { overflow-y: auto; -webkit-overflow-scrolling: touch; min-height: 0; }
+.hcs .npsheet-lbl { font-weight: 700; margin: 8px 0 4px; }
+.hcs .npsheet .npsheet-grid { max-height: none; overflow: visible; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 8px; }
+.hcs .npsheet .npcp-tsw { height: 54px; }
+.hcs .npsheet .npcp-code { font-size: 14px; }
+.hcs .npsheet .npcp-name { font-size: 11px; }
+
+/* the stage's buttons sit low and out of the way; a batch's progress shows on the stage */
+.hcs .npstagebtns { top: auto; bottom: 12px; right: 12px; }
+.hcs .npstagebtns button { min-height: 42px; font-size: 15px; padding: 0 14px; }
+.hcs .npbusy { position: absolute; top: 10px; left: 12px; background: rgba(17,17,17,.85); color: #fff; font-size: 13px; padding: 6px 12px; border-radius: 14px; z-index: 3; }

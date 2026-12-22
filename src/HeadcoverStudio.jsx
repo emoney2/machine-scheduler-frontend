@@ -20,7 +20,7 @@ import NeedlepointAiModal, { NP_LAYER_CLIPBOARD } from "./headcoverStudio/Needle
 import NeedlepointLibraryModal from "./headcoverStudio/NeedlepointLibraryModal";
 import { openNpKit, buildNpDesign, NP_AUTO_BACKGROUNDS, NP_ALT_BACKGROUNDS, npAutoColors, npTurnRight, NP_FOB, npInfo, npRemake, NP_COMBOS } from "./headcoverStudio/npAuto";
 import { useMyDmcChart } from "./headcoverStudio/NumberThreads";
-import NpColorPick from "./headcoverStudio/NpColorPick";
+import NpColorPick, { ThreadPickSheet } from "./headcoverStudio/NpColorPick";
 import { splitLogo, canvasFile } from "./headcoverStudio/splitLogo";
 import DmcChartModal from "./headcoverStudio/DmcChartModal";
 import NeedlepointLogoEditor, { toHeadcoverGrid, stitchedPng, chartPng } from "./headcoverStudio/NeedlepointLogoEditor";
@@ -1263,7 +1263,8 @@ function HeadcoverStudioInner() {
         // one at a time: each design (about 3 MB with its pictures) is made, then saved and let go while the next
         // is made. Holding them all at once (70 MB and more) made Safari on a phone reload the page.
         let saving = null;
-        const keep = (file) => addNeedlepointDesigns("Needlepoint Belt", [file], "", { quiet: true, silent: true })
+        // the first one opens the designs; the rest arrive in the background, so whatever you're doing isn't interrupted
+        const keep = (file) => addNeedlepointDesigns("Needlepoint Belt", [file], "", { quiet: true, silent: true, background: made > 0 })
           .then((added) => { made += (added || []).length; }).catch(() => {});
         for (const [j, job] of jobs.entries()) {
           setCustomBusy(`Making the ${what}: ${j + 1} of ${jobs.length}…`);
@@ -1955,13 +1956,13 @@ function HeadcoverStudioInner() {
       if (was >= 0 && opts.stale && opts.stale()) continue;   // a newer change is already on screen and saving next
       if (was >= 0) setDesigns((p) => { const at = p.findIndex((x) => x.uid === d.uid); if (at < 0) return [...p, d]; if (!opts.stay) setIdx(at); return p.map((x, i) => (i === at ? { ...x, ...d } : x)); });   // its letter, order and notes stay
       else if (opts.together) fresh.push(d);
-      else setDesigns((p) => { if (added.length === 1) setIdx(p.length); return [...p, d]; });
+      else setDesigns((p) => { if (added.length === 1 && !opts.background) setIdx(p.length); return [...p, d]; });   // background: a batch still arriving never moves you
       queueArtUpload(d.uid, pc.file, !pv);
     }
     if (fresh.length) setDesigns((p) => [...p, ...fresh]);
     say(null);
     if (!added.length) return added;
-    if (!opts.stay) { setView("review"); setCustomOpen(false); setPickRole(null); setEditing(false); }   // stay: changed from the side panel, which stays open
+    if (!opts.stay && !opts.background) { setView("review"); setCustomOpen(false); setPickRole(null); setEditing(false); }   // stay: changed from the side panel, which stays open
     if (opts.quiet) return added;
     showToast(added.length === 1 ? `Added ${added[0].spec.design}.` : `Added ${added.length} needlepoint designs, one per page.`);
   };
@@ -2211,7 +2212,7 @@ function HeadcoverStudioInner() {
   const curNp = cur && cur.spec.kind === "custom" && cur.spec.custom && cur.spec.custom.np && cur.spec.custom.np.pkg ? cur.spec.custom.np : null;
   useEffect(() => {
     setNpPick(null);
-    if (!editing || !curNp) return undefined;
+    if ((!editing && !landscape) || !curNp) return undefined;   // landscape: a belt's options always show beside it
     let live = true;
     npKit().catch(() => {});   // the Studio starts loading now, so the first change doesn't wait for it
     const mine = npLatest.current.get(cur.uid);
@@ -2220,7 +2221,7 @@ function HeadcoverStudioInner() {
     npPkgOf(curNp).then((pkg) => live && setNpAdj({ id: curNp.pkg, info: npInfo(pkg) }))
       .catch(() => live && setNpAdj({ id: curNp.pkg, err: "This design's Studio file couldn't be loaded." }));
     return () => { live = false; };
-  }, [editing, curNp && curNp.pkg]);
+  }, [editing, landscape, curNp && curNp.pkg]);
   const npApply = async (change, what) => {
     const np = curNp, d = cur; if (!np || !d) return;
     setNpPick(null);
@@ -2269,11 +2270,10 @@ function HeadcoverStudioInner() {
     const sw = (role, i, k) => {   // k: a stock background's colour slot
       const t = I.palette[i] || {}, on = npPick && npPick.role === role && npPick.index === i && npPick.k === k;
       return (
-        <button key={`${role}${i}${k ?? ""}`} className={"npsw" + (on ? " on" : "")} disabled={busy} title={`DMC ${t.code} ${t.name}: click to change`}
-          onClick={() => { setNpQ(""); setNpPick(on ? null : { role, index: i, k }); }}
-          style={{ display: "flex", alignItems: "center", gap: 6, padding: "3px 8px" }}>
-          <span style={{ width: 16, height: 16, borderRadius: 3, background: t.hex || "#ccc", border: "1px solid #0003", flex: "none" }} />
-          <span className="small">{t.code}</span>
+        <button key={`${role}${i}${k ?? ""}`} className={"npsw" + (on ? " on" : "")} disabled={busy} title={`DMC ${t.code} ${t.name}: tap to change`}
+          onClick={() => { setNpQ(""); setNpPick(on ? null : { role, index: i, k }); }}>
+          <span className="npsw-c" style={{ background: t.hex || "#ccc" }} />
+          <span className="npsw-t"><b>{t.code}{(npChart && (npChart.threads || []).some((x) => String(x.code) === String(t.code) && x.checked)) ? <span className="npcp-star">*</span> : null}</b><span>{t.name || ""}</span></span>
         </button>
       );
     };
@@ -2296,18 +2296,11 @@ function HeadcoverStudioInner() {
           <div className="lines" style={{ flexWrap: "wrap" }}>{I.logo.map((i) => sw("logo", i))}</div>
         </div>}
         {npPick && (
-          <div className="nplogo-pick">
-            <input autoFocus value={npQ} onChange={(e) => setNpQ(e.target.value)} placeholder={npPick.role === "outline" ? "Outline thread: DMC number or color name" : `New thread for DMC ${(I.palette[npPick.index] || {}).code}: number or color name`} />
-            <div className="nplogo-pick-list">
-              {!npChart && <div className="small">Loading threads…</div>}
-              {npChart && !list.length && <div className="small" style={{ gridColumn: "1 / -1" }}>No thread on your chart matches.</div>}
-              {list.map((t) => (
-                <button key={t.code} title={`DMC ${t.code} ${t.name}`} onClick={() => npApply(npPick.role === "outline" ? { outline: true, t } : npPick.role === "slot" ? { slot: { k: npPick.k, t } } : { thread: { role: npPick.role, index: npPick.index, t } }, `Changing to DMC ${t.code}`)}>
-                  <span className="sw" style={{ background: t.hex }} /><span className="small">{t.code}</span>
-                </button>
-              ))}
-            </div>
-          </div>
+          <ThreadPickSheet chart={npChart} current={npPick.role === "outline" ? null : (I.palette[npPick.index] || {}).code}
+            inDesign={I.palette || []}
+            title={npPick.role === "outline" ? "Outline thread" : `Change DMC ${(I.palette[npPick.index] || {}).code} (${npPick.role === "logo" ? "logo" : "background"})`}
+            onClose={() => setNpPick(null)}
+            onPick={(t) => npApply(npPick.role === "outline" ? { outline: true, t } : npPick.role === "slot" ? { slot: { k: npPick.k, t } } : { thread: { role: npPick.role, index: npPick.index, t } }, `Changing to DMC ${t.code}`)} />
         )}
         {I.y !== null && (() => {
           const gap = npMove && npMove.gap !== undefined ? npMove.gap : I.gap;
@@ -3872,13 +3865,14 @@ function HeadcoverStudioInner() {
   const carouselEl = (
                 <Carousel designs={designs} idx={idx} setIdx={(i) => { setIdx(i); setPickRole(null); }} flat={flatView} artOf={npArtOf}>
                   {cur?.locked && <div className="lockbadge">🔒 Locked</div>}
+                  {customBusy && view === "review" && <div className="npbusy">{customBusy}</div>}
                   {cur?.spec?.custom?.np && (
                     <div className="npstagebtns">
                       <button onClick={() => {
                         const art = npArtOf(cur) || cur.flat || cur.canvas;
                         try { setNpZoom({ url: art.toDataURL("image/png"), zoom: 3 }); } catch { showToast("That picture couldn't be shown big."); }
                       }}>🔍 Close-up</button>
-                      <button className="on" onClick={() => openNeedlepoint(cur.spec.custom.np)}>✎ Edit</button>
+                      <button className="on" onClick={() => openNeedlepoint(cur.spec.custom.np)}>✎ Stitches</button>
                     </div>
                   )}
                 </Carousel>
@@ -4981,9 +4975,25 @@ function HeadcoverStudioInner() {
             <div className="land-main">
               <div className="land-stage">{designs.length ? carouselEl : emptyEl}</div>
               <div className="land-side">
-                {barEl}
-                {designs.length ? metaEl : null}
-                {designs.length ? editorEl : null}
+                {designs.length && curNp ? (<>
+                  {/* a belt or key fob: its options right at the top, everything else tucked under More */}
+                  <div className="npside">
+                    <div className="npside-head">
+                      <div className="npside-nm">{cur.spec.design}</div>
+                      <button className="on" onClick={() => openNeedlepoint(cur.spec.custom.np)}>✎ Stitch by stitch</button>
+                    </div>
+                    {npAdjust()}
+                  </div>
+                  <details className="npside-more">
+                    <summary>More: lock, quantity, save and email</summary>
+                    {metaEl}
+                    {barEl}
+                  </details>
+                </>) : (<>
+                  {barEl}
+                  {designs.length ? metaEl : null}
+                  {designs.length ? editorEl : null}
+                </>)}
               </div>
             </div>
             {designs.length ? stripEl : null}
