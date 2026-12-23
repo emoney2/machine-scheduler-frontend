@@ -23,6 +23,8 @@ import NpLoading from "./headcoverStudio/NpLoading";
 import { openNpKit, buildNpDesign, NP_AUTO_BACKGROUNDS, NP_ALT_BACKGROUNDS, NP_CAMOS, npBackgrounds, npAutoColors, npTurnRight, NP_FOB, NP_WRAP, npInfo, npRemake, NP_COMBOS } from "./headcoverStudio/npAuto";
 import { useMyDmcChart } from "./headcoverStudio/NumberThreads";
 import NpColorPick, { ThreadPickSheet } from "./headcoverStudio/NpColorPick";
+import EngraveEditor from "./headcoverStudio/EngraveEditor";
+import { hasEdits } from "./headcoverStudio/engrave";
 import { splitLogo, canvasFile } from "./headcoverStudio/splitLogo";
 import DmcChartModal from "./headcoverStudio/DmcChartModal";
 import NeedlepointLogoEditor, { toHeadcoverGrid, stitchedPng, chartPng } from "./headcoverStudio/NeedlepointLogoEditor";
@@ -2633,6 +2635,36 @@ function HeadcoverStudioInner() {
     clubTimer.current = setTimeout(() => renderAll(designs, new Set(ct.map((d) => d.uid))), 450);
   }, [club]);
   const setPatch = (p) => cur && liveSpec({ ...cur.spec, patch: { ...PATCH_DEFAULT, ...(cur.spec.patch || {}), ...p } });
+  // Edit engraving: which parts of the logo the laser burns on a circle patch
+  const [engEdit, setEngEdit] = useState(null);   // { uid, info }
+  const patchLogoId = (d) => (d.spec.altLogo ? d.spec.altLogo.id : "");
+  const samePatchLogo = (d) => designs.filter((x) => x.spec.kind === "patch" && patchLogoId(x) === patchLogoId(d));
+  const engNow = useRef({}); engNow.current = { designs, busy };
+  const openEngEdit = async () => {
+    if (!cur) return;
+    try { const info = await S.engraveAreas(cur.spec); if (info) setEngEdit({ uid: cur.uid, info }); else showToast("Add a logo first."); }
+    catch (e) { showToast(e.message || "The logo couldn't be opened."); }
+  };
+  const saveEngEdit = (eng, everywhere) => {
+    const d = designs.find((x) => x.uid === engEdit.uid); setEngEdit(null);
+    if (!d) return;
+    const uids = new Set((everywhere ? samePatchLogo(d) : [d]).map((x) => x.uid));
+    const next = designs.map((x) => (uids.has(x.uid) ? { ...x, locked: true, autoLock: false, spec: { ...x.spec, patch: { ...PATCH_DEFAULT, ...(x.spec.patch || {}), eng } } } : x));
+    setDesigns(next);
+    (async () => {   // drawn on their own, so covers still being drawn aren't interrupted
+      const draw = async (u) => {
+        const x = engNow.current.designs.find((q) => q.uid === u); if (!x) return;
+        const r = await S.renderSpec(x.spec, optsFor(x.spec));
+        if (r) updateDesign(u, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200), outside: r.outside });
+      };
+      await new Promise((r) => setTimeout(r, 0));
+      const waiting = engNow.current.busy;
+      await draw(d.uid);
+      while (engNow.current.busy) await new Promise((r) => setTimeout(r, 300));   // a batch still running draws the old engraving: go again after it
+      for (const u of uids) if (waiting || u !== d.uid) await draw(u);
+    })();
+    showToast(uids.size > 1 ? `Engraving saved on ${uids.size} circle patches` : "Engraving saved");
+  };
   const setCamoText = (patch) => cur && liveSpec({ ...cur.spec, camotext: { ...CAMOTEXT_DEFAULT, ...(cur.spec.camotext || {}), ...patch } });
   const setScatter = (patch) => cur && liveSpec({ ...cur.spec, scatter: { ...SCATTER_DEFAULT, ...(cur.spec.scatter || {}), ...patch } });
   const scatterPick = useRef(null);
@@ -4378,6 +4410,7 @@ function HeadcoverStudioInner() {
                         {sl("Letter size", "textSize", 0.7, 1.3, 0.02, (v) => `${Math.round(v * 100)}%`)}
                         {sl("Letter spacing", "tracking", 0, 0.3, 0.01, (v) => v.toFixed(2))}
                         {sl("Logo size", "logoSize", 0.6, 1.25, 0.02, (v) => `${Math.round(v * 100)}%`)}
+                        <button onClick={openEngEdit} title="Choose which parts of the logo are engraved, so it doesn't burn as one solid shape">Edit engraving…{hasEdits(C.eng) ? " · edited" : ""}</button>
                         {(() => {   // the engraved logo and lettering: one colour (laser burn by default, or a colour fill)
                           const eng = C.engrave || PATCH_ENGRAVE_DEFAULT;
                           const cols = [{ name: "Laser burn", hex: PATCH_ENGRAVE_DEFAULT }, ...cur.spec.roles.map((r) => r.mat), ...slots.filter(Boolean), S.WHITE, S.BLACK].filter((m, i, l) => m && l.findIndex((q) => q.hex.toLowerCase() === m.hex.toLowerCase()) === i);
@@ -5492,6 +5525,12 @@ function HeadcoverStudioInner() {
       {toast && (
         <div className="toast">{toast.text}{toast.undo && <button onClick={() => { toast.undo(); setToast(null); }}>{toast.label || "Undo"}</button>}</div>
       )}
+      {engEdit && (() => {
+        const d = designs.find((x) => x.uid === engEdit.uid); if (!d) return null;
+        const top = d.spec.roles[2] && d.spec.roles[2].mat;
+        return <EngraveEditor key={engEdit.uid} info={engEdit.info} eng={(d.spec.patch || {}).eng} leather={(top && top.hex) || "#d8b48a"} burn={(d.spec.patch || {}).engrave || PATCH_ENGRAVE_DEFAULT}
+          count={samePatchLogo(d).length} onSave={saveEngEdit} onClose={() => setEngEdit(null)} />;
+      })()}
       {logoEdit && (
         <div className="modal">
           <div className="box logoedit">

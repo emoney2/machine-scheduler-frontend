@@ -746,3 +746,20 @@
 .hcs .memo-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 .hcs .memo textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
 .hcs .tn .memo-dot { position: absolute; left: 4px; bottom: 4px; font-size: 13px; line-height: 1; }
+
+/* ---- Edit engraving (circle patch) ---- */
+.hcs .engedit .engwrap{display:flex;gap:14px;align-items:center;margin:8px 0 10px}
+.hcs .engedit .engview{flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;padding:12px;display:flex;justify-content:center}
+.hcs .engedit .engview canvas{max-width:100%;max-height:min(46vh,430px);touch-action:none;display:block}
+.hcs .engedit .engview canvas.tap{cursor:pointer;touch-action:manipulation}
+.hcs .engedit .engview canvas.paint{cursor:crosshair}
+.hcs .engedit .engside{width:120px;flex-shrink:0;text-align:center}
+.hcs .engedit .engside canvas{max-width:100%;height:auto}
+.hcs .engedit .engwarn{color:#b3261e;margin:0 0 8px}
+.hcs .engedit .engcols{flex-wrap:wrap}
+.hcs .engedit .engcols button{display:inline-flex;align-items:center;gap:7px}
+.hcs .engedit .engcols .dot{display:inline-block;width:16px;height:16px;border-radius:50%;border:1px solid rgba(0,0,0,.25)}
+.hcs .engedit .engall{display:flex;align-items:center;gap:7px;margin-top:10px;color:var(--ink)}
+@media (max-width:560px){.hcs .engedit .engside{width:72px}}
+.hcs .engedit .lebtns{align-items:center}
+.hcs .engedit .lebtns button{width:auto;margin:0;padding:10px 18px;font-size:14px;flex:none}

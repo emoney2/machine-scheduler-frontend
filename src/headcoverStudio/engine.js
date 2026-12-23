@@ -12,6 +12,7 @@
  *   - customers see the 3D proof; the flat layout is only shown in the lightbox
  */
 
+import { logoSig, sameLogo, hasEdits, splitAreas, engraveMask } from "./engrave";
 import { makeLogoLayout, AUTO_PRODUCTS, isAutoId } from "./logoLayout";
 import { oilPaintAsync, OIL_DEFAULT } from "./oilpaint";
 
@@ -1973,6 +1974,27 @@ export function createStudio({ materials, furs, templates, proofs }) {
     engraveCache.clear(); engraveCache.set(src, c);
     return c;
   }
+  // Edit engraving (spec.patch.eng): the logo's areas, worked out once per logo, and the edited engraving
+  const areaCache = new WeakMap(), editCache = new Map();
+  function logoAreas() {
+    const src = LOGO.canvas, a = art(), hit = areaCache.get(src);
+    if (hit && hit.art === a && hit.ver === LOGO.ver) return hit.seg;
+    const seg = splitAreas(src, engraveArt(a)); seg.sig = logoSig(src); areaCache.set(src, { art: a, ver: LOGO.ver, seg });
+    return seg;
+  }
+  function editedEngraving(eng, widthIn) {   // null: no edits, or they were made for another logo
+    if (!hasEdits(eng) || !LOGO.canvas) return null;
+    const seg = logoAreas(); if (!sameLogo(eng.sig, seg.sig)) return null;
+    const key = JSON.stringify(eng) + "|" + widthIn.toFixed(2), hit = editCache.get(key);
+    if (hit && hit[0] === seg) return hit[1];
+    const c = engraveMask(seg, eng, widthIn); editCache.set(key, [seg, c]); if (editCache.size > 8) editCache.delete(editCache.keys().next().value);
+    return c;
+  }
+  // how big the logo is on a circle patch, in the template's pixels
+  function patchLogoSize(R2, P) {
+    const box = (R2 * 0.83 - R2 * 0.23 * (P.textSize || 1) - R2 * 0.05) * 2 * 0.95 * (P.logoSize || 1), sc = Math.min(box / LOGO.canvas.width, box / LOGO.canvas.height);
+    return { w: LOGO.canvas.width * sc, h: LOGO.canvas.height * sc };
+  }
   // zigzag thread is tonal: matched to the leather it sews down, only just darker, so it blends in from arm's length
   // (white leather gets a very light grey). Its little shadow is just as soft on light leathers.
   function tintDraw(ctx, T, img, color) {   // a mask drawn in one colour
@@ -2087,8 +2109,8 @@ export function createStudio({ materials, furs, templates, proofs }) {
     // logo in the middle
     const rl = ro - capBase - R2 * 0.05;
     if (LOGO.canvas && rl > 4) {
-      const src = engraveArt(art()), box = rl * 2 * 0.95 * (P.logoSize || 1), sc = Math.min(box / src.width, box / src.height);
-      const lw = src.width * sc, lh = src.height * sc;
+      const { w: lw, h: lh } = patchLogoSize(R2, P);
+      const src = editedEngraving(P.eng, lw / ppi) || engraveArt(art());
       e.drawImage(src, cx - lw / 2, cy - lh / 2, lw, lh);
     }
     // engraving colour: burnt into the leather (multiplied so the grain still shows), with a soft darker edge
@@ -3901,6 +3923,20 @@ export function createStudio({ materials, furs, templates, proofs }) {
     paintedProducts: () => [...new Set(templates.filter((T) => kindOf(T) === "painted").map((T) => T.product))], hasCourse: () => !!COURSE.src,
     setCustomArt, customArt, customTemplate, customProducts, NEEDLEPOINT, isNeedlepoint, fitCustomArt, customShapeOf, customArtColors,
     autoSpecFor: LL.autoSpecFor, autoCheck: LL.autoCheck, describeCustom: LL.describeCustom, ensureAutoArt: LL.ensureAutoArt, autoFlat: LL.autoFlat, isAutoId, AUTO_PRODUCTS,
+    /** For Edit engraving: the logo's areas on this circle patch design, the logo itself, and its width in inches. */
+    async engraveAreas(spec) {
+      const alt = spec.altLogo && spec.altLogo.png ? await altLogoState(spec.altLogo) : null, main = alt ? { ...LOGO } : null;
+      const T = templates.find((t) => t.id === spec.tpl);
+      if (!T || !T.patch) return null;
+      try {   // nothing waits from here on, so no other drawing sees the swap
+        if (alt) Object.assign(LOGO, alt);
+        if (!LOGO.canvas) return null;
+        const own = spec.logoColors && spec.logoColors.length ? mergeMaps(LOGO.map, spec.logoColors) : null;
+        ACTIVE = own ? { map: own, canvas: recolor(own) } : null;
+        const P = { ...PATCH_DEFAULT, ...(spec.patch || {}) }, B = (T._lo || T), R2 = B.patch.r * (P.size || 1) * (1 - (P.ring == null ? 0.18 : P.ring));
+        return { seg: logoAreas(), logo: LOGO.canvas, widthIn: patchLogoSize(R2, P).w / (B.pxPerInch || 60) };
+      } finally { ACTIVE = null; if (main) Object.assign(LOGO, main); }
+    },
     // Riveted Plate: the plate's cut file (outline + rivet holes)
     async plateCutFile(spec) {
       const T = templates.find((t) => t.id === spec.tpl); if (!T) return null;
