@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import { NP_LAYER_CLIPBOARD } from "./NeedlepointAiModal";
+import { NP_GAP } from "./npAuto";
 
 /* Logo library: every logo from every saved needlepoint design in Drive, for every customer, as little pictures.
    Tap one and it goes into the open belt or key fob as a new logo layer (the Studio's own Paste layer). */
@@ -16,7 +17,7 @@ export function libraryClip(logo, customer) {
     layers: [{ id: uid(), name: logo.name || "Logo", kind: "logo", visible: true, locked: false,
       logo: { name: logo.name || "Logo", sourceCells: logo.cells.map((r) => [...r]), x: 12, y: 0, height: logo.cells.length,
         mirror: false, rotation: 0, borderEnabled: false, borderColor: 0, borderWidth: 1 },
-      repeatAcrossBelt: false, repeatGap: 12 }],
+      repeatAcrossBelt: false, repeatGap: NP_GAP }],
   };
 }
 

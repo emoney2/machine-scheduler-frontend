@@ -19,6 +19,29 @@ export const NP_AUTO_BACKGROUNDS = [
 // belts made with two or more logos also come alternating the logos, on these backgrounds
 export const NP_ALT_BACKGROUNDS = ["solid-1", "tonal-camo", "herringbone", "equator-line", "golf-flags"];
 
+/* The camo a colour gets: a blue, green or red one, black and grey for a neutral (black, white, grey, tan), or for
+   any other colour (its hex) one in shades of that colour. */
+function camoOf(hex) {
+  const [r, g, b] = rgbOf(hex), hi = Math.max(r, g, b), c = hi - Math.min(r, g, b);
+  if (c < 28) return "black";
+  const h = (hi === r ? ((g - b) / c + 6) % 6 : hi === g ? (b - r) / c + 2 : (r - g) / c + 4) * 60;
+  if (h >= 15 && h < 65 && c < 100) return "black";   // tan, khaki, brown
+  if (h >= 345 || h < 15) return lum(hex) < 0.62 ? "red" : String(hex);   // a pink is its own colour
+  if (h >= 75 && h < 175) return "green";
+  if (h >= 175 && h < 255) return "blue";
+  return String(hex);
+}
+const CAMO_NAMES = { blue: "Navy Camo", green: "Green Camo", red: "Red Camo", black: "Black and Gray Camo" };
+export const NP_CAMOS = Object.keys(CAMO_NAMES).map((camo) => ({ id: "tonal-camo", camo, name: CAMO_NAMES[camo] }));
+
+/* The backgrounds for a batch: every stock one, with a camo for each of the colours picked (green and navy: a green
+   camo and a navy camo). picked false: the colours came from the logo, so only the main one gets a camo. */
+export function npBackgrounds(colors, picked = true) {
+  const camos = [...new Set((picked ? colors : colors.slice(0, 1)).map(camoOf))].map((camo) => ({ id: "tonal-camo", camo, name: CAMO_NAMES[camo] || "Tonal Camo" }));
+  camos.forEach((c, i) => { const n = camos.slice(0, i).filter((x) => x.name.startsWith("Tonal Camo")).length; if (c.name === "Tonal Camo" && n) c.name = `Tonal Camo ${n + 1}`; });
+  return NP_AUTO_BACKGROUNDS.flatMap((b) => (b.id === "tonal-camo" && camos.length ? camos : [b]));
+}
+
 /* The belt colors when none were picked: the logos' own threads, most stitches first (near-white last, since
    a white belt is rarely the main color), at most 3. */
 export function npAutoColors(opts) {
@@ -53,7 +76,8 @@ export function npTurnRight(opt) {
   return { ...opt, cells, rows: C, cols: R };
 }
 
-const GAP = 12;   // stitches between repeats of the logo along a belt (as the AI drafts use)
+export const NP_GAP = 30;   // stitches between logos along a new belt (the AI drafts use it too)
+const START = 12;   // stitches from the end of the belt to its first logo
 const uid = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : `id-${Date.now()}-${Math.random().toString(16).slice(2)}`);
 const rgbOf = (h) => { const v = parseInt(String(h || "#808080").replace("#", "").slice(0, 6), 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; };
 const dist = (a, b) => { const p = rgbOf(a), q = rgbOf(b); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
@@ -90,17 +114,41 @@ function nearest(threads, hex, not = []) {
 const thread = (code, name, hex) => ({ code: String(code), name, hex: String(hex).toLowerCase() });
 const WHITE = thread("3865", "Winter White", "#f9f7f1"), BLACK = thread("310", "Black", "#000000"), RED = thread("350", "Coral Medium", "#e04848");
 
-/* tweed: a twill of the main colour and a shade of it, flecked with the club's other colours (the same flecks
-   every time, so a redraw matches) */
-function tweedCells(W, H, vertical) {
+/* tweed: the main colour, flecked at random with the club's other colours (the same flecks every time, so a redraw
+   matches). Slot 1 was a twill stripe on older ones: not drawn any more. */
+function tweedCells(W, H) {
   let s = 1234567;
   const rnd = () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; };
   return Array.from({ length: H }, (_, y) => Array.from({ length: W }, (_, x) => {
-    const u = vertical ? y : x, v = vertical ? x : y, r = rnd();
+    const r = rnd();
     if (r < 0.035) return 2;
     if (r < 0.055) return 3;
-    return ((u + 2 * v) % 6 + 6) % 6 < 2 ? 1 : 0;
+    return 0;
   }));
+}
+
+/* The logo layers of a belt or key fob. opts: the logos; logoIdxs: each one's threads as palette entries.
+   Along a belt each logo repeats, alternating when there are several; on a key fob it's centred. */
+function logoLayers(opts, logoIdxs, W, H, belt, gap) {
+  const layers = [];
+  let x = START, firstId = null;
+  opts.forEach((o, n) => {
+    const src = o.cells.map((row) => row.map((v) => (v < 0 ? -1 : logoIdxs[n][v])));
+    const ink = (r) => r.some((v) => v >= 0), R = src.length, C = Math.max(...src.map((r) => r.length));
+    const t0 = Math.max(0, src.findIndex(ink)), t1 = R - 1 - Math.max(0, [...src].reverse().findIndex(ink));
+    let l0 = C, l1 = -1; src.forEach((r) => r.forEach((v, i) => { if (v >= 0) { l0 = Math.min(l0, i); l1 = Math.max(l1, i); } }));
+    if (l1 < 0) { l0 = 0; l1 = C - 1; }
+    const lx = belt ? x - l0 : Math.max(0, Math.floor((W - (l1 - l0 + 1)) / 2) - l0);
+    const y = Math.max(0, Math.min(H - R, Math.floor((H - (t1 - t0 + 1)) / 2) - t0));
+    const id = uid(), name = opts.length > 1 ? `Logo ${n + 1}` : "Logo";
+    const logo = { name, sourceCells: src, x: lx, y, height: R, mirror: false, rotation: 0, borderEnabled: false, borderColor: 0, borderWidth: 1 };
+    const layer = { id, name, kind: "logo", visible: true, locked: false, logo, repeatAcrossBelt: belt, repeatGap: gap };
+    if (belt && opts.length > 1) { if (firstId) layer.nestWithLayerId = firstId; else firstId = id; }   // the Studio alternates nested logos
+    layers.push(layer);
+    x += (l1 - l0 + 1) + gap;
+  });
+  if (belt && opts.length > 1) layers[0].nestWithLayerId = layers[1].id;
+  return layers;
 }
 
 /**
@@ -108,7 +156,8 @@ function tweedCells(W, H, vertical) {
  * opt: the AI draft ({ cells, palette, rows, cols }); product: "belt" | "key-fob"; colors: the session's colours
  * (hex, most important first); threads: the DMC threads in stock. Returns { pkg, fileName } (a saved package).
  */
-export async function buildNpDesign(kit, { opt, opts: optList, product, bg, club, colors, threads, tag = "" }) {
+export async function buildNpDesign(kit, { opt, opts: optList, product, bg, club, colors, threads, tag = "", gap = NP_GAP, set, on }) {
+  // set: every logo made with this batch, kept in the file so the side panel can swap them; on: which of them this design shows
   // opts: two or more logos alternate along a belt (logo 1, logo 2, logo 1…); one logo repeats as before
   const opts = (optList && optList.length ? optList : [opt]).filter(Boolean);
   const belt = product !== "key-fob";
@@ -128,9 +177,15 @@ export async function buildNpDesign(kit, { opt, opts: optList, product, bg, club
   switch (bg.id) {
     case "solid-1": preset = "solid"; cols = [c1]; break;
     case "solid-2": preset = "solid"; cols = [c2]; break;
-    case "tonal-camo": {   // the tonal camo nearest the club's main colour
-      const pick = ["tonal-camo--blue", "tonal-camo--green", "tonal-camo--black"].map((id) => [id, fe(id)]).sort((a, b) => dist(a[1][1].hex, c1.hex) - dist(b[1][1].hex, c1.hex))[0];
-      preset = pick[0]; cols = pick[1]; break;
+    case "tonal-camo": {   // the camo of the colour asked for; none asked: the main colour's
+      const camo = bg.camo || camoOf(c1.hex);
+      const mine = (code, name, hex) => { const t = threads.find((q) => String(q.code) === code); return thread(code, name, (t && t.hex) || hex); };
+      if (camo === "red") { preset = "tonal-camo"; cols = [mine("815", "Garnet Dark", "#87071f"), mine("498", "Red Dark", "#a7132b"), mine("321", "Red", "#c72b3b")]; }
+      else if (/^#/.test(camo)) {   // any other colour: a dark, a middle and a light of it, from the threads in stock
+        const mid = nearest(threads, camo) || c1, dark = nearest(threads, shade(camo, -0.4), [mid.code]) || mid;
+        preset = "tonal-camo"; cols = [dark, mid, nearest(threads, shade(camo, 0.3), [mid.code, dark.code]) || mid];
+      } else { preset = `tonal-camo--${camo}`; cols = fe(preset); }
+      break;
     }
     case "usa": {   // the Studio's USA flag, always the same threads: navy 939, red 321, Winter White 3865 (shown as on the shop's chart)
       const fix = (code, name, hex) => { const t = threads.find((q) => String(q.code).toUpperCase() === code); return thread(code, name, (t && t.hex) || hex); };
@@ -145,9 +200,8 @@ export async function buildNpDesign(kit, { opt, opts: optList, product, bg, club
     case "golf-flags": cols = [c1, dist(c1.hex, WHITE.hex) < 80 ? nearest(threads, "#1c2a44") || BLACK : WHITE, dist(c2.hex, c1.hex) < 70 ? RED : c2]; break;
     case "tweed": {
       preset = "solid";
-      const d = nearest(threads, shade(c1.hex, lum(c1.hex) > 0.4 ? -0.18 : 0.18), [c1.code]) || c1;
-      cols = [c1, d, c2, c3];
-      base = tweedCells(W, H, !belt);
+      cols = [c1, c1, c2, c3];
+      base = tweedCells(W, H);
       break;
     }
     default: preset = "solid"; cols = [c1];
@@ -166,26 +220,11 @@ export async function buildNpDesign(kit, { opt, opts: optList, product, bg, club
   // centred top to bottom (and across, on a key fob) on the stitches themselves, measured here, not on the size it was given;
   // an odd stitch left over goes below. No outline is added (one can still be turned on in the Needlepoint Studio).
   const layers = [{ id: "layer-background", name: "Background", kind: "background", visible: true, locked: false }];
-  let x = GAP, firstId = null;
-  opts.forEach((o, n) => {
-    const src = o.cells.map((row) => row.map((v) => (v < 0 ? -1 : logoIdxs[n][v])));
-    const ink = (r) => r.some((v) => v >= 0), R = src.length, C = Math.max(...src.map((r) => r.length));
-    const t0 = Math.max(0, src.findIndex(ink)), t1 = R - 1 - Math.max(0, [...src].reverse().findIndex(ink));
-    let l0 = C, l1 = -1; src.forEach((r) => r.forEach((v, i) => { if (v >= 0) { l0 = Math.min(l0, i); l1 = Math.max(l1, i); } }));
-    if (l1 < 0) { l0 = 0; l1 = C - 1; }
-    const lx = belt ? x - l0 : Math.max(0, Math.floor((W - (l1 - l0 + 1)) / 2) - l0);
-    const y = Math.max(0, Math.min(H - R, Math.floor((H - (t1 - t0 + 1)) / 2) - t0));
-    const id = uid(), name = opts.length > 1 ? `Logo ${n + 1}` : "Logo";
-    const logo = { name, sourceCells: src, x: lx, y, height: R, mirror: false, rotation: 0, borderEnabled: false, borderColor: 0, borderWidth: 1 };
-    const layer = { id, name, kind: "logo", visible: true, locked: false, logo, repeatAcrossBelt: belt, repeatGap: GAP };
-    if (belt && opts.length > 1) { if (firstId) layer.nestWithLayerId = firstId; else firstId = id; }   // the Studio alternates nested logos
-    layers.push(layer);
-    x += (l1 - l0 + 1) + GAP;
-  });
-  if (belt && opts.length > 1) layers[1].nestWithLayerId = layers[2].id;
+  layers.push(...logoLayers(opts, logoIdxs, W, H, belt, gap));
   const now = new Date().toISOString();
   const doc = { ...doc0, name: label, customerName: (club || "").trim(), palette, cells: kit.Js(base, layers),
-    background: { preset, paletteIndexes: bgIdx, jrStock: bg.id }, updatedAt: now };   // jrStock: redrawn from its colour slots when one changes
+    background: { preset, paletteIndexes: bgIdx, jrStock: bg.id },
+    jrLogos: (set || opts).map(slimLogo), jrOn: set && on ? on : opts.map((_, i) => i), updatedAt: now };   // jrStock: redrawn from its colour slots when one changes
   const fileName = `${`${(club || "").trim()} ${label}`.trim().replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ")}.jrneedlepoint.json`;
   const pkg = await kit.GM(doc, layers, base, fileName);
   return { pkg, fileName };
@@ -200,6 +239,22 @@ export const NP_COMBOS = [
 ];
 
 const isLogo = (l) => l && l.kind === "logo" && l.logo && Array.isArray(l.logo.sourceCells);
+const slimLogo = (o) => ({ cells: o.cells, palette: o.palette.map((c) => ({ code: c.code, name: c.name, hex: c.hex })) });
+
+/* The logos a design can show ({ all, on }): the ones made with it, the ones showing now as they are on the design
+   (threads changed since are kept). null: logos placed by hand in the Needlepoint Studio, which are left alone. */
+function logoSet(pkg) {
+  const d = pkg.document || {}, now = (pkg.layers || []).filter(isLogo);
+  if (!now.length || (now.length > 1 && !now.every((l) => l.repeatAcrossBelt))) return null;
+  const shown = now.map((l) => {
+    const ids = [...new Set(l.logo.sourceCells.flat().filter((v) => v >= 0))], to = new Map(ids.map((v, i) => [v, i]));
+    const cells = l.logo.sourceCells.map((r) => r.map((v) => (v >= 0 ? to.get(v) : -1)));
+    return { ...slimLogo({ cells, palette: ids.map((v) => d.palette[v]) }), rows: cells.length, cols: Math.max(...cells.map((r) => r.length)) };
+  });
+  const kept = Array.isArray(d.jrLogos) && Array.isArray(d.jrOn) && d.jrOn.length === shown.length && d.jrOn.every((i) => d.jrLogos[i]);
+  if (!kept) return { all: shown, on: shown.map((_, i) => i) };
+  return { all: d.jrLogos.map((o, i) => (d.jrOn.includes(i) ? shown[d.jrOn.indexOf(i)] : { ...o, rows: o.cells.length, cols: Math.max(...o.cells.map((r) => r.length)) })), on: [...d.jrOn] };
+}
 
 // which stock background a design is on (made here, or before the flag was kept: told by its name), else null
 const STOCK_BY_NAME = { "solid": "solid-1", "solid 2": "solid-2", "tonal camo": "tonal-camo", "army camo": "army-camo", "equator line": "equator-line",
@@ -215,7 +270,7 @@ function stockOf(pkg) {
 // a stock background drawn again from its colour slots (the same pattern every time)
 function stockBase(kit, pkg, product) {
   const d = pkg.document, b = d.background, idx = b.paletteIndexes, W = d.width, H = d.height;
-  if (stockOf(pkg) === "tweed") return tweedCells(W, H, product === "key-fob").map((r) => r.map((v) => idx[v] ?? idx[0]));
+  if (stockOf(pkg) === "tweed") return tweedCells(W, H).map((r) => r.map((v) => idx[v] ?? idx[0]));
   if (b.preset === "solid") return Array.from({ length: H }, () => Array(W).fill(idx[0]));
   return kit.Ey(b.preset, W, H, idx, kit.Cy(product, {}));
 }
@@ -230,7 +285,8 @@ export function npInfo(pkg) {
   });
   const logos = (pkg.layers || []).filter(isLogo);
   const stock = stockOf(pkg), slots = stock && d.background && d.background.paletteIndexes ? [...d.background.paletteIndexes] : null;
-  return { slots, bg: [...bg].sort((a, b) => a - b), logo: [...logo].sort((a, b) => a - b), palette: d.palette || [],
+  const set = logoSet(pkg);
+  return { set, slots, tweed: stock === "tweed", bg: [...bg].sort((a, b) => a - b), logo: [...logo].sort((a, b) => a - b), palette: d.palette || [],
     combo: (d.preview && d.preview.materialComboId) || "caramel-silver",
     gap: logos[0] && logos[0].repeatAcrossBelt ? (logos[0].repeatGap ?? 12) : null,
     y: logos[0] ? logos[0].logo.y || 0 : null, room: logos[0] ? Math.max(0, (d.height || 0) - (logos[0].logo.height || logos[0].logo.sourceCells.length)) : 0, product: (d.preview && d.preview.productType) || "belt",
@@ -277,19 +333,38 @@ export async function npRemake(kit, pkg0, change, ctx) {
   delete pkg.order;
   const product = (d.preview && d.preview.productType) === "key-fob" ? "key-fob" : "belt";
   const combo = (d.preview && d.preview.materialComboId) || "caramel-silver";
-  const fileName0 = `${(d.name || "Needlepoint").replace(/[\\/:*?"<>|]+/g, " ")}.jrneedlepoint.json`;
+  const nameOf = () => `${(d.name || "Needlepoint").replace(/[\\/:*?"<>|]+/g, " ")}.jrneedlepoint.json`;
   if (change.bg) {
-    const L = (pkg.layers || []).find(isLogo); if (!L) throw new Error("This design has no logo layer to move onto another background.");
-    const used = new Set(); L.logo.sourceCells.forEach((r) => r.forEach((v) => { if (v >= 0) used.add(v); }));
-    const ids = [...used], to = new Map(ids.map((v, i) => [v, i]));
-    const opt = { cells: L.logo.sourceCells.map((r) => r.map((v) => (v >= 0 ? to.get(v) : -1))), rows: L.logo.sourceCells.length, cols: L.logo.sourceCells[0].length,
-      palette: ids.map((v) => d.palette[v]).map((p) => ({ code: p.code, name: p.name, hex: p.hex })) };
-    const r = await buildNpDesign(kit, { opt, product, bg: change.bg, club: ctx.club, colors: ctx.colors, threads: ctx.threads });
+    const set = logoSet(pkg); if (!set) throw new Error("This design's logos were placed by hand, so its background is changed in the Needlepoint Studio.");
+    const L = pkg.layers.find(isLogo);
+    const r = await buildNpDesign(kit, { opts: set.on.map((i) => set.all[i]), set: set.all, on: set.on, tag: set.on.length > 1 ? "alternating logos" : set.all.length > 1 ? `logo ${set.on[0] + 1}` : "",
+      product, bg: change.bg, club: ctx.club, colors: ctx.colors, threads: ctx.threads,
+      gap: L.repeatAcrossBelt ? L.repeatGap ?? 12 : NP_GAP });   // the spacing it already has stays (12: a file from before it was kept)
     return npRemake(kit, r.pkg, { combo }, ctx);   // the same leather and hardware as before
   }
+  if (change.logos || change.addLogo) {   // other logos on the same background: one of them, or several alternating along a belt
+    const set = logoSet(pkg); if (!set) throw new Error("This design's logos were placed by hand, so change them in the Needlepoint Studio.");
+    const belt = product !== "key-fob", old = pkg.layers.find(isLogo), all = [...set.all];
+    let on = change.logos;
+    if (change.addLogo) { all.push(change.addLogo); on = belt ? [...set.on, all.length - 1] : [all.length - 1]; }
+    if (!belt) on = on.slice(0, 1);
+    const opts = on.map((i) => all[i]);
+    const idxs = opts.map((o) => o.palette.map((c) => paletteAt(pkg, c)));
+    const fresh = logoLayers(opts, idxs, d.width, d.height, belt, old.repeatAcrossBelt ? old.repeatGap ?? 12 : NP_GAP);
+    fresh.forEach((l) => { l.logo = { ...l.logo, borderEnabled: !!old.logo.borderEnabled, borderColor: old.logo.borderColor, borderWidth: old.logo.borderWidth || 1 }; });
+    if (!pkg.baseCells) throw new Error("Open this one in the Needlepoint Studio and save it once, then its logos can be swapped here.");
+    const at = pkg.layers.findIndex(isLogo), rest = pkg.layers.filter((l) => !isLogo(l));
+    pkg.layers = [...rest.slice(0, at), ...fresh, ...rest.slice(at)];
+    d.jrLogos = all.map(slimLogo); d.jrOn = on;
+    // the name says which logo it shows, and never takes another design's name
+    const root = String(d.name || "").replace(/ (logo \d+|alternating logos)( \(\d+\))?$/i, ""), base = `${root} ${on.length > 1 ? "alternating logos" : `logo ${on[0] + 1}`}`;
+    let name = base; for (let n = 2; ctx.taken && ctx.taken(name); n++) name = `${base} (${n})`;
+    d.name = name;
+    compact(pkg);
+  }
   if (change.slot) {   // one colour of a stock background: that slot alone, the pattern drawn again (two slots can share a thread)
-    const { k, t } = change.slot;
-    d.background = { ...d.background, paletteIndexes: d.background.paletteIndexes.map((v, i) => (i === k ? paletteAt(pkg, t) : v)), jrStock: stockOf(pkg) };
+    const { k, t } = change.slot, tweed = stockOf(pkg) === "tweed";   // a tweed's ground is one thread, over both its slots
+    d.background = { ...d.background, paletteIndexes: d.background.paletteIndexes.map((v, i) => (i === k || (tweed && k < 2 && i < 2) ? paletteAt(pkg, t) : v)), jrStock: stockOf(pkg) };
     pkg.baseCells = stockBase(kit, pkg, product);
     compact(pkg);
   }
@@ -341,6 +416,6 @@ export async function npRemake(kit, pkg0, change, ctx) {
   if (!pkg.baseCells) pkg.baseCells = d.cells;   // a file saved without its background on its own
   d.cells = kit.Js(pkg.baseCells, pkg.layers);
   d.updatedAt = new Date().toISOString();
-  const out = await kit.GM(d, pkg.layers, pkg.baseCells, fileName0);
-  return { pkg: out, fileName: fileName0 };
+  const out = await kit.GM(d, pkg.layers, pkg.baseCells, nameOf());
+  return { pkg: out, fileName: nameOf() };
 }

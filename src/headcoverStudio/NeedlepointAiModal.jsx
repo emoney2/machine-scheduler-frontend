@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import NumberThreads, { useMyDmcChart } from "./NumberThreads";
 import { logoAsPicture } from "../epsToPdf";
+import { NP_GAP } from "./npAuto";
 
 /* Logo to needlepoint: the AI charts the logo on a blank stitch grid (3 drafts, about a penny each), the server
    snaps every square to the grid, and colors close to a thread on the shop's own DMC chart come pre-numbered.
@@ -19,7 +20,7 @@ const BACKGROUNDS = [
 ];
 const SIZES = { belt: { rows: 24, cols: 704, calibration: { stitches: 24, approximateInches: 1.25 } },
   "key-fob": { rows: 51, cols: 21, calibration: { stitches: 19, approximateInches: 1.125 } } };
-const GAP = 12;
+const GAP = NP_GAP, START = 12;   // between logos; from the end of the belt to the first one
 const uid = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : `id-${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
 /** A Needlepoint Studio file (.jrneedlepoint.json) holding a new belt or key fob with the draft as its logo layer. */
@@ -28,7 +29,7 @@ export function npAiPackage(opt, product, bg, club) {
   const dmc = (c) => ({ id: uid(), code: c.code, name: c.name, hex: c.hex, provenance: "DMC floss chart", resolved: true });
   const palette = [dmc(bg), ...opt.palette.map(dmc)];
   const src = opt.cells.map((row) => row.map((v) => (v < 0 ? -1 : v + 1)));
-  const x = belt ? GAP : Math.max(0, Math.floor((sz.cols - opt.cols) / 2));
+  const x = belt ? START : Math.max(0, Math.floor((sz.cols - opt.cols) / 2));
   const y = Math.max(0, Math.floor((sz.rows - opt.rows) / 2));
   const base = Array.from({ length: sz.rows }, () => Array(sz.cols).fill(0));
   const cells = base.map((r) => [...r]);
@@ -68,7 +69,7 @@ export function npAiLayerClip(opt, product, club) {
     sourceName: `${(club || "").trim() || "Logo"} AI draft`,
     colors: opt.palette.map((c) => ({ id: uid(), code: c.code, name: c.name, hex: c.hex, provenance: "DMC floss chart", resolved: true })),
     layers: [{ id: uid(), name, kind: "logo", visible: true, locked: false,
-      logo: { name, sourceCells: opt.cells.map((r) => [...r]), x: belt ? GAP : 0, y: 0, height: opt.rows, mirror: false, rotation: 0,
+      logo: { name, sourceCells: opt.cells.map((r) => [...r]), x: belt ? START : 0, y: 0, height: opt.rows, mirror: false, rotation: 0,
         borderEnabled: false, borderColor: 0, borderWidth: 1 },
       repeatAcrossBelt: false, repeatGap: GAP }],
   };
