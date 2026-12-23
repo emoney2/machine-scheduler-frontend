@@ -12,6 +12,7 @@
  *   - customers see the 3D proof; the flat layout is only shown in the lightbox
  */
 
+import { outlines, patchDxfs } from "./dxf";
 import { logoSig, sameLogo, hasEdits, splitAreas, engraveMask } from "./engrave";
 import { makeLogoLayout, AUTO_PRODUCTS, isAutoId } from "./logoLayout";
 import { oilPaintAsync, OIL_DEFAULT } from "./oilpaint";
@@ -686,6 +687,8 @@ export const SCATTER_DEFAULT = { size: 2.2, spacing: 1, tilt: 35, flip: false, s
 export const CAMOTEXT_DEFAULT = { text: "", size: 1, spacing: 0.128, camoScale: 1, outlineW: 0.06, seed: 0, wide: 1 };
 // Circle Patch: a leather patch zigzag-stitched on, with a smaller laser-engraved leather patch zigzag-stitched on top;
 // the club logo in the middle and the club name around it (2 words: top / bottom, 3: two on top, 4: two and two)
+// the real patches: the Studio draws the standard engraved patch 1.94" wide, the shop cuts it 1.96" (Peachtree, AAC)
+export const PATCH_REAL = 1.96 / ((142 / 60) * 0.82);
 export const PATCH_ENGRAVE_DEFAULT = "#3a3a3c";
 export const PATCH_DEFAULT = { text: "", topText: "", bottomText: "", font: "sans", size: 1, textSize: 1, logoSize: 1, ring: 0.18, sep: "none", tracking: 0.04 };
 // the name around the logo: 1 word on top; 2 words top / bottom; 3 words two on top, one below; 4 two and two
@@ -2037,30 +2040,9 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const C = makeCanvas(L.width, L.height); C.getContext("2d").putImageData(out, x0, y0);
     return C;
   }
-  function drawPatch(ctx, T, P, ppi) {
-    const B = T.patch, R = B.r * (P.size || 1), cx = B.cx, cy = B.cy;
-    const L = makeCanvas(T.w, T.h), x = L.getContext("2d");
-    x.translate(cx, cy); if (B.rot) x.rotate((B.rot * Math.PI) / 180); x.scale(B.sx || 1, B.sy || 1); if (B.m) x.transform(B.m[0], B.m[1], B.m[2], B.m[3], 0, 0); x.translate(-cx, -cy);   // sx/sy and m undo the 3D model's stretch there, so the patch reads round
-    const disc = (r, mat, sh) => {
-      const c = new Path2D(); c.arc(cx, cy, r, 0, Math.PI * 2);
-      x.save(); x.shadowColor = "rgba(0,0,0,.5)"; x.shadowBlur = sh; x.shadowOffsetX = sh * 0.3; x.shadowOffsetY = sh * 0.6;
-      x.fillStyle = matStyle(x, mat, ppi); x.fill(c); x.restore();
-      x.save(); x.clip(c); x.fillStyle = grain(x); x.fillRect(cx - r, cy - r, 2 * r, 2 * r);
-      const g = x.createRadialGradient(cx - r * 0.3, cy - r * 0.35, r * 0.1, cx, cy, r * 1.05);   // a little leather sheen, darker at the edge
-      g.addColorStop(0, "rgba(255,255,255,.07)"); g.addColorStop(0.75, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.16)");
-      x.fillStyle = g; x.fillRect(cx - r, cy - r, 2 * r, 2 * r); x.restore();
-    };
-    // bottom patch, zigzag-stitched on
-    disc(R, P.bottom, Math.max(2, ppi * 0.05));
-    // zigzag in a thread close to the patch's own leather (a touch darker so the stitch still reads)
-    const near = (m) => tonalThread(m.rgb);
-    stitchRing(x, cx, cy, R, ppi, P.thread || near(P.bottom), P.bottom.rgb);
-    // top patch (engraved), zigzag-stitched on
-    const R2 = R * (1 - (P.ring == null ? 0.18 : P.ring));
-    disc(R2, P.top, Math.max(1.5, ppi * 0.035));
-    const zw = ppi * 0.075;
-    // engraving: name around the logo
-    const E = makeCanvas(T.w, T.h), e = E.getContext("2d");
+  // what the laser burns on a circle patch, in black: the name around the logo, and the logo. The proof and the laser
+  // files are both drawn from this, so they always match. logoOnly: without the lettering
+  function drawEngraving(e, cx, cy, R2, ppi, P, logoOnly) {
     const fam = P.font === "serif" ? "PatchSerif, Georgia, serif" : P.font === "block" ? "JRBlock, Impact, sans-serif" : "PatchSans, 'Arial Narrow', sans-serif";
     e.font = `100px ${fam}`;
     const cap100 = e.measureText("H").actualBoundingBoxAscent || 72;
@@ -2095,8 +2077,8 @@ export function createStudio({ materials, furs, templates, proofs }) {
       return A.ang;
     };
     e.fillStyle = "#000";
-    lay(top, true); lay(bot, false);
-    if (top && bot && P.sep && P.sep !== "none") {   // small marks between the two lines
+    if (!logoOnly) { lay(top, true); lay(bot, false); }
+    if (!logoOnly && top && bot && P.sep && P.sep !== "none") {   // small marks between the two lines
       const rm = ro - cp / 2, d = cp * 0.13;
       [0, Math.PI].forEach((a) => {
         const px = cx + Math.cos(a) * rm, py = cy + Math.sin(a) * rm;
@@ -2113,6 +2095,32 @@ export function createStudio({ materials, furs, templates, proofs }) {
       const src = editedEngraving(P.eng, lw / ppi) || engraveArt(art());
       e.drawImage(src, cx - lw / 2, cy - lh / 2, lw, lh);
     }
+  }
+  function drawPatch(ctx, T, P, ppi) {
+    const B = T.patch, R = B.r * (P.size || 1), cx = B.cx, cy = B.cy;
+    const L = makeCanvas(T.w, T.h), x = L.getContext("2d");
+    x.translate(cx, cy); if (B.rot) x.rotate((B.rot * Math.PI) / 180); x.scale(B.sx || 1, B.sy || 1); if (B.m) x.transform(B.m[0], B.m[1], B.m[2], B.m[3], 0, 0); x.translate(-cx, -cy);   // sx/sy and m undo the 3D model's stretch there, so the patch reads round
+    const disc = (r, mat, sh) => {
+      const c = new Path2D(); c.arc(cx, cy, r, 0, Math.PI * 2);
+      x.save(); x.shadowColor = "rgba(0,0,0,.5)"; x.shadowBlur = sh; x.shadowOffsetX = sh * 0.3; x.shadowOffsetY = sh * 0.6;
+      x.fillStyle = matStyle(x, mat, ppi); x.fill(c); x.restore();
+      x.save(); x.clip(c); x.fillStyle = grain(x); x.fillRect(cx - r, cy - r, 2 * r, 2 * r);
+      const g = x.createRadialGradient(cx - r * 0.3, cy - r * 0.35, r * 0.1, cx, cy, r * 1.05);   // a little leather sheen, darker at the edge
+      g.addColorStop(0, "rgba(255,255,255,.07)"); g.addColorStop(0.75, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.16)");
+      x.fillStyle = g; x.fillRect(cx - r, cy - r, 2 * r, 2 * r); x.restore();
+    };
+    // bottom patch, zigzag-stitched on
+    disc(R, P.bottom, Math.max(2, ppi * 0.05));
+    // zigzag in a thread close to the patch's own leather (a touch darker so the stitch still reads)
+    const near = (m) => tonalThread(m.rgb);
+    stitchRing(x, cx, cy, R, ppi, P.thread || near(P.bottom), P.bottom.rgb);
+    // top patch (engraved), zigzag-stitched on
+    const R2 = R * (1 - (P.ring == null ? 0.18 : P.ring));
+    disc(R2, P.top, Math.max(1.5, ppi * 0.035));
+    const zw = ppi * 0.075;
+    // engraving: name around the logo
+    const E = makeCanvas(T.w, T.h), e = E.getContext("2d");
+    drawEngraving(e, cx, cy, R2, ppi, P);
     // engraving colour: burnt into the leather (multiplied so the grain still shows), with a soft darker edge
     e.globalCompositeOperation = "source-in"; e.fillStyle = P.engrave; e.fillRect(0, 0, T.w, T.h);
     x.save(); x.globalAlpha = 0.35; x.filter = `blur(${pxk(0.8)}px)`; x.drawImage(E, 0, 0); x.restore();
@@ -3923,6 +3931,30 @@ export function createStudio({ materials, furs, templates, proofs }) {
     paintedProducts: () => [...new Set(templates.filter((T) => kindOf(T) === "painted").map((T) => T.product))], hasCourse: () => !!COURSE.src,
     setCustomArt, customArt, customTemplate, customProducts, NEEDLEPOINT, isNeedlepoint, fitCustomArt, customShapeOf, customArtColors,
     autoSpecFor: LL.autoSpecFor, autoCheck: LL.autoCheck, describeCustom: LL.describeCustom, ensureAutoArt: LL.ensureAutoArt, autoFlat: LL.autoFlat, isAutoId, AUTO_PRODUCTS,
+    /** Circle Patch laser files (DXF text, inches): the two circles to cut and the engraving in a sheet of 6. */
+    async patchFiles(spec) {
+      const T = templates.find((t) => t.id === spec.tpl); if (!T || !T.patch || spec.kind !== "patch") return null;
+      await loadTemplateAssets(T);   // the lettering fonts
+      const alt = spec.altLogo && spec.altLogo.png ? await altLogoState(spec.altLogo) : null, main = alt ? { ...LOGO } : null;
+      const B = T._lo || T, P = { ...PATCH_DEFAULT, ...(spec.patch || {}) };
+      const base = Math.round(((B.patch.r * 2 * (P.size || 1)) / (B.pxPerInch || 60)) * PATCH_REAL * 100) / 100;
+      const top = Math.round(((B.patch.r * 2 * (P.size || 1)) / (B.pxPerInch || 60)) * PATCH_REAL * (1 - (P.ring == null ? 0.18 : P.ring)) * 100) / 100;
+      const ppi = 1200, W = Math.ceil(top * ppi) + 8;
+      const inked = (logoOnly) => { const c = makeCanvas(W, W), x = c.getContext("2d", { willReadFrequently: true }); x.imageSmoothingQuality = "high"; drawEngraving(x, W / 2, W / 2, (top / 2) * ppi, ppi, P, logoOnly);
+        const d = x.getImageData(0, 0, W, W).data, a = new Uint8Array(W * W); for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3]; c.width = c.height = 0; return a; };
+      let all, logo;
+      try {   // nothing waits from here on, so no other drawing sees the swap
+        if (alt) Object.assign(LOGO, alt);
+        if (!LOGO.canvas) return null;
+        const own = spec.logoColors && spec.logoColors.length ? mergeMaps(LOGO.map, spec.logoColors) : null;
+        ACTIVE = own ? { map: own, canvas: recolor(own) } : null;
+        all = inked(false); logo = inked(true);
+      } finally { ACTIVE = null; if (main) Object.assign(LOGO, main); }
+      // the logo is a picture, so its edges get smoothed a little (small shapes less); the lettering is already clean
+      const isLogo = (l) => { let n = 0; for (let i = 0; i < l.length; i += 5) { const x = Math.round(l[i][0]), y = Math.round(l[i][1]); if (x > 1 && y > 1 && x < W - 2 && y < W - 2 && (logo[y * W + x] > 60 || logo[y * W + x - 2] > 60 || logo[y * W + x + 2] > 60 || logo[(y - 2) * W + x] > 60 || logo[(y + 2) * W + x] > 60)) n++; } return n > l.length / 10; };
+      const ink = outlines(all, W, W, ppi, (l) => (isLogo(l) ? Math.min(0.0065, (l.length / ppi) * 0.009) : 0.0008));
+      return { ...patchDxfs(ink, top, base), topIn: top, baseIn: base };
+    },
     /** For Edit engraving: the logo's areas on this circle patch design, the logo itself, and its width in inches. */
     async engraveAreas(spec) {
       const alt = spec.altLogo && spec.altLogo.png ? await altLogoState(spec.altLogo) : null, main = alt ? { ...LOGO } : null;

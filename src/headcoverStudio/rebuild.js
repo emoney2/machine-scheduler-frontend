@@ -59,6 +59,32 @@ export async function rebuildFlat(common, recipe, dpi = 300) {
   return pngWithDpi(blob, r.dpi);
 }
 
+/**
+ * Circle Patch orders: the laser files, drawn from the design exactly as the Studio shows it (its Edit engraving too).
+ * @param {object} design  the order form's design: { studio, materials: [{ part, name, colorName }] }
+ * @returns {Promise<File[]>} two cut circles and the engraving in a sheet of 6; [] when it isn't a circle patch
+ */
+export async function patchLaserFiles(common, design, order) {
+  const recipe = design && design.studio;
+  if (!common || !recipe || !recipe.spec || recipe.spec.kind !== "patch") return [];
+  if (!common.logoDataUrl) throw new Error("The studio logo is missing from this design.");
+  const S = await studio();
+  await S.restoreLogo(await dataUrlToBlob(common.logoDataUrl));
+  S.setLogoColors(common.logoMap || []);
+  S.setClubName(common.club || "");
+  const d = await S.patchFiles(recipe.spec);
+  if (!d) throw new Error("The patch couldn't be drawn.");
+  // the leather's shop name in the file name ("Luscious-White"), or the Studio's name for it
+  const mat = (label) => {
+    const role = (recipe.spec.roles || []).find((r) => r.label === label), m = role && S.matById(role.id), all = design.materials || [];
+    const x = all.find((q) => q.part === label) || (m && all.find((q) => q.colorName === m.name && q.category === m.line)) || {};
+    const t = String(x.name || x.colorName || (m && m.name) || "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    return t ? `_${t}` : "";
+  };
+  const file = (name, text) => new File([text], `${order}_${name}.dxf`, { type: "application/dxf" });
+  return [file(`Cut_Base-Patch${mat("Bottom patch")}`, d.base), file(`Cut_Top-Patch${mat("Top patch")}`, d.top), file("Engraving_Sheet-of-6", d.engraving)];
+}
+
 // The same design on another product (a customer approved the Driver design on a Fairway too): what the Studio's
 // "Add products" does (sameDesignFor / sameDesignOn in HeadcoverStudio.jsx; keep the two in step).
 const SAME_KEYS_SKIP = new Set(["tpl", "product", "design", "name", "roles", "kind", "cw", "numberSlot", "custom", "logoAt"]);

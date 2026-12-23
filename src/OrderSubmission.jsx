@@ -2878,6 +2878,20 @@ const submitForm = async () => {
           axios.post(`${API_ROOT}/headcover-studio/studio-session/${encodeURIComponent(dno)}/ordered`, fd, { withCredentials: true })
             .catch((e) => console.warn("Studio design not marked ordered (non-blocking):", e));
         }
+        // Circle Patch: the laser files (two cut circles, and the engraving in a sheet of 6) go in the order's folder
+        if (sel?.studio?.spec?.kind === "patch") {
+          const common = jrPresentationInfo.studio, no = String(savedOrder);
+          (async () => {
+            const { patchLaserFiles } = await import("./headcoverStudio/rebuild");
+            const files = await patchLaserFiles(common, sel, no), body = new FormData();
+            if (!files.length) return;
+            files.forEach((f) => body.append("files", f, f.name));
+            await axios.post(`${API_ROOT}/headcover-studio/order-laser-files/${encodeURIComponent(no)}`, body, { withCredentials: true });
+          })().catch((e) => {
+            console.warn("Circle patch laser files:", e);
+            alert(`Order ${no} was saved, but its laser files weren't: ${e?.response?.data?.error || e?.message || "something went wrong"}. To try again, edit the order and pick this design again.`);
+          });
+        }
       } catch (_) {}
     }
 
