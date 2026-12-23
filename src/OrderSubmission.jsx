@@ -2878,7 +2878,7 @@ const submitForm = async () => {
           axios.post(`${API_ROOT}/headcover-studio/studio-session/${encodeURIComponent(dno)}/ordered`, fd, { withCredentials: true })
             .catch((e) => console.warn("Studio design not marked ordered (non-blocking):", e));
         }
-        // Circle Patch: the laser files (two cut circles, and the engraving in a sheet of 6) go in the order's folder
+        // Circle Patch: the laser files (two cut circles, the engraving in a sheet of 6, and the jig and engraving for LightBurn) go in the order's folder
         if (sel?.studio?.spec?.kind === "patch") {
           const common = jrPresentationInfo.studio, no = String(savedOrder);
           (async () => {

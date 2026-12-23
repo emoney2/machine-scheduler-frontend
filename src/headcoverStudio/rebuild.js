@@ -62,7 +62,7 @@ export async function rebuildFlat(common, recipe, dpi = 300) {
 /**
  * Circle Patch orders: the laser files, drawn from the design exactly as the Studio shows it (its Edit engraving too).
  * @param {object} design  the order form's design: { studio, materials: [{ part, name, colorName }] }
- * @returns {Promise<File[]>} two cut circles and the engraving in a sheet of 6; [] when it isn't a circle patch
+ * @returns {Promise<File[]>} two cut circles, the engraving in a sheet of 6, and the two LightBurn files; [] when it isn't a circle patch
  */
 export async function patchLaserFiles(common, design, order) {
   const recipe = design && design.studio;
@@ -82,7 +82,9 @@ export async function patchLaserFiles(common, design, order) {
     return t ? `_${t}` : "";
   };
   const file = (name, text) => new File([text], `${order}_${name}.dxf`, { type: "application/dxf" });
-  return [file(`Cut_Base-Patch${mat("Bottom patch")}`, d.base), file(`Cut_Top-Patch${mat("Top patch")}`, d.top), file("Engraving_Sheet-of-6", d.engraving)];
+  const laser = (step, text) => new File([text], `LASER-${order}-${step}.lbrn2`, { type: "application/xml" });   // the names JR Scan opens
+  return [file(`Cut_Base-Patch${mat("Bottom patch")}`, d.base), file(`Cut_Top-Patch${mat("Top patch")}`, d.top), file("Engraving_Sheet-of-6", d.engraving),
+    laser("JIG", d.jig), laser("ENGRAVE", d.engrave)];
 }
 
 // The same design on another product (a customer approved the Driver design on a Fairway too): what the Studio's

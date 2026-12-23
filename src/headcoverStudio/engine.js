@@ -13,6 +13,7 @@
  */
 
 import { outlines, patchDxfs } from "./dxf";
+import { patchLightBurn } from "./lightburn";
 import { logoSig, sameLogo, hasEdits, splitAreas, engraveMask } from "./engrave";
 import { makeLogoLayout, AUTO_PRODUCTS, isAutoId } from "./logoLayout";
 import { oilPaintAsync, OIL_DEFAULT } from "./oilpaint";
@@ -3931,7 +3932,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     paintedProducts: () => [...new Set(templates.filter((T) => kindOf(T) === "painted").map((T) => T.product))], hasCourse: () => !!COURSE.src,
     setCustomArt, customArt, customTemplate, customProducts, NEEDLEPOINT, isNeedlepoint, fitCustomArt, customShapeOf, customArtColors,
     autoSpecFor: LL.autoSpecFor, autoCheck: LL.autoCheck, describeCustom: LL.describeCustom, ensureAutoArt: LL.ensureAutoArt, autoFlat: LL.autoFlat, isAutoId, AUTO_PRODUCTS,
-    /** Circle Patch laser files (DXF text, inches): the two circles to cut and the engraving in a sheet of 6. */
+    /** Circle Patch laser files: the two circles to cut and the engraving in a sheet of 6 (DXF text, inches), and the jig and engraving for LightBurn. */
     async patchFiles(spec) {
       const T = templates.find((t) => t.id === spec.tpl); if (!T || !T.patch || spec.kind !== "patch") return null;
       await loadTemplateAssets(T);   // the lettering fonts
@@ -3953,7 +3954,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       // the logo is a picture, so its edges get smoothed a little (small shapes less); the lettering is already clean
       const isLogo = (l) => { let n = 0; for (let i = 0; i < l.length; i += 5) { const x = Math.round(l[i][0]), y = Math.round(l[i][1]); if (x > 1 && y > 1 && x < W - 2 && y < W - 2 && (logo[y * W + x] > 60 || logo[y * W + x - 2] > 60 || logo[y * W + x + 2] > 60 || logo[(y - 2) * W + x] > 60 || logo[(y + 2) * W + x] > 60)) n++; } return n > l.length / 10; };
       const ink = outlines(all, W, W, ppi, (l) => (isLogo(l) ? Math.min(0.0065, (l.length / ppi) * 0.009) : 0.0008));
-      return { ...patchDxfs(ink, top, base), topIn: top, baseIn: base };
+      return { ...patchDxfs(ink, top, base), ...patchLightBurn(ink, top), topIn: top, baseIn: base };
     },
     /** For Edit engraving: the logo's areas on this circle patch design, the logo itself, and its width in inches. */
     async engraveAreas(spec) {
