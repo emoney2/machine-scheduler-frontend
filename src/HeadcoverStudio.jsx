@@ -18,6 +18,7 @@ import { putJob, deleteJob, listJobs, shareToken as shareToken_, isOffline } fro
 import { qrSvg } from "./headcoverStudio/qrcode";
 import NeedlepointAiModal, { NP_LAYER_CLIPBOARD } from "./headcoverStudio/NeedlepointAiModal";
 import NeedlepointLibraryModal from "./headcoverStudio/NeedlepointLibraryModal";
+import DesignMemo from "./headcoverStudio/DesignMemo";
 import NpLoading from "./headcoverStudio/NpLoading";
 import { openNpKit, buildNpDesign, NP_AUTO_BACKGROUNDS, NP_ALT_BACKGROUNDS, NP_CAMOS, npBackgrounds, npAutoColors, npTurnRight, NP_FOB, NP_WRAP, npInfo, npRemake, NP_COMBOS } from "./headcoverStudio/npAuto";
 import { useMyDmcChart } from "./headcoverStudio/NumberThreads";
@@ -1609,7 +1610,7 @@ function HeadcoverStudioInner() {
     return startTvMirror({ root: rootRef.current, code: tvCode, apiRoot: API_ROOT, onState: setTvSent });
   }, [tvOn, tvMode, tvCode, ready]);
   const updateDesign = (u, patch) => setDesigns((p) => p.map((d) => (d.uid !== u ? d
-    : { ...d, ...patch, ...(patch.spec || patch.order || "locked" in patch ? { autoLock: false } : {}) })));   // touched: it stays put
+    : { ...d, ...patch, ...(patch.spec || patch.order || patch.memo || "locked" in patch ? { autoLock: false } : {}) })));   // touched: it stays put
   const toggleLock = (d) => d && updateDesign(d.uid, { locked: !d.locked });
   // low-memory devices: park the full-size pictures of designs that are off screen, unpack the ones coming on
   const parking = useRef(new Set());
@@ -2682,7 +2683,7 @@ function HeadcoverStudioInner() {
           settings: { logoMap, slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken, designNo, orders, rep, request, topLetter: topLetterOf(designs.map((d) => d.letter).filter(Boolean), topLetter.current) },
           // a design's product pages keep being its pages (variant), or after a reopen they'd pass as designs of their own
           designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, autoLock: !!d.autoLock, order: d.order || null, letter: d.letter || null, anyQty: !!d.anyQty,
-            ...(d.variant ? { variant: true, follow: !!d.follow } : {}), ...(d.wants ? { wants: d.wants } : {}), ...(d.wantsAll ? { wantsAll: true } : {}) })),
+            ...(d.variant ? { variant: true, follow: !!d.follow } : {}), ...(d.wants ? { wants: d.wants } : {}), ...(d.wantsAll ? { wantsAll: true } : {}), ...(d.memo ? { memo: d.memo } : {}) })),
         };
         await saveSession(rec);
         setSessions(await listSessions());
@@ -2757,7 +2758,7 @@ function HeadcoverStudioInner() {
     setOrders(st.orders || {});
     setRep(st.rep || ""); repAuto.current = !st.rep; setRequest(st.request || null);
     let list = (x.designs || []).map((d) => { const sp = unpackSpec(d.spec, S.matById); return { uid: uid(), spec: sp, orig: (d.orig && unpackSpec(d.orig, S.matById)) || sp, locked: d.locked, autoLock: !!d.autoLock, order: d.order || null, letter: d.letter || null, anyQty: !!d.anyQty,
-      ...(d.variant ? { variant: true, follow: !!d.follow } : {}), ...(d.wants ? { wants: d.wants } : {}), ...(d.wantsAll ? { wantsAll: true } : {}) }; }).filter((d) => d.spec);
+      ...(d.variant ? { variant: true, follow: !!d.follow } : {}), ...(d.wants ? { wants: d.wants } : {}), ...(d.wantsAll ? { wantsAll: true } : {}), ...(d.memo ? { memo: d.memo } : {}) }; }).filter((d) => d.spec);
     // pages the studio laid out by itself from uploaded custom art (Dec 11 to 15) go: custom art stays on its own product
     // and the rest is drawn by hand on request. One that became an order stays.
     list = list.filter((d) => !(d.spec.kind === "custom" && d.spec.custom && d.spec.custom.auto && !d.order));
@@ -3458,7 +3459,12 @@ function HeadcoverStudioInner() {
             if (job.rep !== undefined) fd.append("rep", job.rep || "");
             if (job.requestId) fd.append("request", job.requestId);
             if (job.thumb) fd.append("thumb", job.thumb, "thumb.jpg");
-            try { await axios.post(`${API_ROOT}/headcover-studio/studio-session`, fd, cfg); }
+            if (job.memos) fd.append("notes", JSON.stringify(job.memos));
+            try {
+              const rs = await axios.post(`${API_ROOT}/headcover-studio/studio-session`, fd, cfg), mailed = rs.data && rs.data.notesEmail;
+              if (mailed === "sent") showToast(`Your notes for ${job.club} were emailed to you.`, null, null, 8000);
+              if (mailed === "failed") showToast("Saved, but the email with your notes didn't go. Your notes are still on the designs.", null, null, 12000);
+            }
             catch (e) {
               if (e?.response?.status !== 409) throw e;
               // that number belongs to other designs (rare): take a new one
@@ -3859,10 +3865,12 @@ function HeadcoverStudioInner() {
         photos: Object.fromEntries(await Promise.all(Object.entries(usedPhotos(designs)).map(async ([k, b]) => [k, await toUrl(await shrinkPhoto(b))]))),
         settings: { logoMap: S.logoMap(), slots: slots.map((m) => m && m.id), furId, logoSize, oneColor, products, swapped, variant, tol, inside, shareToken: token, rep, request, topLetter: topLetter.current },
         designs: designs.map((d) => ({ spec: packSpec(d.spec), orig: d.orig ? packSpec(d.orig) : null, locked: d.locked, autoLock: !!d.autoLock, order: d.order || null, letter: letters[d.uid] || d.letter || null, anyQty: !!d.anyQty,
-          ...(d.variant ? { variant: true, follow: !!d.follow } : {}), ...(d.wants ? { wants: d.wants } : {}), ...(d.wantsAll ? { wantsAll: true } : {}) })) });
+          ...(d.variant ? { variant: true, follow: !!d.follow } : {}), ...(d.wants ? { wants: d.wants } : {}), ...(d.wantsAll ? { wantsAll: true } : {}), ...(d.memo ? { memo: d.memo } : {}) })) });
       const firstPick = await unparked(list[0]);   // the picture on the Designs list
       job.thumb = firstPick && firstPick.canvas ? await new Promise((r) => { const c = document.createElement("canvas"), k = 360 / firstPick.canvas.width; c.width = 360; c.height = Math.round(firstPick.canvas.height * k);
         const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(firstPick.canvas, 0, 0, c.width, c.height); c.toBlob(r, "image/jpeg", 0.8); }) : null;
+      // notes to yourself on designs (unsent ones too): the server emails them when the session is kept
+      job.memos = designs.filter((d) => (d.memo || "").trim()).map((d) => ({ letter: letters[d.uid] || d.letter || "", design: d.spec.design || d.spec.name || "", text: d.memo.trim() }));
       await putJob(job);
       saveRef.current = { ...(saveRef.current || {}), jobId: job.id };   // so progress shows before the next render
       setSave((v) => ({ ...v, state: "sending", jobId: job.id, step: "Sending the customer's copy…" }));
@@ -3958,6 +3966,7 @@ function HeadcoverStudioInner() {
       </div>
     );
   })();
+  const memoEl = cur ? <DesignMemo key={cur.uid} text={cur.memo} onChange={(memo) => updateDesign(cur.uid, { memo })} /> : null;
   const metaEl = cur ? (
                   <div className="rv-meta">
                     {prodTabs}
@@ -4002,6 +4011,7 @@ function HeadcoverStudioInner() {
                       onDrop={(e) => { if (dragTn == null) return; e.preventDefault(); e.stopPropagation(); moveDesignTo(dragTn, i); setDragTn(null); }}>
                       {d.thumb ? <img src={d.thumb} alt="" draggable={false} /> : <span className="small">…</span>}
                       {d.locked && <span className="lk">🔒</span>}
+                      {d.memo && <span className="memo-dot" title={d.memo}>📝</span>}
                       {Number(d.order?.qty) > 0 && <span className="qty">×{d.order.qty}</span>}
                     </div>
                   ))}
@@ -5039,6 +5049,7 @@ function HeadcoverStudioInner() {
                       <div className="npside-nm">{cur.spec.design}</div>
                       <button className="on" onClick={() => openNeedlepoint(cur.spec.custom.np)}>✎ Stitch by stitch</button>
                     </div>
+                    {memoEl}
                     {npAdjust()}
                   </div>
                   <details className="npside-more">
@@ -5049,6 +5060,7 @@ function HeadcoverStudioInner() {
                 </>) : (<>
                   {barEl}
                   {designs.length ? metaEl : null}
+                  {memoEl}
                   {designs.length ? editorEl : null}
                 </>)}
               </div>
@@ -5061,6 +5073,7 @@ function HeadcoverStudioInner() {
                 <div className="rv-stage">
                   {carouselEl}
                   {metaEl}
+                  {memoEl}
                   {stripEl}
                 </div>
                 {editorEl}

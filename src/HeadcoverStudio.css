@@ -739,3 +739,10 @@
 .hcs .npswap-all { display: flex; gap: 6px; }
 .hcs .npswap-all .nplogopic { max-width: 60px; }
 .hcs .npswap-plus { font-size: 26px; line-height: 34px; }
+
+/* a note to yourself on a design, emailed when the session is saved */
+.hcs .memo-add { margin: 6px 0; min-height: 42px; }
+.hcs .memo { margin: 8px 0; padding: 10px 12px; border: 1px solid var(--gold); border-radius: 10px; background: #fff9ec; text-align: left; }
+.hcs .memo-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.hcs .memo textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
+.hcs .tn .memo-dot { position: absolute; left: 4px; bottom: 4px; font-size: 13px; line-height: 1; }
