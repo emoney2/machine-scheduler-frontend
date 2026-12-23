@@ -5,6 +5,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { API_ROOT } from "./apiRoot";
+import { useTvAwake } from "./tvAwake";
 
 const box = { position: "fixed", inset: 0, background: "#000", color: "#fff", fontFamily: "Inter, system-ui, sans-serif", overflow: "hidden" };
 
@@ -21,6 +22,7 @@ export default function StudioTv() {
   const [full, setFull] = useState(!!document.fullscreenElement);
   const [lost, setLost] = useState(false);
   const last = useRef(0);
+  useTvAwake(!!code);   // the TV must not fall asleep while it shows the Studio
   const [mode, setMode] = useState("frame");   // "dom": the whole Studio screen; "frame": one design picture
   const frames = [useRef(null), useRef(null)];
   const front = useRef(0);
