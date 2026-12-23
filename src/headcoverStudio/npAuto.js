@@ -60,6 +60,9 @@ export function npAutoColors(opts) {
 
 // a key fob, in stitches (the same as the Needlepoint Studio's)
 export const NP_FOB = { cols: 21, rows: 51 };
+// a logo that wraps: the fob is stitched as one strip, both sides long, folded in half at the bottom. Longer than this
+// and the ends of the logo would be under the leather.
+export const NP_WRAP = { cols: 21, rows: 76 };
 
 /* A belt logo turned 90° to the right (clockwise) for a key fob: the top of the logo ends up on the right. */
 export function npTurnRight(opt) {
@@ -156,14 +159,14 @@ function logoLayers(opts, logoIdxs, W, H, belt, gap) {
  * opt: the AI draft ({ cells, palette, rows, cols }); product: "belt" | "key-fob"; colors: the session's colours
  * (hex, most important first); threads: the DMC threads in stock. Returns { pkg, fileName } (a saved package).
  */
-export async function buildNpDesign(kit, { opt, opts: optList, product, bg, club, colors, threads, tag = "", gap = NP_GAP, set, on }) {
+export async function buildNpDesign(kit, { opt, opts: optList, product, bg, club, colors, threads, tag = "", gap = NP_GAP, set, on, wrap = false }) {
   // set: every logo made with this batch, kept in the file so the side panel can swap them; on: which of them this design shows
   // opts: two or more logos alternate along a belt (logo 1, logo 2, logo 1…); one logo repeats as before
   const opts = (optList && optList.length ? optList : [opt]).filter(Boolean);
   const belt = product !== "key-fob";
   const label = `${bg.name} ${belt ? "belt" : "key fob"}${tag ? ` ${tag}` : ""}`;
   const doc0 = kit.sh(label, { productType: product });
-  const W = doc0.width, H = doc0.height;
+  const W = doc0.width, H = doc0.height * (wrap ? 2 : 1);   // wrap: a key fob laid out as its whole strip, then folded
   // the club's colours as threads
   const cs = [];
   colors.forEach((h) => { const t = nearest(threads, h, cs.map((c) => c.code)); if (t && !cs.some((c) => dist(c.hex, t.hex) < 30)) cs.push(t); });
@@ -226,6 +229,11 @@ export async function buildNpDesign(kit, { opt, opts: optList, product, bg, club
     background: { preset, paletteIndexes: bgIdx, jrStock: bg.id },
     jrLogos: (set || opts).map(slimLogo), jrOn: set && on ? on : opts.map((_, i) => i), updatedAt: now };   // jrStock: redrawn from its colour slots when one changes
   const fileName = `${`${(club || "").trim()} ${label}`.trim().replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ")}.jrneedlepoint.json`;
+  if (wrap) {
+    const p = { document: { ...doc, jrWrap: true, height: H }, layers, baseCells: base };
+    foldStrip(kit, p);
+    return { pkg: await kit.GM(p.document, p.layers, p.baseCells, fileName), fileName };
+  }
   const pkg = await kit.GM(doc, layers, base, fileName);
   return { pkg, fileName };
 }
@@ -275,8 +283,62 @@ function stockBase(kit, pkg, product) {
   return kit.Ey(b.preset, W, H, idx, kit.Cy(product, {}));
 }
 
+/* A key fob whose logo wraps is kept as the Needlepoint Studio shows it: a front and a back, each half of the logo (and
+   the back's background) a drawing on its own side. To change one it's opened out into the whole strip, twice as long
+   with one logo on it (openStrip), changed like any other design, then folded again (foldStrip). On the back the strip
+   runs the other way up. */
+const turnOver = (rows) => [...rows].reverse().map((r) => [...r].reverse());
+function openStrip(pkg) {
+  const d = pkg.document, H = d.height, W = d.width, part = (p, f) => pkg.layers.find((l) => l.jrPart === p && l.faces === f);
+  const blank = () => Array.from({ length: H }, () => Array(W).fill(-1));
+  const side = (f) => (part("logo", f) ? part("logo", f).cells : blank());
+  const grid = [...side("front"), ...turnOver(side("back"))], any = part("logo", "front") || part("logo", "back");
+  const back = part("bg", "back");
+  pkg.baseCells = [...pkg.baseCells, ...turnOver(back ? back.cells : pkg.baseCells)];
+  let x0 = W, x1 = -1, y0 = grid.length, y1 = -1;
+  grid.forEach((r, y) => r.forEach((v, x) => { if (v >= 0) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } }));
+  const layers = pkg.layers.filter((l) => !l.jrPart);
+  if (x1 >= 0) {
+    const cells = grid.slice(y0, y1 + 1).map((r) => r.slice(x0, x1 + 1));
+    layers.splice(1, 0, { id: uid(), name: "Logo", kind: "logo", visible: true, locked: false, repeatAcrossBelt: false, repeatGap: NP_GAP,
+      logo: { name: "Logo", sourceCells: cells, x: x0, y: y0, height: cells.length, mirror: false, rotation: 0,
+        borderEnabled: !!any.borderEnabled, borderColor: any.borderColor || 0, borderWidth: any.borderWidth || 1 } });
+  }
+  pkg.layers = layers; d.height = H * 2;
+}
+function foldStrip(kit, pkg) {
+  const d = pkg.document, H = d.height / 2, W = d.width, L = pkg.layers.find(isLogo), base = pkg.baseCells;
+  const grid = Array.from({ length: H * 2 }, () => Array(W).fill(-1));
+  if (L) L.logo.sourceCells.forEach((r, y) => r.forEach((v, x) => { if (v >= 0 && grid[L.logo.y + y] && L.logo.x + x >= 0 && L.logo.x + x < W) grid[L.logo.y + y][L.logo.x + x] = v; }));
+  const part = (jrPart, faces, name, cells) => ({ id: uid(), name, kind: "drawing", visible: true, locked: false, faces, jrPart, cells,
+    ...(jrPart === "logo" && L ? { borderEnabled: !!L.logo.borderEnabled, borderColor: L.logo.borderColor || 0, borderWidth: L.logo.borderWidth || 1 } : {}) });
+  const parts = [part("bg", "back", "Background (back)", turnOver(base.slice(H)))];
+  const front = grid.slice(0, H), back = turnOver(grid.slice(H)), ink = (g) => g.some((r) => r.some((v) => v >= 0));
+  if (ink(front)) parts.push(part("logo", "front", "Logo (front)", front));
+  if (ink(back)) parts.push(part("logo", "back", "Logo (back)", back));
+  const rest = pkg.layers.filter((l) => l !== L);
+  pkg.layers = [rest[0], ...parts, ...rest.slice(1)];
+  pkg.baseCells = base.slice(0, H); d.height = H; d.cells = kit.Js(pkg.baseCells, pkg.layers, "front");
+}
+// one side each <-> wrapped, on a design laid out flat; the logo is centred again (on the fold, when it wraps)
+function setWrap(kit, pkg, on) {
+  const d = pkg.document, L = pkg.layers.find(isLogo), H = NP_FOB.rows * (on ? 2 : 1);
+  if (!L) throw new Error("This key fob has no logo to wrap.");
+  let o = { cells: L.logo.sourceCells };
+  for (let r = L.logo.rotation || 0; r > 0; r -= 90) o = npTurnRight(o);
+  const rows = o.cells.length, cols = Math.max(...o.cells.map((r) => r.length)), most = on ? NP_WRAP : NP_FOB;
+  if (cols > most.cols || rows > most.rows) throw new Error(on ? "That logo is too big to wrap around a key fob." : "This logo is too long for one side of a key fob, so it has to wrap.");
+  d.height = H;
+  pkg.baseCells = stockOf(pkg) && d.background && d.background.paletteIndexes ? stockBase(kit, pkg, "key-fob") : on ? [...pkg.baseCells, ...turnOver(pkg.baseCells)] : pkg.baseCells.slice(0, H);
+  L.logo = { ...L.logo, sourceCells: o.cells, rotation: 0, height: rows, x: Math.floor((d.width - cols) / 2), y: Math.floor((H - rows) / 2) };
+  if (on) d.jrWrap = true; else delete d.jrWrap;
+}
+
 /** Which palette entries the background uses and which the logo uses: { bg: [i], logo: [i], palette, combo, outline, product } */
-export function npInfo(pkg) {
+export function npInfo(pkg0) {
+  let pkg = pkg0;
+  const wrap = !!(pkg.document && pkg.document.jrWrap);
+  if (wrap) { pkg = { ...pkg0, document: { ...pkg0.document } }; openStrip(pkg); }
   const d = pkg.document || {}, bg = new Set(), logo = new Set();
   (pkg.baseCells || []).forEach((r) => r.forEach((v) => { if (v >= 0) bg.add(v); }));
   ((d.background && d.background.paletteIndexes) || []).forEach((v) => bg.add(v));
@@ -286,7 +348,7 @@ export function npInfo(pkg) {
   const logos = (pkg.layers || []).filter(isLogo);
   const stock = stockOf(pkg), slots = stock && d.background && d.background.paletteIndexes ? [...d.background.paletteIndexes] : null;
   const set = logoSet(pkg);
-  return { set, slots, tweed: stock === "tweed", bg: [...bg].sort((a, b) => a - b), logo: [...logo].sort((a, b) => a - b), palette: d.palette || [],
+  return { set, wrap, slots, tweed: stock === "tweed", bg: [...bg].sort((a, b) => a - b), logo: [...logo].sort((a, b) => a - b), palette: d.palette || [],
     combo: (d.preview && d.preview.materialComboId) || "caramel-silver",
     gap: logos[0] && logos[0].repeatAcrossBelt ? (logos[0].repeatGap ?? 12) : null,
     y: logos[0] ? logos[0].logo.y || 0 : null, room: logos[0] ? Math.max(0, (d.height || 0) - (logos[0].logo.height || logos[0].logo.sourceCells.length)) : 0, product: (d.preview && d.preview.productType) || "belt",
@@ -334,11 +396,19 @@ export async function npRemake(kit, pkg0, change, ctx) {
   const product = (d.preview && d.preview.productType) === "key-fob" ? "key-fob" : "belt";
   const combo = (d.preview && d.preview.materialComboId) || "caramel-silver";
   const nameOf = () => `${(d.name || "Needlepoint").replace(/[\\/:*?"<>|]+/g, " ")}.jrneedlepoint.json`;
+  if (d.jrWrap) openStrip(pkg);
+  if (product === "key-fob") {   // wrapping asked for, or needed by the logo it's changing to
+    const next = change.addLogo || (change.logos && ((logoSet(pkg) || { all: [] }).all[change.logos[0]])), long = next && next.cells.length > NP_FOB.rows;
+    if (change.wrap !== undefined ? change.wrap !== !!d.jrWrap : long && !d.jrWrap) {
+      if (!pkg.baseCells) pkg.baseCells = d.cells;
+      setWrap(kit, pkg, change.wrap !== undefined ? change.wrap : true);
+    }
+  }
   if (change.bg) {
     const set = logoSet(pkg); if (!set) throw new Error("This design's logos were placed by hand, so its background is changed in the Needlepoint Studio.");
     const L = pkg.layers.find(isLogo);
     const r = await buildNpDesign(kit, { opts: set.on.map((i) => set.all[i]), set: set.all, on: set.on, tag: set.on.length > 1 ? "alternating logos" : set.all.length > 1 ? `logo ${set.on[0] + 1}` : "",
-      product, bg: change.bg, club: ctx.club, colors: ctx.colors, threads: ctx.threads,
+      wrap: !!d.jrWrap, product, bg: change.bg, club: ctx.club, colors: ctx.colors, threads: ctx.threads,
       gap: L.repeatAcrossBelt ? L.repeatGap ?? 12 : NP_GAP });   // the spacing it already has stays (12: a file from before it was kept)
     return npRemake(kit, r.pkg, { combo }, ctx);   // the same leather and hardware as before
   }
@@ -383,7 +453,7 @@ export async function npRemake(kit, pkg0, change, ctx) {
       }
     });
   }
-  if (change.rotate) {   // a quarter turn; the logo keeps every stitch (its height follows the turn) and is centred again
+  if (change.rotate && !d.jrWrap) {   // a quarter turn; the logo keeps every stitch (its height follows the turn) and is centred again
     const L = (pkg.layers || []).find(isLogo);
     if (L) {
       const rot = (((L.logo.rotation || 0) + change.rotate) % 360 + 360) % 360, R = L.logo.sourceCells.length, C = L.logo.sourceCells[0].length;
@@ -414,7 +484,7 @@ export async function npRemake(kit, pkg0, change, ctx) {
     compact(pkg);
   }
   if (!pkg.baseCells) pkg.baseCells = d.cells;   // a file saved without its background on its own
-  d.cells = kit.Js(pkg.baseCells, pkg.layers);
+  if (d.jrWrap) foldStrip(kit, pkg); else d.cells = kit.Js(pkg.baseCells, pkg.layers);
   d.updatedAt = new Date().toISOString();
   const out = await kit.GM(d, pkg.layers, pkg.baseCells, nameOf());
   return { pkg: out, fileName: nameOf() };

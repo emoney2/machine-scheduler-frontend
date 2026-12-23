@@ -19,7 +19,7 @@ import { qrSvg } from "./headcoverStudio/qrcode";
 import NeedlepointAiModal, { NP_LAYER_CLIPBOARD } from "./headcoverStudio/NeedlepointAiModal";
 import NeedlepointLibraryModal from "./headcoverStudio/NeedlepointLibraryModal";
 import NpLoading from "./headcoverStudio/NpLoading";
-import { openNpKit, buildNpDesign, NP_AUTO_BACKGROUNDS, NP_ALT_BACKGROUNDS, NP_CAMOS, npBackgrounds, npAutoColors, npTurnRight, NP_FOB, npInfo, npRemake, NP_COMBOS } from "./headcoverStudio/npAuto";
+import { openNpKit, buildNpDesign, NP_AUTO_BACKGROUNDS, NP_ALT_BACKGROUNDS, NP_CAMOS, npBackgrounds, npAutoColors, npTurnRight, NP_FOB, NP_WRAP, npInfo, npRemake, NP_COMBOS } from "./headcoverStudio/npAuto";
 import { useMyDmcChart } from "./headcoverStudio/NumberThreads";
 import NpColorPick, { ThreadPickSheet } from "./headcoverStudio/NpColorPick";
 import { splitLogo, canvasFile } from "./headcoverStudio/splitLogo";
@@ -1267,7 +1267,7 @@ function HeadcoverStudioInner() {
         const belts = st.map((x, i) => (x.product === "belt" ? opts[i] : null)).filter(Boolean);
         let mine = belts;
         if (product === "key-fob") {   // each belt logo turned 90° to the right; one too big for a key fob is left off it
-          mine = belts.map(npTurnRight).filter((o) => o.cols <= NP_FOB.cols && o.rows <= NP_FOB.rows);
+          mine = belts.map(npTurnRight).filter((o) => o.cols <= NP_WRAP.cols && o.rows <= NP_WRAP.rows);   // too long for one side: it wraps
           if (mine.length < belts.length) showToast(mine.length ? "One logo is too big for a key fob turned on its side, so it's on belts only." : "The logo is too big for a key fob turned on its side, so no key fobs were made.", null, null, 9000);
           if (!mine.length) continue;
         }
@@ -1287,7 +1287,7 @@ function HeadcoverStudioInner() {
           if (!made && j === 0) loadStep(1);
           let file = null;
           try {
-            const { pkg, fileName } = await buildNpDesign(o.kit, { opts: job.opts, set: mine, on: job.on, product, bg: job.bg, tag: job.tag, club: club.trim(), colors, threads: dmc });
+            const { pkg, fileName } = await buildNpDesign(o.kit, { opts: job.opts, wrap: product === "key-fob" && job.opts[0].rows > NP_FOB.rows, set: mine, on: job.on, product, bg: job.bg, tag: job.tag, club: club.trim(), colors, threads: dmc });
             file = new File([JSON.stringify(pkg)], fileName, { type: "application/json" });
           } catch (e) { console.warn("[HeadcoverStudio] needlepoint option", job.bg.id, e); }
           if (saving) await saving;   // the one before is saved before this one starts saving
@@ -2287,7 +2287,7 @@ function HeadcoverStudioInner() {
     let o = got.lib;
     if (info.product === "key-fob") {
       o = npTurnRight(o);
-      if (o.cols > NP_FOB.cols || o.rows > NP_FOB.rows) { showToast("That logo is too big for a key fob turned on its side."); return; }
+      if (o.cols > NP_WRAP.cols || o.rows > NP_WRAP.rows) { showToast("That logo is too big for a key fob turned on its side."); return; }
     }
     npApply({ addLogo: o }, "Adding the logo");
   };
@@ -2372,7 +2372,13 @@ function HeadcoverStudioInner() {
                 <button disabled={busy || y === Math.floor(I.room / 2)} onClick={() => npNudge("dy", Math.floor(I.room / 2) - y)} title="Centered top to bottom">Center</button>
                 <span className="small">{y === Math.floor(I.room / 2) ? "centered" : `${y} from the top`}</span>
               </div>
-              {I.product === "key-fob" && (
+              {I.product === "key-fob" && I.set && (
+                <div className="lines" style={{ alignItems: "center" }}>
+                  <button className={I.wrap ? "" : "on"} disabled={busy} onClick={() => I.wrap && npApply({ wrap: false }, "Putting the logo on each side")} title="The whole logo on the front and again on the back">Logo on each side</button>
+                  <button className={I.wrap ? "on" : ""} disabled={busy} onClick={() => !I.wrap && npApply({ wrap: true }, "Wrapping the logo around")} title="One logo running down the front, around the fold and up the back">Wrap around</button>
+                </div>
+              )}
+              {I.product === "key-fob" && !I.wrap && (
                 <div className="row" style={{ gap: 4, alignItems: "center" }}>
                   <span className="small" style={{ fontWeight: 700 }}>Turn</span>
                   <button disabled={busy} onClick={() => npApply({ rotate: -90 }, "Turning the logo")} title="A quarter turn to the left">⟲ Left</button>
