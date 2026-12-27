@@ -683,6 +683,8 @@ export const drawVerOf = (kind) => `${DRAW_VER}.${KIND_DRAW_VER[kind] || 1}`;
    of each panel. Designs saved before Dec 27 carry their own { gap: 0.4 } and no center, and keep drawing that way, so
    nothing a club has already seen moves. */
 export const PINSTRIPE_DEFAULT = { gap: 0.472, width: 0.025, center: true };
+// the zipper pouch's back lies under its front but a little to the right, so it has its own middle: [top, bottom, middle], as shares of the flat
+const PIN_BANDS = { "Zipper Pouch": [[0, 552 / 1050, 628 / 1260], [552 / 1050, 1, 641 / 1260]] };
 export const NUMBER_DEFAULTS = { text: "", size: 1, outline: 0.18, band: true, font: "oldenglish" };   // Old School Number
 // number fonts (all SIL Open Font License): [id, name, font family, file]
 export const NUMBER_FONTS = [["oldenglish", "Old English", null, null], ["vintage", "Vintage Serif", "JRVintage", "VintageNumber.ttf"]];
@@ -2596,10 +2598,9 @@ export function createStudio({ materials, furs, templates, proofs }) {
       const axes = P.center && !T.pinFan && !T.pinZones ? T.quiltAxes : null;
       if (axes) {   // a stripe down the middle of each panel, the rest out from it
         ctx.save(); ctx.fillStyle = P.color;
-        axes.forEach((a, i) => {
-          const x0 = i ? (axes[i - 1] + a) / 2 : 0, x1 = i < axes.length - 1 ? (a + axes[i + 1]) / 2 : T.w;
-          for (let k = Math.ceil((x0 - a) / gap); a + k * gap < x1; k++) ctx.fillRect(a + k * gap - lw / 2, 0, lw, T.h);
-        });
+        const lines = (a, x0, x1, y0, y1) => { for (let k = Math.ceil((x0 - a) / gap); a + k * gap < x1; k++) ctx.fillRect(a + k * gap - lw / 2, y0, lw, y1 - y0); };
+        if (PIN_BANDS[T.product]) PIN_BANDS[T.product].forEach(([y0, y1, a]) => lines(a * T.w, 0, T.w, y0 * T.h, y1 * T.h));
+        else axes.forEach((a, i) => lines(a, i ? (axes[i - 1] + a) / 2 : 0, i < axes.length - 1 ? (a + axes[i + 1]) / 2 : T.w, 0, T.h));
         ctx.restore();
       }
       const zones = T.pinFan || axes ? [] : T.pinZones || [{ box: [0, 0, T.w, T.h], angle: 0 }];

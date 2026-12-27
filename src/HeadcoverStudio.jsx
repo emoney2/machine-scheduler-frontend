@@ -4338,7 +4338,7 @@ function HeadcoverStudioInner() {
                       <div className="patctl">
                         <div className="small">Pinstripe</div>
                         <label className="patrow"><span>Space between lines<b>{P.gap.toFixed(2)}"</b></span>
-                          <input type="range" min="0.2" max="1" step="0.01" value={P.gap} onChange={(e) => setP({ gap: +e.target.value })} /></label>
+                          <input type="range" min="0.2" max="1" step="0.01" value={P.gap} onChange={(e) => setP({ gap: +e.target.value, center: true })} /></label>
                         <label className="patrow"><span>Line width<b>{P.width.toFixed(3)}"</b></span>
                           <input type="range" min="0.015" max="0.08" step="0.005" value={P.width} onChange={(e) => setP({ width: +e.target.value })} /></label>
                       </div>
