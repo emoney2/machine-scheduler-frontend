@@ -679,6 +679,10 @@ export function camoTextFits(text) { return camoLines(text).every((l) => l.lengt
 export const DRAW_VER = 1;
 export const KIND_DRAW_VER = { riveted: 2, number: 3, camotext: 2, pattern: 2, patch: 1, diagonal: 4, custom: 2, zigzag: 2 };   // custom 2: main + secondary logo designs on every product (Dec 11)
 export const drawVerOf = (kind) => `${DRAW_VER}.${KIND_DRAW_VER[kind] || 1}`;
+/* Pinstripe as it's really sewn (River Club, Oakmont, Georgia Tech): lines 12 mm (0.47") apart with one down the middle
+   of each panel. Designs saved before Dec 27 carry their own { gap: 0.4 } and no center, and keep drawing that way, so
+   nothing a club has already seen moves. */
+export const PINSTRIPE_DEFAULT = { gap: 0.472, width: 0.025, center: true };
 export const NUMBER_DEFAULTS = { text: "", size: 1, outline: 0.18, band: true, font: "oldenglish" };   // Old School Number
 // number fonts (all SIL Open Font License): [id, name, font family, file]
 export const NUMBER_FONTS = [["oldenglish", "Old English", null, null], ["vintage", "Vintage Serif", "JRVintage", "VintageNumber.ttf"]];
@@ -2589,7 +2593,16 @@ export function createStudio({ materials, furs, templates, proofs }) {
         for (let i = -n; i <= n; i++) { const t = i * dt; ctx.beginPath(); ctx.moveTo(vx, vy); ctx.lineTo(vx + Math.sin(t) * L, vy + Math.cos(t) * L); ctx.stroke(); }
         ctx.restore();
       }
-      const zones = T.pinFan ? [] : T.pinZones || [{ box: [0, 0, T.w, T.h], angle: 0 }];
+      const axes = P.center && !T.pinFan && !T.pinZones ? T.quiltAxes : null;
+      if (axes) {   // a stripe down the middle of each panel, the rest out from it
+        ctx.save(); ctx.fillStyle = P.color;
+        axes.forEach((a, i) => {
+          const x0 = i ? (axes[i - 1] + a) / 2 : 0, x1 = i < axes.length - 1 ? (a + axes[i + 1]) / 2 : T.w;
+          for (let k = Math.ceil((x0 - a) / gap); a + k * gap < x1; k++) ctx.fillRect(a + k * gap - lw / 2, 0, lw, T.h);
+        });
+        ctx.restore();
+      }
+      const zones = T.pinFan || axes ? [] : T.pinZones || [{ box: [0, 0, T.w, T.h], angle: 0 }];
       zones.forEach((z) => {
         const pts = z.poly || [[z.box[0], z.box[1]], [z.box[2], z.box[1]], [z.box[2], z.box[3]], [z.box[0], z.box[3]]];
         const cx = pts.reduce((a, q) => a + q[0], 0) / pts.length, cy = pts.reduce((a, q) => a + q[1], 0) / pts.length, L = T.w + T.h;
@@ -2983,7 +2996,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const pushPin = (T, cw) => {
       const ws = special.scatter.A, body = cw === "A" ? ws.body : ws.ink, line = cw === "A" ? ws.ink : ws.body;
       specs.push({ tpl: T.id, product: T.product, name: "Pinstripe", design: `${T.product} · Pinstripe`, cw, kind: "pinstripe",
-        roles: [{ label: "Leather", mat: body }, { label: "Pinstripe", mat: line }], pinstripe: { gap: 0.4, width: 0.025 } });
+        roles: [{ label: "Leather", mat: body }, { label: "Pinstripe", mat: line }], pinstripe: { ...PINSTRIPE_DEFAULT } });
     };
     // Stock designs (club colours only, nothing needed from the club): Argyle, Houndstooth, Racing Stripes
     // on the quilted layouts, A and B colourways; every product but the barrel and valuables pouch
