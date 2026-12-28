@@ -677,7 +677,7 @@ export function camoTextFits(text) { return camoLines(text).every((l) => l.lengt
    changes how that kind of design looks: bump the kind's number (or DRAW_VER for a change to every design) with any
    change to its drawing code or its templates. Anything else (a fix elsewhere in the Studio) leaves them as they are. */
 export const DRAW_VER = 1;
-export const KIND_DRAW_VER = { riveted: 2, number: 3, camotext: 2, pattern: 2, patch: 1, diagonal: 4, custom: 2, zigzag: 2 };   // custom 2: main + secondary logo designs on every product (Dec 11)
+export const KIND_DRAW_VER = { riveted: 2, number: 3, camotext: 2, pattern: 2, patch: 1, diagonal: 4, custom: 2, zigzag: 2, flag: 2 };   // custom 2: main + secondary logo designs on every product (Dec 11); flag 2: drawn from the sewn base files, red stripe centered (Dec 28)
 export const drawVerOf = (kind) => `${DRAW_VER}.${KIND_DRAW_VER[kind] || 1}`;
 /* Pinstripe as it's really sewn (River Club, Oakmont, Georgia Tech): lines 12 mm (0.47") apart with one down the middle
    of each panel. Designs saved before Dec 27 carry their own { gap: 0.4 } and no center, and keep drawing that way, so
