@@ -5,6 +5,7 @@ import { useLocation } from "react-router-dom";
 import { useNavigate } from "react-router-dom";
 import { API_ROOT } from "./apiRoot";
 import { parseStudioPackageFile } from "./jrNeedlepointPackage";
+import { useOrderArt, OrderArtCards, isIllustratorFile, canFit, saveOriginals } from "./OrderArt";
 
 
 const LS_LAST_ACCEPTED_CUSTOMER_JOB_KEY = "jrco.last_accepted_customer_job.v1";
@@ -1266,6 +1267,7 @@ export default function OrderSubmission() {
     setPrintFiles([]);
     setProdPreviews([]);
     setPrintPreviews([]);
+    orderArt.clear();
     setTrueReorder(false);
     setJrPresentationInfo(null);
     setJrSelectedDesignId("");
@@ -2118,6 +2120,19 @@ const companyNames = companies.map((opt) => opt.value);
     });
   };
 
+  // Illustrator / EPS layouts: put on our own cut pattern when they don't match it (OrderArt.jsx)
+  const orderArt = useOrderArt({
+    company: form.company,
+    product: form.product,
+    onProduct: (p) => {
+      const { match } = matchProductFromPresentation(p, products);
+      if (match) setForm((prev) => (String(prev.product || "").trim() ? prev : { ...prev, product: match }));
+    },
+    setProdFiles,
+    setProdPreviews,
+    urlsRef: prodPreviewUrlsRef,
+  });
+
   // remove the production file + its preview at index i
   const removeProdFile = (i) => {
     // Revoke blob URLs only (Studio package previews use data: URLs — do not revoke).
@@ -2412,6 +2427,12 @@ const companyNames = companies.map((opt) => opt.value);
       if (!files.length) return;
     }
 
+    if (setter === setProdFiles) {
+      files.filter(isIllustratorFile).forEach((f) => orderArt.add(f));
+      files = files.filter((f) => !isIllustratorFile(f));
+      if (!files.length) return;
+    }
+
     setter((prev) => [...prev, ...files]);
     const previews = await Promise.all(
       files.map((f) => createPreviewForFile(f, urlsRef))
@@ -2613,6 +2634,12 @@ const submitForm = async () => {
 
   console.log("🧪 prodFiles right before check:", prodFiles);
 
+  if (orderArt.busy) {
+    setIsSubmittingOverlay(false);
+    window._isSubmittingOrder = false;
+    alert("The layout is still being put on the pattern. Give it a few seconds, then submit again.");
+    return;
+  }
   if (prodFiles.length === 0 && !form.isReorder && !editingOrderNumber) {
     setIsSubmittingOverlay(false);  // Hide overlay on validation failure
     window._isSubmittingOrder = false;  // Resume polling
@@ -2868,6 +2895,14 @@ const submitForm = async () => {
       setLastAcceptedCustomerJob(snap);
       saveLastAcceptedCustomerJob(snap);
       if (approvalId && !editingOrderNumber) markApprovalDone(savedOrder);   // Start orders: tick that product off
+      // Illustrator / EPS originals go in the order's folder, next to the flat made from them
+      const artFiles = orderArt.originals();
+      if (artFiles.length) {
+        saveOriginals(savedOrder, artFiles).catch((e) => {
+          console.warn("Original art:", e);
+          alert(`Order ${savedOrder} was saved, but the original Illustrator file wasn't added to its folder: ${e?.response?.data?.error || e?.message || "something went wrong"}.`);
+        });
+      }
       // Headcover Studio: note on the design (not the order) which order it became, e.g. D1042-C -> #1234
       try {
         const dno = String(jrPresentationInfo?.designNumber || "").trim();
@@ -2977,6 +3012,7 @@ const submitForm = async () => {
     setPrintFiles([]);
     setProdPreviews([]);
     setPrintPreviews([]);
+    orderArt.clear();
     setOrderHasPrint(false);
     setJrPresentationInfo(null);
     setJrSelectedDesignId("");
@@ -5377,7 +5413,7 @@ const handleSaveNewCompany = async () => {
             multiple
             {...(isNeedlepoint
               ? { accept: "image/*,.pdf,.json,.jrneedlepoint.json,application/json" }
-              : { accept: "image/*,.pdf,application/pdf" })}
+              : { accept: "image/*,.pdf,.ai,.eps,application/pdf,application/postscript,application/illustrator" })}
             // the browser only knows about files picked in this box; artwork built by the form (Studio flats,
             // Start orders) is already attached, so the box is only required while nothing is
             required={!form.isReorder && !editingOrderNumber && prodFiles.length === 0}
@@ -5418,6 +5454,12 @@ const handleSaveNewCompany = async () => {
               JR presentation PDF: after Open, pick a page tile — that page’s flat PNG becomes the production preview (one order per page).
             </div>
           )}
+          {!isNeedlepoint && !orderArt.arts.length && (
+            <div style={{ fontSize: "0.85rem", marginBottom: "0.5rem", color: "#6b7280" }}>
+              Illustrator (.ai) or EPS: checked against our headcover pattern, and refitted when it doesn’t match.
+            </div>
+          )}
+          <OrderArtCards art={orderArt} />
           {jrPresentationBusy && (
             <div style={{ fontSize: "0.85rem", marginBottom: "0.5rem", color: "#4338ca" }}>
               Reading JR presentation pages…
@@ -5530,7 +5572,7 @@ const handleSaveNewCompany = async () => {
                 <div key={i} style={{ position: "relative", marginBottom: "0.5rem" }}>
                   <button
                     type="button"
-                    onClick={() => removeProdFile(i)}
+                    onClick={() => (p.artId ? orderArt.remove(p.artId) : removeProdFile(i))}
                     style={{
                       position: "absolute",
                       top: 0,
@@ -5590,6 +5632,16 @@ const handleSaveNewCompany = async () => {
                     />
                   ) : (
                     <div style={{ fontSize: "0.8rem" }}>📄 {p.name}</div>
+                  )}
+                  {!isNeedlepoint && !p.artId && !p.jrPresentationFlat && !p.studioPackage &&
+                    prodFiles[i] && prodFiles[i].name === p.name && canFit(prodFiles[i], form.product) && (
+                    <button
+                      type="button"
+                      onClick={() => orderArt.add(prodFiles[i], { replace: p, use: "fit" })}
+                      style={{ marginTop: 4, padding: "4px 10px", fontSize: 12, fontWeight: 600, borderRadius: 6, border: "1px solid #9ca3af", background: "#fff", color: "#111827", cursor: "pointer" }}
+                    >
+                      Put it on my pattern
+                    </button>
                   )}
                 </div>
               ))}
