@@ -5424,7 +5424,7 @@ function HeadcoverStudioInner() {
         const st = npSteps(npFlow), cur = st[npFlow.k];
         const beltK = cur.product === "key-fob" ? st.findIndex((x, i) => i < npFlow.k && x.li === cur.li && x.product === "belt") : -1;   // this logo's belt version, reusable on the key fob
         return (
-          <NeedlepointAiModal key={npFlow.k} apiRoot={API_ROOT} logoCanvas={npSrc(npFlow).logo} club={club}
+          <NeedlepointAiModal key={`npai${npFlow.k}`} apiRoot={API_ROOT} logoCanvas={npSrc(npFlow).logo} club={club}
             batch={{ product: cur.product, step: npFlow.k + 1, of: st.length, belt: beltK >= 0 ? npFlow.opts[beltK] : null }} onBatch={onNpFlowPick} onClose={() => setNpFlow(null)} />
         );
       })()}
@@ -5434,7 +5434,7 @@ function HeadcoverStudioInner() {
         const pad = fob ? Math.max(0, Math.floor((21 - o.cols) / 2)) : 2;   // room to draw past the edges (a key fob is 21 wide)
         const cells = o.cells.map((r) => [...Array(pad).fill(-1), ...r, ...Array(fob ? Math.max(0, 21 - o.cols - pad) : pad).fill(-1)]);
         return (
-          <NeedlepointLogoEditor key={npFlow.k} apiRoot={API_ROOT} start={{ cells, palette: o.palette }} title={`${club.trim() || "Logo"} ${fob ? "key fob" : "belt"} logo${many ? ` ${cur.li + 1}` : ""}`}
+          <NeedlepointLogoEditor key={`nped${npFlow.k}`} apiRoot={API_ROOT} start={{ cells, palette: o.palette }} title={`${club.trim() || "Logo"} ${fob ? "key fob" : "belt"} logo${many ? ` ${cur.li + 1}` : ""}`}
             heading={`${fob ? "Key fob logo" : "Belt logo"}${many ? ` ${cur.li + 1} of ${npFlow.logos.length}` : ""}`} sizeNote={fob ? " · a key fob is 21 wide" : ""}
             useLabel={many ? (npFlow.k + 1 < npSteps(npFlow).length ? "Use this, next logo →" : "Use this and design them") : `Use on all ${fob ? "key fobs" : "belts"}`}
             onUse={npEdited} onClose={() => setNpFlow(npSrc(npFlow).lib ? null : { ...npFlow, editing: null })} />
