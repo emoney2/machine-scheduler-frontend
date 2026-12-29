@@ -1817,9 +1817,14 @@ export function createStudio({ materials, furs, templates, proofs }) {
     // the most whole marks wins, so a driver's dome ends in a single centred mark like Ansley's
     const rows = Math.ceil((gh * cell) / dy) + 2, cols = Math.ceil((gw * cell) / dx) + 2;
     let best = []; best.score = -1;
+    const rowW = []; for (let yy = 0; yy < gh; yy++) { let n = 0; for (let xx = 0; xx < gw; xx++) n += inside[yy * gw + xx]; if (n) rowW.push(n * cell); }
+    rowW.sort((a, b) => a - b);
+    const wide = rowW[rowW.length >> 1] || 0, oneWide = !!cfg.wrap && size > wide * 0.8;   // the cover's usual width
     if (cfg.wrap) {   // off the edges: a mark stays when enough of it lands on the cover (no slivers), and is cut at the seam
       const shows = (X, Y) => { let n = 0, on = 0; for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) { if (a * a + b * b > 18) continue; n++; if (at(X + (a / 4) * size * 0.5, Y + (b / 4) * size * 0.5) > 0) on++; } return on / n; };
-      for (let r = -rows; r <= rows; r++) for (let c = -cols; c <= cols; c++) {
+      if (oneWide) {   // marks nearly as wide as the cover (big logos on an alignment stick): one a row, zigzagging off one side then the other
+        for (let r = -rows; r <= rows; r++) { const X = cx + (r % 2 ? 1 : -1) * wide * 0.24, Y = cy + r * dy; if (shows(X, Y) >= 0.3) best.push([X, Y]); }
+      } else for (let r = -rows; r <= rows; r++) for (let c = -cols; c <= cols; c++) {
         const X = cx + c * dx + (r % 2 ? dx / 2 : 0), Y = cy + r * dy;
         if (shows(X, Y) >= 0.3) best.push([X, Y]);
       }
@@ -1837,7 +1842,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const turn0 = cfg.wrap ? rnd() : 0;   // (only when wrapped: saved designs keep their exact layout)
     const spots = best.map(([X, Y], k) => {
       if (cfg.wrap) {   // looser than the lattice, and neighbours never turned the same way (golden-ratio steps)
-        const jx = (rnd() * 2 - 1) * size * 0.12, jy = (rnd() * 2 - 1) * size * 0.12;
+        const j = size * (oneWide ? 0.05 : 0.12), jx = (rnd() * 2 - 1) * j, jy = (rnd() * 2 - 1) * j;
         return { x: X + jx, y: Y + jy, rot: (((turn0 + k * 0.618034) % 1) * 2 - 1) * (cfg.tilt || 0), flip: !!cfg.flip && rnd() < 0.5 };
       }
       const jx = (rnd() * 2 - 1) * size * 0.05, jy = (rnd() * 2 - 1) * size * 0.05;
