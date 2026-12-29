@@ -118,37 +118,33 @@ export function patchCloseup({ size, baseR, topR, viewIn, paint, plain, threads,
   return out;
 }
 
-/* The rendering with the close-up at its side. The cover views move left, the close-up goes under the JR & Co. mark.
-   Everything stays inside the middle SHEET_BAND of the page, so the customer's page can use that part at full size and
-   put How it's made under it. */
-export const SHEET_BAND = 850 / 1024;
-export function sheetWithCloseup(proof, overlay, close) {
-  const W = proof.width, H = proof.height, u = W / 1536, d = proof.getContext("2d").getImageData(0, 0, W, H).data;
-  // the JR & Co. mark is the only black in the page's own artwork: find it, so it keeps its corner
-  let mk = null;
-  if (overlay) {
-    const c = canvasOf(W, H), x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(overlay, 0, 0, W, H); const o = x.getImageData(0, 0, W, H).data; c.width = c.height = 0;
-    const near = Math.round(5 * u), h0 = Math.round(H * 0.2), dark = new Uint8Array(W * h0), st = []; let x0 = W, y0 = H, x1 = -1, y1 = -1;
-    for (let i = 0; i < dark.length; i++) if (i % W > W * 0.6 && o[i * 4 + 3] > 200 && o[i * 4] + o[i * 4 + 1] + o[i * 4 + 2] < 120) dark[i] = 1;
-    const first = dark.indexOf(1); if (first >= 0) { dark[first] = 0; st.push(first); }   // from its top, everything joined to it (the zipper pouch has a black zipper just below)
-    while (st.length) { const i = st.pop(), px = i % W, py = (i / W) | 0; if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py;
-      for (let dy = -near; dy <= near; dy++) for (let dx = -near; dx <= near; dx++) { const X = px + dx, Y = py + dy; if (X < 0 || Y < 0 || X >= W || Y >= h0) continue; const n = Y * W + X; if (dark[n]) { dark[n] = 0; st.push(n); } } }
-    if (x1 > x0) mk = { x: x0 - 2, y: y0 - 2, w: x1 - x0 + 5, h: y1 - y0 + 5 };
+/* Where the close-up goes: the empty space beside the cover views. The views are never moved or resized for it, so a
+   circle patch page lines up with every other design. */
+/**
+ * @param {HTMLCanvasElement} pic  the rendering
+ * @param {object} at  { boxW, boxH, x, y, w, h }: the page (or screen area) and where the rendering sits in it
+ * @returns {{x, y, s, label}|null}  the picture's top left corner and size; its label sits in the `label` pixels above it
+ */
+export function closeupSpot(pic, { boxW, boxH, x, y, w, h }) {
+  const g = Math.max(1, boxW / 400), W = Math.floor(boxW / g), H = Math.floor(boxH / g), c = canvasOf(W, H), q = c.getContext("2d", { willReadFrequently: true });
+  q.fillStyle = "#fff"; q.fillRect(0, 0, W, H); q.imageSmoothingQuality = "high"; q.drawImage(pic, x / g, y / g, w / g, h / g);
+  const d = q.getImageData(0, 0, W, H).data, sum = new Int32Array((W + 1) * (H + 1)); c.width = c.height = 0;
+  for (let j = 0; j < H; j++) { let row = 0; for (let i = 0; i < W; i++) { const k = (j * W + i) * 4; if (d[k] + d[k + 1] + d[k + 2] < 744) row++; sum[(j + 1) * (W + 1) + i + 1] = sum[j * (W + 1) + i + 1] + row; } }
+  const inked = (x0, y0, x1, y1) => sum[y1 * (W + 1) + x1] - sum[y0 * (W + 1) + x1] - sum[y1 * (W + 1) + x0] + sum[y0 * (W + 1) + x0];
+  const u = w / 1536 / g, label = 26 * u, pad = Math.max(1, Math.round(12 * u)), edge = Math.max(1, Math.round(22 * u)), want = (y + h * 0.42) / g;
+  for (let s = 212 * u; s >= 118 * u; s -= 8 * u) {   // the biggest that fits, as far right as it goes, about level with the middle of the cover
+    const sw = Math.ceil(s), sh = Math.ceil(s + label); let best = null;
+    for (let i = W - edge - sw; i >= Math.max(W * 0.5, W - edge - sw - 130 * u); i -= 2) {
+      for (let j = edge; j + sh <= H - edge; j += 2) if (!inked(Math.max(0, i - pad), Math.max(0, j - pad), Math.min(W, i + sw + pad), Math.min(H, j + sh + pad))) { const off = Math.abs(j + sh / 2 - want); if (!best || off < best.off) best = { off, i, j }; }
+      if (best) return { x: best.i * g, y: (best.j + label) * g, s: s * g, label: label * g };
+    }
   }
-  const inMark = (x, y) => mk && x >= mk.x && x < mk.x + mk.w && y >= mk.y && y < mk.y + mk.h;
-  let a = W, b = H, e = -1, f = -1;
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 4; if (d[i] + d[i + 1] + d[i + 2] < 738 && !inMark(x, y)) { if (x < a) a = x; if (x > e) e = x; if (y < b) b = y; if (y > f) f = y; } }
-  if (e < 0) return proof;
-  const views = canvasOf(e - a + 1, f - b + 1), v = views.getContext("2d"); v.drawImage(proof, -a, -b);
-  if (mk) { v.fillStyle = "#fff"; v.fillRect(mk.x - a, mk.y - b, mk.w, mk.h); }
-  const c = canvasOf(W, H), x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, W, H); x.imageSmoothingQuality = "high";
-  const side = Math.round(372 * u), pad = 40 * u, gap = 34 * u, bandH = H * SHEET_BAND, top = (H - bandH) / 2, room = W - pad * 2 - gap - side;
-  const s = Math.min(1, room / views.width, (bandH - 24 * u) / views.height), vw = views.width * s, vh = views.height * s;
-  x.drawImage(views, pad + (room - vw) / 2, top + (bandH - vh) / 2, vw, vh);
-  const cx = W - pad - side, cy = Math.round(top + (bandH - side) / 2 + 40 * u);
-  if (mk) { const mh = 104 * u, mw = (mh * mk.w) / mk.h; x.drawImage(proof, mk.x, mk.y, mk.w, mk.h, W - pad - mw, top + 14 * u, mw, mh); }
-  x.fillStyle = "#b3b3b3"; x.font = `700 ${Math.round(22 * u)}px Arial, Helvetica, sans-serif`; x.textAlign = "center"; x.textBaseline = "alphabetic"; x.fillText("ENGRAVED PATCH", cx + side / 2, cy - 16 * u);
-  x.save(); x.beginPath(); x.roundRect(cx, cy, side, side, 14 * u); x.clip(); x.drawImage(close, cx, cy, side, side); x.restore();
-  views.width = views.height = 0;
-  return c;
+  return null;
+}
+/** Draws the close-up and its label at a spot from closeupSpot. */
+export function drawCloseup(x, close, { x: X, y: Y, s, label }) {
+  let src = close, n = close.width;   // halved until it's close to its size, so the engraving stays crisp
+  while (n / 2 >= s) { n = Math.round(n / 2); const c = canvasOf(n, n), q = c.getContext("2d"); q.imageSmoothingQuality = "high"; q.drawImage(src, 0, 0, n, n); src = c; }
+  x.save(); x.fillStyle = "#b3b3b3"; x.font = `700 ${Math.max(7, Math.round(label * 0.64))}px Arial, Helvetica, sans-serif`; x.textAlign = "center"; x.textBaseline = "alphabetic"; x.fillText("ENGRAVED PATCH", X + s / 2, Y - label * 0.3);
+  x.beginPath(); x.roundRect(X, Y, s, s, s * 0.04); x.clip(); x.imageSmoothingQuality = "high"; x.drawImage(src, X, Y, s, s); x.restore();
 }

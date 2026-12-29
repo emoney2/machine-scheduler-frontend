@@ -25,7 +25,7 @@ import { useMyDmcChart } from "./headcoverStudio/NumberThreads";
 import NpColorPick, { ThreadPickSheet } from "./headcoverStudio/NpColorPick";
 import EngraveEditor from "./headcoverStudio/EngraveEditor";
 import { hasEdits } from "./headcoverStudio/engrave";
-import { SHEET_BAND } from "./headcoverStudio/patchCloseup";
+import { closeupSpot, drawCloseup } from "./headcoverStudio/patchCloseup";
 import { splitLogo, canvasFile } from "./headcoverStudio/splitLogo";
 import DmcChartModal from "./headcoverStudio/DmcChartModal";
 import NeedlepointLogoEditor, { toHeadcoverGrid, stitchedPng, chartPng } from "./headcoverStudio/NeedlepointLogoEditor";
@@ -124,8 +124,33 @@ function sharpCopy(src, W, H) {
   }
   return out;
 }
-function StageView({ canvas, className }) {
+const CLOSE_PX = 700;   // the circle patch close-up's own size, before it's fitted beside the rendering
+function StageView({ canvas, className, closeup }) {
   const ref = useRef(null);
+  const [close, setClose] = useState(null);
+  useEffect(() => {   // Circle Patch: the engraving up close, drawn once the cover is up
+    let gone = false; setClose(null);
+    if (!closeup || !canvas) return undefined;
+    const t = setTimeout(() => { closeup().then((c) => { if (!gone) setClose(c || null); }).catch(() => {}); }, 60);
+    return () => { gone = true; clearTimeout(t); };
+  }, [canvas]);
+  useEffect(() => {   // laid over the empty space beside the cover: the cover itself stays where it is
+    const el = ref.current; if (!el || !close || !canvas || !canvas.width) return undefined;
+    const c = document.createElement("canvas"); c.className = "stage-closeup"; el.appendChild(c); let raf = 0;
+    const place = () => {
+      const bw = el.clientWidth, bh = el.clientHeight; if (!bw || !bh || !canvas.width) return;
+      const dpr = Math.min(3, window.devicePixelRatio || 1), k = Math.min(bw / canvas.width, bh / canvas.height, 1), w = canvas.width * k, h = canvas.height * k;
+      const spot = closeupSpot(canvas, { boxW: bw, boxH: bh, x: (bw - w) / 2, y: (bh - h) / 2, w, h });
+      c.style.display = spot ? "block" : "none"; if (!spot) return;
+      const top = spot.label, W = Math.ceil(spot.s), H = Math.ceil(spot.s + top);
+      c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); c.style.cssText = `position:absolute;display:block;left:${spot.x}px;top:${spot.y - top}px;width:${W}px;height:${H}px;max-width:none;max-height:none`;
+      const x = c.getContext("2d"); x.scale(dpr, dpr); drawCloseup(x, close, { x: 0, y: top, s: spot.s, label: top });
+    };
+    place();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(place); }) : null;
+    if (ro) ro.observe(el);
+    return () => { if (ro) ro.disconnect(); cancelAnimationFrame(raf); if (c.parentNode === el) el.removeChild(c); c.width = c.height = 0; };
+  }, [close, canvas]);
   useEffect(() => {
     const el = ref.current;
     if (!el || !canvas || !canvas.width) return undefined;
@@ -155,7 +180,7 @@ function StageView({ canvas, className }) {
       canvas.style.width = canvas.style.height = "";
     };
   }, [canvas]);
-  return <div ref={ref} className={className} />;
+  return <div ref={ref} className={className} style={closeup ? { position: "relative" } : undefined} />;
 }
 
 /** Copies a canvas so the same image can be shown in two places (e.g. card + lightbox). */
@@ -311,7 +336,7 @@ function NpStage({ canvas, art }) {
 }
 
 /** Swipe-through of the session's designs, one per page. */
-function Carousel({ designs, idx, setIdx, flat, children, artOf }) {
+function Carousel({ designs, idx, setIdx, flat, children, artOf, closeOf }) {
   const [dx, setDx] = useState(0);
   const drag = useRef(null);
   const n = designs.length;
@@ -334,7 +359,7 @@ function Carousel({ designs, idx, setIdx, flat, children, artOf }) {
               {Math.abs(i - idx) <= 1 && (d.canvas
                 ? (d.spec && d.spec.custom && d.spec.custom.np
                   ? <NpStage canvas={d.canvas} art={artOf ? artOf(d) : null} />
-                  : <StageView canvas={flat && d.flat ? d.flat : d.canvas} className="stage" />)
+                  : <StageView canvas={flat && d.flat ? d.flat : d.canvas} className="stage" closeup={closeOf && !flat && d.spec && d.spec.kind === "patch" ? () => closeOf(d) : undefined} />)
                 : <div className="stage pending">{d.parked ? "" : "Rendering…"}</div>)}
             </div>
           ))}
@@ -609,7 +634,7 @@ const tvImg = (src) => {
   if (TV_IMGS.size > 300) TV_IMGS.delete(TV_IMGS.keys().next().value);
   return p;
 };
-async function tvFrame(page, designs, idx, club) {
+async function tvFrame(page, designs, idx, club, close) {
   const W = 1920, H = 1080, c = document.createElement("canvas");
   c.width = W; c.height = H;
   const x = c.getContext("2d");
@@ -637,7 +662,12 @@ async function tvFrame(page, designs, idx, club) {
   // the design, big, on white
   const MX = 40, MY = 92, MW = 1440, MH = H - MY - 36;
   x.fillStyle = "#fff"; rr(MX, MY, MW, MH, 18); x.fill();
-  x.save(); rr(MX, MY, MW, MH, 18); x.clip(); fit(page, MX + 20, MY + 16, MW - 40, MH - 32); x.restore();
+  x.save(); rr(MX, MY, MW, MH, 18); x.clip(); fit(page, MX + 20, MY + 16, MW - 40, MH - 32);
+  if (close) {   // Circle Patch: the engraving up close, in the space beside the cover
+    const k = Math.min((MW - 40) / page.width, (MH - 32) / page.height), w = page.width * k, h = page.height * k, spot = closeupSpot(page, { boxW: MW, boxH: MH, x: (MW - w) / 2, y: (MH - h) / 2, w, h });
+    if (spot) drawCloseup(x, close, { ...spot, x: spot.x + MX, y: spot.y + MY });
+  }
+  x.restore();
   // every design down the right, the one on screen outlined in gold
   const CX = MX + MW + 28, CW = W - CX - 40, cols = 2, gap = 14, cw = (CW - gap) / cols, ch = 150, lh = 26, rows = Math.max(1, Math.floor((MH + gap) / (ch + lh + gap)));
   const per = rows * cols, start = designs.length <= per ? 0 : Math.max(0, Math.min(designs.length - per, idx - Math.floor(per / 2)));
@@ -1583,7 +1613,8 @@ function HeadcoverStudioInner() {
           const next = !tvSentKeys.current.has(show.key) ? show : want.jobs.find((j) => !tvSentKeys.current.has(j.key));
           if (!next) break;
           const isShow = next === show;
-          const frame = await tvFrame(tvPageOf(next.d), designs, next.i, club.trim()).catch(() => null);
+          const close = next.d.spec.kind === "patch" && tvPageOf(next.d) === next.d.canvas ? await S.patchPicture(next.d.spec, CLOSE_PX).catch(() => null) : null;
+          const frame = await tvFrame(tvPageOf(next.d), designs, next.i, club.trim(), close).catch(() => null);
           const blob = frame && await new Promise((res) => frame.toBlob(res, "image/jpeg", 0.88));
           if (!blob) { tvSentKeys.current.add(next.key); continue; }
           const fd = new FormData();
@@ -3360,8 +3391,13 @@ function HeadcoverStudioInner() {
     if (d.spec.pageView === "flat" && d.flat) {   // this design goes to the customer as its flat layout instead of the 3D proof
       const f = d.flat, k = Math.min((W - 120) / f.width, (H - band - 40) / f.height), fw = f.width * k, fh = f.height * k;
       g.drawImage(f, (W - fw) / 2, 20 + (H - band - 40 - fh) / 2, fw, fh);
-    } else if (d.spec.kind === "patch") g.drawImage(d.canvas, 0, (H - H * SHEET_BAND) / 2, W, H * SHEET_BAND, 0, 0, W, H * SHEET_BAND);   // laid out with room for the strip already (the close-up is at its side)
-    else { const k = (H - band) / H, pw = W * k; g.drawImage(d.canvas, (W - pw) / 2, 0, pw, H - band); }
+    } else {
+      const k = (H - band) / H, pw = W * k, x0 = (W - pw) / 2; g.drawImage(d.canvas, x0, 0, pw, H - band);
+      if (d.spec.kind === "patch") {   // the engraving up close, in the empty space beside the views
+        const close = await S.patchPicture(d.spec, CLOSE_PX).catch(() => null), spot = close && closeupSpot(d.canvas, { boxW: W, boxH: H - band, x: x0, y: 0, w: pw, h: H - band });
+        if (spot) drawCloseup(g, close, spot);
+      }
+    }
     const sc = W / 1536;
     let logo = null;   // the logo as it sits on this design, for the strip's Logo row
     try {
@@ -3961,7 +3997,7 @@ function HeadcoverStudioInner() {
   );
   const emptyEl = <div className="empty-state"><div className="big">Every design is deleted.</div><button className="on" onClick={() => buildBatch({ next: true })}>Create new ones</button></div>;
   const carouselEl = (
-                <Carousel designs={designs} idx={idx} setIdx={(i) => { setIdx(i); setPickRole(null); }} flat={flatView} artOf={npArtOf}>
+                <Carousel designs={designs} idx={idx} setIdx={(i) => { setIdx(i); setPickRole(null); }} flat={flatView} artOf={npArtOf} closeOf={(d) => S.patchPicture(d.spec, CLOSE_PX)}>
                   {cur?.locked && <div className="lockbadge">🔒 Locked</div>}
                   {customBusy && view === "review" && <div className="npbusy">{customBusy}</div>}
                   {cur?.spec?.custom?.np && (

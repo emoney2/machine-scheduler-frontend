@@ -15,7 +15,7 @@
 import { outlines, patchDxfs } from "./dxf";
 import { patchLightBurn } from "./lightburn";
 import { logoSig, sameLogo, splitAreas, engraveMask, burnOf, isBlob, gapOf } from "./engrave";
-import { patchCloseup, sheetWithCloseup } from "./patchCloseup";
+import { patchCloseup } from "./patchCloseup";
 import { makeLogoLayout, AUTO_PRODUCTS, isAutoId } from "./logoLayout";
 import { oilPaintAsync, OIL_DEFAULT } from "./oilpaint";
 
@@ -678,7 +678,7 @@ export function camoTextFits(text) { return camoLines(text).every((l) => l.lengt
    changes how that kind of design looks: bump the kind's number (or DRAW_VER for a change to every design) with any
    change to its drawing code or its templates. Anything else (a fix elsewhere in the Studio) leaves them as they are. */
 export const DRAW_VER = 1;
-export const KIND_DRAW_VER = { riveted: 2, number: 3, camotext: 2, pattern: 2, patch: 2, diagonal: 4, custom: 2, zigzag: 2, flag: 4 };   // patch 2: one burn colour with breaks where colours touch, and the close-up (Dec 29); custom 2: main + secondary logo designs on every product (Dec 11); flag 2: drawn from the sewn base files, red stripe centered; flag 4: mallet stripes re-spaced, red edges run full length (Dec 28)
+export const KIND_DRAW_VER = { riveted: 2, number: 3, camotext: 2, pattern: 2, patch: 3, diagonal: 4, custom: 2, zigzag: 2, flag: 4 };   // patch 3: one burn colour with breaks where colours touch, a small close-up beside the unmoved views (Dec 29); custom 2: main + secondary logo designs on every product (Dec 11); flag 2: drawn from the sewn base files, red stripe centered; flag 4: mallet stripes re-spaced, red edges run full length (Dec 28)
 export const drawVerOf = (kind) => `${DRAW_VER}.${KIND_DRAW_VER[kind] || 1}`;
 /* Pinstripe as it's really sewn (River Club, Oakmont, Georgia Tech): lines 12 mm (0.47") apart with one down the middle
    of each panel. Designs saved before Dec 27 carry their own { gap: 0.4 } and no center, and keep drawing that way, so
@@ -2141,9 +2141,15 @@ export function createStudio({ materials, furs, templates, proofs }) {
     ctx.drawImage(B.warp ? warpPatch(L, B) : L, 0, 0);
   }
   // the patch up close, to see the engraving (patchCloseup.js): P as drawPatch takes it, body = the leather under it
-  const closeCache = new Map();
+  const closeCache = new Map();   // the last few, so a page, the screen and the TV share one drawing
+  function closeupCached(T, P, body, size, tag) {
+    const key = JSON.stringify([body.id || body.hex, P.bottom.id || P.bottom.hex, P.top.id || P.top.hex, { ...P, bottom: 0, top: 0 }, (T._lo || T).patch.r, CLUB_NAME, LOGO.ver, LOGO.map, size, tag]), hit = closeCache.get(key);
+    const c = hit && hit.logo === LOGO.canvas ? hit.c : closeupOf(T, P, body, size);
+    closeCache.delete(key); closeCache.set(key, { logo: LOGO.canvas, c }); if (closeCache.size > 6) closeCache.delete(closeCache.keys().next().value);
+    return c;
+  }
   function closeupOf(T, P, body, size) {
-    const B = (T._lo || T).patch, real = (B.r * (P.size || 1) * PATCH_REAL) / ((T._lo || T).pxPerInch || 60), topR = real * (1 - (P.ring == null ? 0.18 : P.ring)), viewIn = real * 2 * 1.16;
+    const B = (T._lo || T).patch, real = (B.r * (P.size || 1) * PATCH_REAL) / ((T._lo || T).pxPerInch || 60), topR = real * (1 - (P.ring == null ? 0.18 : P.ring)), viewIn = real * 2 * (size > 1000 ? 1.16 : 1.07);   // beside the rendering: cropped close, so the engraving is as big as it can be
     const rgbOf = (hex, m) => (hex ? hexToRgb(hex) : hexToRgb(tonalThread(m.rgb)));
     const fill = (m) => (x) => { x.fillStyle = matStyle(x, m, size / viewIn); x.fillRect(0, 0, size, size); };
     return patchCloseup({ size, baseR: real, topR, viewIn, paint: { body: fill(body), base: fill(P.bottom), top: fill(P.top) }, plain: { body: !!body.solid, base: !!P.bottom.solid, top: !!P.top.solid },
@@ -3645,7 +3651,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const map = own ? mergeMaps(LOGO.map, own) : null;
     ACTIVE = map ? { map, canvas: recolor(map) } : null;
     STROKE = spec.logoStroke && spec.logoStroke.width > 0 ? spec.logoStroke : null; PATCHBG = spec.logoPatch || null; PPI = T.pxPerInch || 60;
-    let flat, close = null;
+    let flat;
     let logoscatter = null;
     if (spec.kind === "logoscatter") {   // the extra logos, read once each
       const cfg = { ...SCATTER_DEFAULT, ...(spec.scatter || {}) };
@@ -3654,13 +3660,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       logoscatter = { cfg, extras };
     }
     PXK = (T.pxPerInch || 60) / 60;
-    try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, logoAt, logoBack: !!spec.logoBack, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, diagonal, zigzag, stockPrint, number, backMat, colorblock, perf, plate, logoscatter, noLogo: !!logoscatter, handles: handleRole && handleRole.mat });
-      if (patch && P && T.patch && !flatDpi) {   // drawn while this design's own logo is in place; the same patch on another product is the same close-up
-        const key = JSON.stringify([r.slice(0, 3).map((m) => m.id || m.hex), { ...patch, bottom: 0, top: 0 }, (T.patch.r || 0), CLUB_NAME, LOGO.ver, spec.altLogo ? spec.altLogo.id : 0, LOGO.map, map]), hit = closeCache.get(key);
-        close = hit && hit.logo === LOGO.canvas ? hit.c : closeupOf(T, patch, r[0], 760);
-        closeCache.delete(key); closeCache.set(key, { logo: LOGO.canvas, c: close });
-        if (closeCache.size > 4) closeCache.delete(closeCache.keys().next().value);
-      } }
+    try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, logoAt, logoBack: !!spec.logoBack, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, diagonal, zigzag, stockPrint, number, backMat, colorblock, perf, plate, logoscatter, noLogo: !!logoscatter, handles: handleRole && handleRole.mat }); }
     finally { ACTIVE = null; STROKE = null; PATCHBG = null; PXK = 1; if (mainLogo) Object.assign(LOGO, mainLogo); }
     if (flatDpi) return { flat, dpi: T.pxPerInch };
     const whole = !!(logoscatter || pattern || diagonal || zigzag);
@@ -3675,7 +3675,6 @@ export function createStudio({ materials, furs, templates, proofs }) {
       finally { PXK = 1; if (mainLogo) Object.assign(LOGO, mainLogo); }
     }
     const canvas = P ? renderProof(P, flat, fur, handleRole && handleRole.mat, furMaskOf(T, flat), null, whole && !bare, bare) : flat;
-    if (close) { const sheet = sheetWithCloseup(canvas, P.overlayImg, close); if (sheet !== canvas) { freeCanvas(canvas); if (bare) freeCanvas(bare); return { flat, canvas: sheet, proof: sheet }; } }
     if (bare) bare.width = bare.height = 0;   // all-over marks (and stripes) run over the top too
     return { flat, canvas, proof: canvas };
   }
@@ -3991,7 +3990,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       const ink = outlines(all, W, W, ppi, (l) => (isLogo(l) ? Math.min(0.0065, (l.length / ppi) * 0.009) : 0.0008));
       return { ...patchDxfs(ink, top, base), ...patchLightBurn(ink, top), topIn: top, baseIn: base };
     },
-    /** Circle Patch: the patch close-up on its own, big, to send a customer. */
+    /** Circle Patch: the patch close-up on its own (big, to send a customer; small, for beside the rendering). Shared: don't change the canvas. */
     async patchPicture(spec, size = 2000) {
       const T = templates.find((t) => t.id === spec.tpl); if (!T || !T.patch || spec.kind !== "patch") return null;
       const r = spec.roles.map((x) => x.mat); await Promise.all([loadTemplateAssets(T), ensureTiles(r)]);
@@ -4000,7 +3999,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
         if (alt) Object.assign(LOGO, alt);
         const own = spec.logoColors && spec.logoColors.length ? mergeMaps(LOGO.map, spec.logoColors) : null;
         ACTIVE = own ? { map: own, canvas: recolor(own) } : null;
-        return closeupOf(T, { ...PATCH_DEFAULT, ...(spec.patch || {}), bottom: r[1], top: r[2], engrave: (spec.patch && spec.patch.engrave) || burnColor(r[2] && r[2].rgb) }, r[0], size);
+        return closeupCached(T, { ...PATCH_DEFAULT, ...(spec.patch || {}), bottom: r[1], top: r[2], engrave: (spec.patch && spec.patch.engrave) || burnColor(r[2] && r[2].rgb) }, r[0], size, [spec.altLogo ? spec.altLogo.id : 0, spec.logoColors || 0]);
       } finally { ACTIVE = null; if (main) Object.assign(LOGO, main); }
     },
     /** For Edit engraving: the logo's areas on this circle patch design, the logo itself, and its width in inches. */
