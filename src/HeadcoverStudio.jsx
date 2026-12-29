@@ -3150,6 +3150,21 @@ function HeadcoverStudioInner() {
   const notifyCancel = useRef(false);   // "Don't email" while the email waits on pictures: it saves, but doesn't email
   // the email waiting in the background (shown in the top bar) once the box has closed: { club, n, waiting }
   const [mailQ, setMailQ] = useState(null);
+  /* Waits until one save is up, whichever Studio tab sent it (the tabs share the upload queue): it's up once it has left
+     the queue. Returns its design number, or null when it didn't get there. It used to wait for "any save finished in
+     this tab", so with two tabs open Willow Point's email waited for, and was logged under, TPC Louisiana's save. */
+  const saveLanded = async (job, stop) => {
+    if (!job || !job.id) return null;
+    let no = job.designNo || "";
+    for (const end = Date.now() + 10 * 60 * 1000; Date.now() < end;) {
+      if (stop && stop()) return no;
+      const j = (await listJobs()).find((x) => x.id === job.id);
+      if (!j) return no;
+      if (j.designNo) no = j.designNo;   // saved offline: the number comes on the way up
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+    return null;
+  };
   const sendNotify = async () => {
     const n = notify;
     const ids = n.people.filter((x) => x.checked).map((x) => x.id);
@@ -3162,19 +3177,17 @@ function HeadcoverStudioInner() {
     if (kind === "changes") setClubAsk(null);
     setMailQ({ club: n.club.name, n: ids.length, waiting: "Saving" });
     const done = (msg, ms) => { setMailQ(null); showToast(msg, null, null, ms || 9000); };
-    const until = async (ok, ms) => { const end = Date.now() + ms; while (!(await ok()) && Date.now() < end) await new Promise((r) => setTimeout(r, 2000)); return ok(); };
     const needSave = kind === "new" || !askSaved.current;
     let savedNo = designNo || "";
     if (needSave) {
       askSaved.current = false;
-      lastSavedNo.current = null;
       showToast(`Saving for ${n.club.name}. Keep working: the email goes out once it's in their portal. Keep this tab open.`, null, null, 8000);
-      saveToFolder();
-      if (!(await until(() => (askSaved.current && lastSavedNo.current) || notifyCancel.current, 10 * 60 * 1000))) {
+      const no = await saveLanded(await saveToFolder(), () => notifyCancel.current);
+      if (no === null) {
         return done(`The save for ${n.club.name} didn't finish, so no email went out. Check the save, then try again.`);
       }
+      savedNo = no || savedNo;   // this save's own number, whatever else is saving
     }
-    if (lastSavedNo.current) savedNo = lastSavedNo.current;   // this save's number, kept even if another session saves next
     // the email goes once every one of this club's portal pictures is drawn and up, so a club never opens the email
     // to half their designs; the top bar shows how many are left
     const mine = (j) => j.type === "pictures" && (j.club || "").trim().toLowerCase() === clubName.toLowerCase();
@@ -3202,7 +3215,7 @@ function HeadcoverStudioInner() {
     const n = notify;
     try {
       const r = await axios.post(`${API_ROOT}/portal/admin/notify-designs`, {
-        clubId: n.club.id, kind: n.kind, sample: true, designNo: lastSavedNo.current || designNo || "",
+        clubId: n.club.id, kind: n.kind, sample: true, designNo: designNo || lastSavedNo.current || "",
       }, { withCredentials: true });
       showToast(`Sample sent to ${r.data.sent.join(", ")}. Nothing went to ${n.club.name}.`, null, null, 7000);
     } catch (e) {
@@ -3330,8 +3343,7 @@ function HeadcoverStudioInner() {
       const until = async (ok, ms) => { const end = Date.now() + ms; while (!(await ok()) && Date.now() < end) await new Promise((r) => setTimeout(r, 2000)); return ok(); };
       if (!askSaved.current) {
         showToast(`Saving the new version for ${clubAsk.club || "them"}. The email goes out once it's in their portal. Keep this tab open.`, null, null, 12000);
-        saveToFolder();
-        if (!(await until(() => askSaved.current, 10 * 60 * 1000))) {
+        if ((await saveLanded(await saveToFolder())) === null) {
           setClubAsk((c) => ({ ...c, sending: false }));
           return showToast("The save didn't finish, so no email went out. Check the save, then press Done again.");
         }
@@ -3976,6 +3988,7 @@ function HeadcoverStudioInner() {
       refreshOutbox();
       runOutbox();
       drawProductPictures(list, letters, token, name).catch((e) => console.warn("[HeadcoverStudio] product pictures", e));
+      return { id: job.id, designNo: job.designNo };   // so an email can wait for this very save (saveLanded)
     } catch (e) {
       setSave((v) => ({ ...(v || {}), state: "error", error: e?.message || String(e) }));
     }
