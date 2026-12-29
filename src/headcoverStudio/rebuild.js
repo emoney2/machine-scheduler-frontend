@@ -3,6 +3,7 @@
 import { loadStudioData, createStudio, canvasToBlob, pngWithDpi, isFairwayBarrel } from "./engine";
 import { studioDataBase } from "./dataBase";
 import { unpackSpec, packSpec } from "./sessions";
+import { fileMaterials } from "./artMaterials";
 import { API_ROOT } from "../apiRoot";
 import { matchInventory } from "./inventory";
 
@@ -167,6 +168,7 @@ export async function orderInfoFromSession(session, lines, designNo) {
     if (!spec) { missing.push(`${line.letter} ${line.product}`); continue; }
     const fur = (recipe.furId && S.furs.find((f) => f.id === recipe.furId)) || S.furs.find((f) => f.name === "Light Grey") || S.furs[0] || null;
     const seen = new Set(), materials = [];
+    fileMaterials(spec).forEach(({ category, colorName, name, part }) => materials.push({ category, colorName, name, part }));   // custom art: the leathers its file names
     if (!(spec.kind === "custom" && !(spec.custom && spec.custom.leatherSet))) spec.roles.forEach((r) => {
       const m = r.mat;
       if (!m || m.line === "Printed colour" || seen.has(m.id)) return;

@@ -12,6 +12,7 @@ import { useInRouterContext, useNavigate } from "react-router-dom";
 import { NAV_LINKS } from "./navLinks";
 import { matchInventory } from "./headcoverStudio/inventory";
 import { startTvMirror } from "./headcoverStudio/tvMirror";
+import { readArtTags, matchArtMaterials, matchArtFur, fileMaterials } from "./headcoverStudio/artMaterials";
 import { saveSession, getSession, deleteSession, listSessions, newId, packSpec, unpackSpec, thumbOf } from "./headcoverStudio/sessions";
 import { pushDraft, markPushed, fetchDraft, deleteDraft, fetchCloudLists, mergeSessions, jsonToRecord } from "./headcoverStudio/cloudSessions";
 import { putJob, deleteJob, listJobs, shareToken as shareToken_, isOffline } from "./headcoverStudio/outbox";
@@ -2202,11 +2203,18 @@ function HeadcoverStudioInner() {
     const r = await S.renderSpec(spec, optsFor(spec));
     if (r) updateDesign(cur.uid, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200), outside: r.outside });
   };
+  /* the leather and fur names inside the art file (artMaterials.js), matched to the swatches and the Material Inventory */
+  const artTagsOf = async (file) => {
+    const tags = await readArtTags(file), mats = matchArtMaterials(tags, materials, invMap, inventory && inventory.materials), f = matchArtFur(tags, furs, furStock);
+    if (f) await ensureTiles([f]);
+    return { mats, furId: f && f.id !== furId ? f.id : undefined };
+  };
   const addCustomDesigns = async (product, files, title) => {
     const list = [...(files || [])]; if (!list.length) return;
     if (S.isNeedlepoint(product)) return addNeedlepointDesigns(product, list, title);
     crumb("custom art", { files: list.length, mb: Math.round(list.reduce((a, f) => a + f.size, 0) / 1e6) });
     const added = [];
+    let noLeather = 0;
     for (const [i, file] of list.entries()) {
       let prod = productFromName(file.name, S.customProducts()) || product, T = S.customTemplate(prod);
       if (!T) { showToast(`No ${productLabel(prod)} template.`); continue; }
@@ -2226,9 +2234,10 @@ function HeadcoverStudioInner() {
       }
       const base = file.name.replace(/\.[a-z0-9]{2,4}$/i, "").replace(/[_-]+/g, " ").trim();
       const name = list.length === 1 && (title || "").trim() ? title.trim() : base || "Custom art";
-      const spec = { tpl: T.id, product: prod, name, design: `${prod} · ${name}`, cw: "", kind: "custom",
+      const tag = await artTagsOf(file); if (!tag.mats.length) noLeather++;
+      const spec = { tpl: T.id, product: prod, name, design: `${prod} · ${name}`, cw: "", kind: "custom", ...(tag.furId ? { furId: tag.furId } : {}),
         roles: [{ label: "Leather", mat: S.WHITE }],
-        custom: { fileId: tmp, file: file.name, w: pv ? pv.w : 0, h: pv ? pv.h : 0, dpi: 0, fit, fit0: fit, status: "sketch", note: "", uploading: "yes" } };
+        custom: { fileId: tmp, file: file.name, w: pv ? pv.w : 0, h: pv ? pv.h : 0, dpi: 0, fit, fit0: fit, status: "sketch", note: "", uploading: "yes", ...(tag.mats.length ? { mats: tag.mats } : {}) } };
       const d = { uid: uid(), spec, orig: spec, locked: true };
       if (pv) { const r = await S.renderSpec(spec, optsFor(spec)); if (r) Object.assign(d, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200), outside: r.outside }); }
       added.push(d);
@@ -2238,8 +2247,10 @@ function HeadcoverStudioInner() {
     setCustomBusy(null);
     if (!added.length) return;
     setView("review"); setCustomOpen(false); setPickRole(null); setEditing(added.length === 1);
-    showToast(added.length === 1 ? `Added ${specLabel(added[0].spec)} · ${added[0].spec.name}. Check the fit in Edit. The art keeps uploading in the background.`
-      : `Added ${added.length} custom designs. The art keeps uploading in the background.`);
+    const lack = !noLeather ? "" : noLeather === added.length ? ` No leather name in ${added.length === 1 ? "this file" : "these files"}: pick it in Edit so the order fills in.`
+      : ` ${noLeather} of them have no leather name: pick it in Edit so the order fills in.`;
+    showToast((added.length === 1 ? `Added ${specLabel(added[0].spec)} · ${added[0].spec.name}. Check the fit in Edit. The art keeps uploading in the background.`
+      : `Added ${added.length} custom designs. The art keeps uploading in the background.`) + lack);
   };
   const setCustom = (patch) => cur && liveSpec({ ...cur.spec, custom: { ...cur.spec.custom, ...patch } });
   const setCustomFit = (patch) => cur && setCustom({ fit: { ...cur.spec.custom.fit, ...patch } });
@@ -2252,7 +2263,8 @@ function HeadcoverStudioInner() {
       const pv = await artPreview(file), tmp = `tmp-${uid()}`;
       if (pv) S.setCustomArt(tmp, pv.canvas);
       const fit = pv ? await S.fitCustomArt(d0.spec.tpl, pv.canvas) : d0.spec.custom.fit;
-      const spec = { ...d0.spec, custom: { ...d0.spec.custom, fileId: pv ? tmp : d0.spec.custom.fileId, file: file.name, w: pv ? pv.w : 0, h: pv ? pv.h : 0, dpi: 0, fit, fit0: fit, uploading: "yes" } };
+      const tag = await artTagsOf(file0);   // new art with its own leather or fur names brings them; without, the design keeps what it had
+      const spec = { ...d0.spec, ...(tag.furId ? { furId: tag.furId } : {}), custom: { ...d0.spec.custom, fileId: pv ? tmp : d0.spec.custom.fileId, file: file.name, w: pv ? pv.w : 0, h: pv ? pv.h : 0, dpi: 0, fit, fit0: fit, uploading: "yes", ...(tag.mats.length ? { mats: tag.mats, leatherSet: undefined } : {}) } };
       updateDesign(d0.uid, { spec, locked: true });
       if (pv) { const r = await S.renderSpec(spec, optsFor(spec)); if (r) updateDesign(d0.uid, { canvas: r.canvas, flat: r.flat, thumb: thumbOf(r.canvas, 200), outside: r.outside }); }
       queueArtUpload(d0.uid, file, !pv);
@@ -3406,7 +3418,7 @@ function HeadcoverStudioInner() {
   const furInvName = (f) => (f && (f.inventoryName || (furStock && furStock[f.id]))) || (f ? `${f.name} Fur` : "");
   const designTitle = (spec) => String(spec.design || "").replace(new RegExp(`^${String(spec.product).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*·\\s*`), "");   // "Driver · Camo Text" -> "Camo Text"
   const designMaterials = (spec) => {
-    if (spec.kind === "custom" && !(spec.custom && spec.custom.leatherSet)) return [];   // custom art: no leather claimed unless picked in Edit
+    if (spec.kind === "custom" && !(spec.custom && spec.custom.leatherSet)) return fileMaterials(spec).map(({ category, colorName, name, part }) => ({ category, colorName, name, part }));   // custom art: the leathers its file names, or the one picked in Edit
     const seen = new Set(), out = [];
     spec.roles.forEach((r) => {
       const m = r.mat;
@@ -4134,6 +4146,9 @@ function HeadcoverStudioInner() {
                       {cur.letter && orders[cur.letter] ? <span className="dstat ordered">Ordered #{orders[cur.letter]}</span>
                         : cur.locked ? <span className="dstat approved">Approved</span> : <span className="dstat">Concept</span>}</div>
                     <div className="chips">
+                      {cur.spec.kind === "custom" && !cur.spec.custom?.leatherSet && !S.isNeedlepoint(cur.spec.product) && (fileMaterials(cur.spec).length
+                        ? fileMaterials(cur.spec).map((m, k) => <span key={"f" + k} className="mchip" title={`${m.category} ${m.colorName}, read from the art file${m.name ? ` · inventory: ${m.name}` : ""}`}><span className="dot" style={{ background: m.hex || "#cfcabf" }} />{m.colorName} {m.category}</span>)
+                        : <span className="mchip" style={{ color: "#b3261e" }} title="The order form can't fill in the material until a leather is picked in Edit">No leather set</span>)}
                       {(cur.spec.kind === "custom" && !cur.spec.custom?.leatherSet ? [] : cur.spec.roles).map((r, k) => (
                         <span key={k} className="mchip" title={`${r.label}: ${r.mat.name} · ${r.mat.line}`}><span className="dot" style={tileBg(r.mat)} />{r.mat.name}</span>
                       ))}
@@ -4189,7 +4204,9 @@ function HeadcoverStudioInner() {
                     <div className={"role" + (pickRole === k ? " on" : "")} onClick={() => setPickRole(pickRole === k ? null : k)} data-role={k}>
                       <span className="sw" style={tileBg(r.mat)} />
                       {cur.spec.kind === "custom" && !cur.spec.custom?.leatherSet
-                        ? <span className="rl"><span className="small">{r.label} (optional)</span><br /><b>Not set</b> <span className="small">pick one to list it on the page</span></span>
+                        ? (fileMaterials(cur.spec).length
+                          ? <span className="rl"><span className="small">{r.label} · from the art file</span><br /><b>{fileMaterials(cur.spec).map((m) => m.colorName).join(", ")}</b> <span className="small">{[...new Set(fileMaterials(cur.spec).map((m) => m.category))].join(", ")}</span></span>
+                          : <span className="rl"><span className="small">{r.label}</span><br /><b style={{ color: "#b3261e" }}>Not set</b> <span className="small">pick one so the order fills in</span></span>)
                         : <span className="rl"><span className="small">{r.label}</span><br /><b>{r.mat.name}</b> <span className="small">{r.mat.line}</span></span>}
                       <span className="chev">{pickRole === k ? "▾" : "▸"}</span>
                     </div>

@@ -1,6 +1,7 @@
 /* "How it's made": a short strip under each proof page so a customer reading the PDF on their own can tell how
    the cover is built - which leathers, what is pieced, stitched, embroidered, printed, punched or engraved.
    howItsMade(spec, fur) -> [{ title, line, sub, dots: [hex], icon }]; drawHowMade(ctx, items, x, y, w) draws it. */
+import { fileMaterials } from "./artMaterials";
 
 const matsOf = (spec, re) => (spec.roles || []).filter((r) => r.mat && re.test(r.label || "")).map((r) => r.mat);
 const uniq = (ms) => { const seen = new Set(); return ms.filter((m) => m && !seen.has(m.id || m.hex) && seen.add(m.id || m.hex)); };
@@ -113,6 +114,7 @@ export function howItsMade(spec, fur, extra = {}) {
       if (extra.shape === "addon") push({ title: "Custom shape", line: "Add-on pieces sewn into the seam", sub: "they stand off the cover" });
       else if (extra.shape === "custom") push({ title: "Custom pattern", line: "Cut to a custom shape" });
       else if (spec.custom && spec.custom.leatherSet) push(leatherRow("Leather", all));
+      else if (fileMaterials(spec).length) push(leatherRow("Leather", fileMaterials(spec).map((m) => ({ id: `${m.category}|${m.colorName}`, line: m.category, name: m.colorName, hex: m.hex || "#cfcabf" }))));
       break;
     default:
       push(leatherRow("Leather", all)); push(LOGO_EMB);
