@@ -25,7 +25,7 @@ import { useMyDmcChart } from "./headcoverStudio/NumberThreads";
 import NpColorPick, { ThreadPickSheet } from "./headcoverStudio/NpColorPick";
 import EngraveEditor from "./headcoverStudio/EngraveEditor";
 import { hasEdits } from "./headcoverStudio/engrave";
-import { closeupSpot, drawCloseup } from "./headcoverStudio/patchCloseup";
+import { drawWithCloseup } from "./headcoverStudio/patchCloseup";
 import { splitLogo, canvasFile } from "./headcoverStudio/splitLogo";
 import DmcChartModal from "./headcoverStudio/DmcChartModal";
 import NeedlepointLogoEditor, { toHeadcoverGrid, stitchedPng, chartPng } from "./headcoverStudio/NeedlepointLogoEditor";
@@ -127,30 +127,13 @@ function sharpCopy(src, W, H) {
 const CLOSE_PX = 700;   // the circle patch close-up's own size, before it's fitted beside the rendering
 function StageView({ canvas, className, closeup }) {
   const ref = useRef(null);
-  const [close, setClose] = useState(null);
-  useEffect(() => {   // Circle Patch: the engraving up close, drawn once the cover is up
-    let gone = false; setClose(null);
-    if (!closeup || !canvas) return undefined;
-    const t = setTimeout(() => { closeup().then((c) => { if (!gone) setClose(c || null); }).catch(() => {}); }, 60);
+  const patch = !!closeup, closeRef = useRef(null), redraw = useRef(null);
+  useEffect(() => {   // Circle Patch: the engraving up close, added beside the cover once it's drawn (its place is kept from the start)
+    let gone = false; closeRef.current = null;
+    if (!patch || !canvas) return undefined;
+    const t = setTimeout(() => { closeup().then((c) => { if (!gone && c) { closeRef.current = c; if (redraw.current) redraw.current(); } }).catch(() => {}); }, 60);
     return () => { gone = true; clearTimeout(t); };
-  }, [canvas]);
-  useEffect(() => {   // laid over the empty space beside the cover: the cover itself stays where it is
-    const el = ref.current; if (!el || !close || !canvas || !canvas.width) return undefined;
-    const c = document.createElement("canvas"); c.className = "stage-closeup"; el.appendChild(c); let raf = 0;
-    const place = () => {
-      const bw = el.clientWidth, bh = el.clientHeight; if (!bw || !bh || !canvas.width) return;
-      const dpr = Math.min(3, window.devicePixelRatio || 1), k = Math.min(bw / canvas.width, bh / canvas.height, 1), w = canvas.width * k, h = canvas.height * k;
-      const spot = closeupSpot(canvas, { boxW: bw, boxH: bh, x: (bw - w) / 2, y: (bh - h) / 2, w, h });
-      c.style.display = spot ? "block" : "none"; if (!spot) return;
-      const top = spot.label, W = Math.ceil(spot.s), H = Math.ceil(spot.s + top);
-      c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); c.style.cssText = `position:absolute;display:block;left:${spot.x}px;top:${spot.y - top}px;width:${W}px;height:${H}px;max-width:none;max-height:none`;
-      const x = c.getContext("2d"); x.scale(dpr, dpr); drawCloseup(x, close, { x: 0, y: top, s: spot.s, label: top });
-    };
-    place();
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(place); }) : null;
-    if (ro) ro.observe(el);
-    return () => { if (ro) ro.disconnect(); cancelAnimationFrame(raf); if (c.parentNode === el) el.removeChild(c); c.width = c.height = 0; };
-  }, [close, canvas]);
+  }, [canvas, patch]);
   useEffect(() => {
     const el = ref.current;
     if (!el || !canvas || !canvas.width) return undefined;
@@ -160,27 +143,33 @@ function StageView({ canvas, className, closeup }) {
       if (!bw || !bh) return;
       const dpr = Math.min(3, window.devicePixelRatio || 1), k = Math.min(bw / canvas.width, bh / canvas.height, 1);
       const cssW = Math.round(canvas.width * k), cssH = Math.round(canvas.height * k);
-      const W = Math.min(canvas.width, Math.round(cssW * dpr)), H = Math.min(canvas.height, Math.round(cssH * dpr)), key = `${W}x${H}`;
+      const W = Math.min(canvas.width, Math.round(cssW * dpr)), H = Math.min(canvas.height, Math.round(cssH * dpr)), key = `${W}x${H}` + (patch ? `|${bw}x${bh}|${closeRef.current ? 1 : 0}` : "");
       if (key === last) return;
       last = key;
       const c = W >= canvas.width ? null : sharpCopy(canvas, W, H);
-      const node = c || canvas;
-      node.style.width = cssW + "px"; node.style.height = cssH + "px";
+      let node = c || canvas;
+      if (patch) {   // the whole box, so the cover can slide over and the close-up sit beside it
+        const full = document.createElement("canvas"), r = W / cssW; full.width = Math.round(bw * r); full.height = Math.round(bh * r);
+        drawWithCloseup(full.getContext("2d"), canvas, { boxW: full.width, boxH: full.height, x: (full.width - W) / 2, y: (full.height - H) / 2, w: W, h: H }, closeRef.current, c);
+        if (c) c.width = c.height = 0;
+        node = full; node.style.width = bw + "px"; node.style.height = bh + "px";
+      } else { node.style.width = cssW + "px"; node.style.height = cssH + "px"; }
       if (shown && shown !== node) { if (shown.parentNode === el) el.removeChild(shown); if (shown !== canvas) shown.width = shown.height = 0; }
       if (node.parentNode !== el) el.appendChild(node);
       shown = node;
     };
-    draw();
+    draw(); redraw.current = draw;
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); }) : null;
     if (ro) ro.observe(el);
     return () => {
+      redraw.current = null;
       if (ro) ro.disconnect(); cancelAnimationFrame(raf);
       if (shown && shown.parentNode === el) el.removeChild(shown);
       if (shown && shown !== canvas) shown.width = shown.height = 0;
       canvas.style.width = canvas.style.height = "";
     };
-  }, [canvas]);
-  return <div ref={ref} className={className} style={closeup ? { position: "relative" } : undefined} />;
+  }, [canvas, patch]);
+  return <div ref={ref} className={className} />;
 }
 
 /** Copies a canvas so the same image can be shown in two places (e.g. card + lightbox). */
@@ -662,11 +651,10 @@ async function tvFrame(page, designs, idx, club, close) {
   // the design, big, on white
   const MX = 40, MY = 92, MW = 1440, MH = H - MY - 36;
   x.fillStyle = "#fff"; rr(MX, MY, MW, MH, 18); x.fill();
-  x.save(); rr(MX, MY, MW, MH, 18); x.clip(); fit(page, MX + 20, MY + 16, MW - 40, MH - 32);
-  if (close) {   // Circle Patch: the engraving up close, in the space beside the cover
-    const k = Math.min((MW - 40) / page.width, (MH - 32) / page.height), w = page.width * k, h = page.height * k, spot = closeupSpot(page, { boxW: MW, boxH: MH, x: (MW - w) / 2, y: (MH - h) / 2, w, h });
-    if (spot) drawCloseup(x, close, { ...spot, x: spot.x + MX, y: spot.y + MY });
-  }
+  x.save(); rr(MX, MY, MW, MH, 18); x.clip(); if (close) {   // Circle Patch: the engraving up close beside the cover
+    const k = Math.min((MW - 40) / page.width, (MH - 32) / page.height), w = page.width * k, h = page.height * k;
+    x.save(); x.translate(MX, MY); drawWithCloseup(x, page, { boxW: MW, boxH: MH, x: (MW - w) / 2, y: (MH - h) / 2, w, h }, close); x.restore();
+  } else fit(page, MX + 20, MY + 16, MW - 40, MH - 32);
   x.restore();
   // every design down the right, the one on screen outlined in gold
   const CX = MX + MW + 28, CW = W - CX - 40, cols = 2, gap = 14, cw = (CW - gap) / cols, ch = 150, lh = 26, rows = Math.max(1, Math.floor((MH + gap) / (ch + lh + gap)));
@@ -3392,11 +3380,10 @@ function HeadcoverStudioInner() {
       const f = d.flat, k = Math.min((W - 120) / f.width, (H - band - 40) / f.height), fw = f.width * k, fh = f.height * k;
       g.drawImage(f, (W - fw) / 2, 20 + (H - band - 40 - fh) / 2, fw, fh);
     } else {
-      const k = (H - band) / H, pw = W * k, x0 = (W - pw) / 2; g.drawImage(d.canvas, x0, 0, pw, H - band);
-      if (d.spec.kind === "patch") {   // the engraving up close, in the empty space beside the views
-        const close = await S.patchPicture(d.spec, CLOSE_PX).catch(() => null), spot = close && closeupSpot(d.canvas, { boxW: W, boxH: H - band, x: x0, y: 0, w: pw, h: H - band });
-        if (spot) drawCloseup(g, close, spot);
-      }
+      const k = (H - band) / H, pw = W * k, x0 = (W - pw) / 2;
+      const close = d.spec.kind === "patch" ? await S.patchPicture(d.spec, CLOSE_PX).catch(() => null) : null;   // the engraving up close, beside the views
+      if (close) drawWithCloseup(g, d.canvas, { boxW: W, boxH: H - band, x: x0, y: 0, w: pw, h: H - band }, close);
+      else g.drawImage(d.canvas, x0, 0, pw, H - band);
     }
     const sc = W / 1536;
     let logo = null;   // the logo as it sits on this design, for the strip's Logo row

@@ -118,31 +118,40 @@ export function patchCloseup({ size, baseR, topR, viewIn, paint, plain, threads,
   return out;
 }
 
-/* Where the close-up goes: the empty space beside the cover views. The views are never moved or resized for it, so a
-   circle patch page lines up with every other design. */
+/* The rendering with the close-up beside it. The cover views slide left into the page's blank margin to make room, at the
+   same size as on every other design; only where the page or screen has no margin to give (a tablet) do they get a
+   little smaller. The JR & Co. mark keeps its corner. */
+const MARK = { x: 1388 / 1536, y: 24 / 1024, w: 102 / 1536, h: 117 / 1024 };   // where every rendering carries it
 /**
  * @param {HTMLCanvasElement} pic  the rendering
- * @param {object} at  { boxW, boxH, x, y, w, h }: the page (or screen area) and where the rendering sits in it
- * @returns {{x, y, s, label}|null}  the picture's top left corner and size; its label sits in the `label` pixels above it
+ * @param {object} at  { boxW, boxH, x, y, w, h }: the page (or screen area) and where the rendering normally sits in it
+ * @returns {{ cover: {x, y, w, h}, spot: {x, y, s, label} }}  where the rendering goes now, and the close-up
  */
-export function closeupSpot(pic, { boxW, boxH, x, y, w, h }) {
-  const g = Math.max(1, boxW / 400), W = Math.floor(boxW / g), H = Math.floor(boxH / g), c = canvasOf(W, H), q = c.getContext("2d", { willReadFrequently: true });
-  q.fillStyle = "#fff"; q.fillRect(0, 0, W, H); q.imageSmoothingQuality = "high"; q.drawImage(pic, x / g, y / g, w / g, h / g);
-  const d = q.getImageData(0, 0, W, H).data, sum = new Int32Array((W + 1) * (H + 1)); c.width = c.height = 0;
-  for (let j = 0; j < H; j++) { let row = 0; for (let i = 0; i < W; i++) { const k = (j * W + i) * 4; if (d[k] + d[k + 1] + d[k + 2] < 744) row++; sum[(j + 1) * (W + 1) + i + 1] = sum[j * (W + 1) + i + 1] + row; } }
-  const inked = (x0, y0, x1, y1) => sum[y1 * (W + 1) + x1] - sum[y0 * (W + 1) + x1] - sum[y1 * (W + 1) + x0] + sum[y0 * (W + 1) + x0];
-  const u = w / 1536 / g, label = 26 * u, pad = Math.max(1, Math.round(12 * u)), edge = Math.max(1, Math.round(22 * u)), want = (y + h * 0.42) / g;
-  for (let s = 212 * u; s >= 118 * u; s -= 8 * u) {   // the biggest that fits, as far right as it goes, about level with the middle of the cover
-    const sw = Math.ceil(s), sh = Math.ceil(s + label); let best = null;
-    for (let i = W - edge - sw; i >= Math.max(W * 0.5, W - edge - sw - 130 * u); i -= 2) {
-      for (let j = edge; j + sh <= H - edge; j += 2) if (!inked(Math.max(0, i - pad), Math.max(0, j - pad), Math.min(W, i + sw + pad), Math.min(H, j + sh + pad))) { const off = Math.abs(j + sh / 2 - want); if (!best || off < best.off) best = { off, i, j }; }
-      if (best) return { x: best.i * g, y: (best.j + label) * g, s: s * g, label: label * g };
-    }
-  }
-  return null;
+export function closeupLayout(pic, { boxW, boxH, x, y, w, h }) {
+  const W = 512, H = Math.round((512 * pic.height) / pic.width), c = canvasOf(W, H), q = c.getContext("2d", { willReadFrequently: true });
+  q.fillStyle = "#fff"; q.fillRect(0, 0, W, H); q.imageSmoothingQuality = "high"; q.drawImage(pic, 0, 0, W, H); q.fillRect(MARK.x * W, MARK.y * H, MARK.w * W, MARK.h * H);
+  const d = q.getImageData(0, 0, W, H).data; let a = W, b = -1; c.width = c.height = 0;
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = (j * W + i) * 4; if (d[k] + d[k + 1] + d[k + 2] < 735) { if (i < a) a = i; if (i > b) b = i; } }
+  if (b < 0) { a = 0; b = W - 1; }
+  const u = w / 1536, edge = 24 * u, gap = 26 * u, room = boxW - 2 * edge, ink = ((b + 1 - a) / W) * w, BIG = 385 * u, SMALL = 280 * u;
+  let s = Math.min(BIG, room - gap - ink), k = 1;
+  if (s < SMALL) { k = Math.max(0.8, (room - gap - SMALL) / ink); s = Math.min(SMALL, room - gap - ink * k); }
+  const cw = w * k, ch = h * k, left = (a / W) * cw, right = ((b + 1) / W) * cw;
+  // no further left than it has to go
+  const cx = Math.max(edge - left, Math.min(x + (w - cw) / 2, boxW - edge - s - gap - right)), spare = boxW - edge - s - gap - (cx + right), label = 30 * u;
+  const top = y + MARK.y * h + MARK.h * h + 14 * u, sy = Math.min(boxH - edge - s, Math.max(top + label, y + h * 0.45 - s / 2 + label / 2));
+  return { cover: { x: cx, y: y + (h - ch) / 2, w: cw, h: ch }, spot: { x: cx + right + gap + Math.min(spare / 2, 40 * u), y: sy, s, label } };
 }
-/** Draws the close-up and its label at a spot from closeupSpot. */
-export function drawCloseup(x, close, { x: X, y: Y, s, label }) {
+/** Draws the rendering and its close-up (null: not drawn yet, its place is kept). crisp: a copy of pic already at its final size. */
+export function drawWithCloseup(x, pic, at, close, crisp) {
+  const { cover, spot } = closeupLayout(pic, at), src = crisp || pic, m = (r, o) => [o.x + r.x * o.w, o.y + r.y * o.h, r.w * o.w, r.h * o.h];
+  x.save(); x.imageSmoothingQuality = "high"; x.drawImage(src, cover.x, cover.y, cover.w, cover.h);
+  if (Math.abs(cover.x - at.x) > 0.5 || cover.w !== at.w) { x.fillStyle = "#fff"; x.fillRect(...m(MARK, cover)); x.drawImage(src, ...m(MARK, { x: 0, y: 0, w: src.width, h: src.height }), ...m(MARK, at)); }
+  x.restore();
+  if (close) drawCloseup(x, close, spot);
+}
+/** Draws the close-up and its label at a spot from closeupLayout. */
+function drawCloseup(x, close, { x: X, y: Y, s, label }) {
   let src = close, n = close.width;   // halved until it's close to its size, so the engraving stays crisp
   while (n / 2 >= s) { n = Math.round(n / 2); const c = canvasOf(n, n), q = c.getContext("2d"); q.imageSmoothingQuality = "high"; q.drawImage(src, 0, 0, n, n); src = c; }
   x.save(); x.fillStyle = "#b3b3b3"; x.font = `700 ${Math.max(7, Math.round(label * 0.64))}px Arial, Helvetica, sans-serif`; x.textAlign = "center"; x.textBaseline = "alphabetic"; x.fillText("ENGRAVED PATCH", X + s / 2, Y - label * 0.3);
