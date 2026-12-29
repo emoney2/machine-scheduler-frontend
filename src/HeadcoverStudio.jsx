@@ -4473,7 +4473,7 @@ function HeadcoverStudioInner() {
                           {extra.length < 2 && <button onClick={() => scatterPick.current && scatterPick.current.click()}>+ Add a {extra.length ? "third" : "second"} logo</button>}
                           <input ref={scatterPick} type="file" accept="image/*,.pdf,.ai,.eps,application/pdf,application/postscript" hidden onChange={(e) => { addScatterLogo(e.target.files[0]); e.target.value = ""; }} />
                         </div>
-                        {sl("Logo size", "size", 1, 3.6, 0.05, (v) => `${v.toFixed(2)}"`)}
+                        {sl("Logo size", "size", 1, C.wrap ? 6 : 3.6, 0.05, (v) => `${v.toFixed(2)}"`)}
                         {sl("Spacing", "spacing", 0.8, 1.6, 0.02, (v) => `${Math.round(v * 100)}%`)}
                         {sl("Tilt", "tilt", 0, 180, 1, (v) => `±${v}°`)}
                         <div className="lines" style={{ marginTop: 4 }}>

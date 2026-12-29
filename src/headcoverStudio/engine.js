@@ -1805,7 +1805,8 @@ export function createStudio({ materials, furs, templates, proofs }) {
     area *= cell * cell;
     // smaller products get smaller marks, in proportion (the driver's front, ~SCATTER_REF sq in, takes the full size)
     const byArea = Math.max(0.5, Math.min(1, Math.sqrt(area / SCATTER_REF)));
-    const size = Math.min(cfg.size * byArea, Math.max(0.5, (maxD * cell - 0.2) * 2 * 0.98)), sp = cfg.spacing || 1;
+    const size = Math.min(cfg.size * byArea, cfg.wrap ? Infinity : Math.max(0.5, (maxD * cell - 0.2) * 2 * 0.98)),   // wrapped marks run off the edges, so they can be wider than the front
+      sp = cfg.spacing || 1;
     const dx = size * 1.27 * sp, dy = size * 1.0 * sp, keep = size * 0.5 + 0.2;   // keep: every mark whole, a little clear of the seams
     let seed = 1234567 + (cfg.seed || 0) * 7919; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     let sx = 0, sy = 0, sn = 0;   // the panel's middle
