@@ -5,12 +5,16 @@
    areas that both burn, and spots can be painted in or out.
 
    What is saved on a design (spec.patch.eng) is a short recipe, not a picture, so it redraws the same everywhere:
-   { v, sig, areas: [[x, y, burn]…], gap: inches, strokes: [[burn, r, x, y, x, y…]…] }
+   { v, sig, areas: [[x, y, burn]…], gap: inches, gapSet, strokes: [[burn, r, x, y, x, y…]…] }
+   Without a recipe (or one with no line picked) touching colours get AUTO_GAP between them. gapSet: the line was
+   picked by hand, so 0 really means none.
    x, y and r are in ten-thousandths of the logo's width / height; an area is named by a point deep inside it.
    sig is a rough picture of the logo it was made for: on another logo the recipe is ignored. */
 
 const MAX = 700;      // areas are worked out at this size: about 700 dots per inch on a patch
 const U = 10000;
+export const AUTO_GAP = 0.015;   // inches of bare leather kept between touching colours (about 1/64")
+export const gapOf = (eng) => (eng && (eng.gapSet || eng.gap > 0) ? eng.gap || 0 : AUTO_GAP);
 const canvasOf = (w, h) => { const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
 const pixels = (src, w, h) => { const c = canvasOf(w, h), x = c.getContext("2d", { willReadFrequently: true }); x.imageSmoothingQuality = "high"; x.drawImage(src, 0, 0, c.width, c.height); const d = x.getImageData(0, 0, c.width, c.height).data; c.width = c.height = 0; return d; };
 
@@ -33,7 +37,7 @@ export function sameLogo(a, b) {
   let t = 0; for (let i = 0; i < sa.length; i++) t += Math.abs(parseInt(sa[i], 16) - parseInt(sb[i], 16));
   return t / sa.length < 0.25;   // the same logo saved and opened again, not a different one
 }
-export const hasEdits = (eng) => !!(eng && ((eng.areas && eng.areas.length) || (eng.strokes && eng.strokes.length) || eng.gap > 0));
+export const hasEdits = (eng) => !!(eng && ((eng.areas && eng.areas.length) || (eng.strokes && eng.strokes.length) || eng.gap > 0 || (eng.gapSet && eng.gap !== AUTO_GAP)));
 
 /* ---- distance (in pixels) from every set pixel to the nearest unset one; the picture's edge counts as unset ---- */
 function depth(on, W, H) {
@@ -108,6 +112,26 @@ export function splitAreas(src, base) {
     for (let q = 0; q < set.length; q += 2) lab[set[q]] = set[q + 1];
     open = rest;
   }
+  // hairlines (one or two dots wide) running off a bigger area are only the blend along another colour's edge: they go
+  // to the areas they run between. Without this a colour seems to reach along edges it has nothing to do with.
+  { const D1 = deep(), thin = new Uint8Array(N); let left = [];
+    for (let i = 0; i < N; i++) {
+      const x = i % W, y = (i / W) | 0; let ok = D1[i] >= 1;
+      for (let dy = -1; dy <= 1 && !ok; dy++) for (let dx = -1; dx <= 1; dx++) { const X = x + dx, Y = y + dy; if (X >= 0 && Y >= 0 && X < W && Y < H && lab[Y * W + X] === lab[i] && D1[Y * W + X] >= 1) { ok = true; break; } }
+      if (!ok) { thin[i] = 1; left.push(i); }
+    }
+    while (left.length) {
+      const set = [], rest = [];
+      for (const i of left) {
+        const x = i % W, y = (i / W) | 0, solid = d[i * 4 + 3] >= 110; let best = -1, bv = -1; const n = new Map();
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = x + dx, Y = y + dy, j = Y * W + X; if (X < 0 || Y < 0 || X >= W || Y >= H || thin[j]) continue; const v = (n.get(lab[j]) || 0) + (dx && dy ? 1 : 2) + (raw[lab[j]].cls === CLEAR && solid ? -1 : 0); n.set(lab[j], v); if (v > bv) { bv = v; best = lab[j]; } }
+        if (best >= 0) set.push(i, best); else rest.push(i);
+      }
+      if (!set.length) break;
+      for (let q = 0; q < set.length; q += 2) { lab[set[q]] = set[q + 1]; thin[set[q]] = 0; }
+      left = rest;
+    }
+  }
   // number them again, everything outside the logo being area 0
   const map = new Int32Array(raw.length).fill(-1), areas = [{ id: 0, colour: -1, clear: true, outside: true, burn: false, size: 0, x: 0, y: 0, near: new Map() }];
   for (let i = 0; i < N; i++) {
@@ -159,10 +183,7 @@ export function engraveMask(seg, eng, widthIn) {
   const { W, H, lab, heat } = seg, N = W * H, on = burnOf(seg, eng), v = new Float32Array(N);
   for (let i = 0; i < N; i++) { const a = seg.areas[lab[i]]; v[i] = on[a.id] === a.burn && !(eng && eng.gap > 0 && on[a.id]) ? (a.outside || a.burn ? heat[i] / 255 : 0) : on[a.id] ? 1 : 0; }
   if (eng && eng.gap > 0) {
-    const half = Math.max(0.5, ((eng.gap / (widthIn || 1)) * W) / 2);
-    const touch = (i, j) => lab[i] !== lab[j] && on[lab[i]] && on[lab[j]];
-    const D = depth((i) => { const x = i % W, y = (i / W) | 0; return !((x && touch(i, i - 1)) || (x < W - 1 && touch(i, i + 1)) || (y && touch(i, i - W)) || (y < H - 1 && touch(i, i + W))); }, W, H);
-    for (let i = 0; i < N; i++) if (on[lab[i]] && seamNear(D[i], i, W, H, half)) v[i] = 0;
+    cutSeams(seg, on, Math.max(1, (eng.gap / (widthIn || 1)) * W), v);
   }
   ((eng && eng.strokes) || []).forEach((s) => {
     const r = Math.max(0.7, (s[1] / U) * W), b = s[0] ? 1 : 0, P = []; for (let q = 2; q + 1 < s.length; q += 2) P.push([(s[q] / U) * W, (s[q + 1] / U) * H]);
@@ -177,5 +198,42 @@ export function engraveMask(seg, eng, widthIn) {
   x.putImageData(im, 0, 0);
   return c;
 }
-// depth() also counts the picture's own edge as a boundary: that isn't a seam between two areas
-function seamNear(d, i, W, H, half) { const x = i % W, y = (i / W) | 0; return d < half && d < Math.min(x, y, W - 1 - x, H - 1 - y) + 1; }
+/* Where two burning areas of different colours meet, one is cut back so a line of bare leather shows between them. Where
+   strands cross, the one passing over keeps its edge and the one going under stops short of it, the way the logo is
+   woven: at the end of a meeting line the strand on top runs straight on (it fills about half the space around that
+   point) and the one underneath stops there (about a quarter). A shape inside another colour keeps
+   its own edge: the background gives way, never the lettering. */
+function cutSeams(seg, on, gap, v) {
+  const { W, H, lab } = seg, N = W * H, pair = new Map(), at = new Int32Array(N).fill(-1), list = [];
+  const meets = (i, j) => lab[i] !== lab[j] && on[lab[i]] && on[lab[j]];
+  for (let i = 0; i < N; i++) {
+    const x = i % W, y = (i / W) | 0;
+    for (const j of [x ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y ? i - W : -1, y < H - 1 ? i + W : -1]) if (j >= 0 && meets(i, j)) {
+      const a = Math.min(lab[i], lab[j]), b = Math.max(lab[i], lab[j]), k = a * 65536 + b; if (!pair.has(k)) pair.set(k, pair.size);
+      at[i] = pair.get(k); list.push(i); break;
+    }
+  }
+  const ground = (id) => seg.areas.reduce((t, q) => t + (q.colour === seg.areas[id].colour ? q.size : 0), 0);   // how much of the logo is that colour: the background is the bigger one, the inside of a 0 included
+  const keys = [...pair.keys()], seen = new Uint8Array(N), R = Math.max(4, Math.round(W * 0.022)), g2 = gap * gap, G = Math.ceil(gap);
+  for (const s of list) {
+    if (seen[s]) continue;
+    const id = at[s], a = Math.floor(keys[id] / 65536), b = keys[id] % 65536, line = [s]; seen[s] = 1;
+    for (let q = 0; q < line.length; q++) { const i = line[q], x = i % W, y = (i / W) | 0; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const X = x + dx, Y = y + dy, j = Y * W + X; if (X >= 0 && Y >= 0 && X < W && Y < H && !seen[j] && at[j] === id) { seen[j] = 1; line.push(j); } } }
+    let na = 0, nb = 0;
+    for (const i of line) {   // the ends of the line: bare leather or a third area right beside it
+      const x = i % W, y = (i / W) | 0; let end = false;
+      for (let dy = -2; dy <= 2 && !end; dy++) for (let dx = -2; dx <= 2; dx++) { const X = x + dx, Y = y + dy; if (X < 0 || Y < 0 || X >= W || Y >= H) { end = true; break; } const l = lab[Y * W + X]; if (l !== a && l !== b) { end = true; break; } }
+      if (!end) continue;
+      for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) { const X = x + dx, Y = y + dy; if (dx * dx + dy * dy > R * R || X < 0 || Y < 0 || X >= W || Y >= H) continue; const l = lab[Y * W + X]; if (l === a) na++; else if (l === b) nb++; }
+    }
+    let under = 0;   // 0: both sides give way a little
+    if (!na && !nb) under = ground(a) > ground(b) ? a : b;
+    else if (Math.abs(na - nb) > (na + nb) * 0.06) under = na > nb ? b : a;
+    const h2 = under ? g2 : g2 / 4;
+    for (const i of line) {
+      const l = lab[i]; if (under && l !== under) continue;
+      const x = i % W, y = (i / W) | 0;
+      for (let dy = -G; dy <= G; dy++) for (let dx = -G; dx <= G; dx++) { const X = x + dx, Y = y + dy; if (dx * dx + dy * dy <= h2 && X >= 0 && Y >= 0 && X < W && Y < H && lab[Y * W + X] === l) v[Y * W + X] = 0; }
+    }
+  }
+}

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import axios from "axios";
 import { API_ROOT } from "./apiRoot";
 import {
-  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, COLORBLOCK_DEFAULT, PERF_DEFAULT, PLATE_DEFAULT, PATCH_LINE, roleLine, roleAllowsPatchLeather, PAINT_DEFAULT, CAMOTEXT_DEFAULT, SCATTER_DEFAULT, PATCH_DEFAULT, PATCH_ENGRAVE_DEFAULT, drawVerOf, DIAGONAL_DEFAULT, ZIGZAG_DEFAULT, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
+  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, COLORBLOCK_DEFAULT, PERF_DEFAULT, PLATE_DEFAULT, PATCH_LINE, roleLine, roleAllowsPatchLeather, PAINT_DEFAULT, CAMOTEXT_DEFAULT, SCATTER_DEFAULT, PATCH_DEFAULT, burnColor, drawVerOf, DIAGONAL_DEFAULT, ZIGZAG_DEFAULT, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
 } from "./headcoverStudio/engine";
 import { studioDataBase, picturesVersion } from "./headcoverStudio/dataBase";
 import { howItsMade, drawHowMade } from "./headcoverStudio/howmade";
@@ -25,6 +25,7 @@ import { useMyDmcChart } from "./headcoverStudio/NumberThreads";
 import NpColorPick, { ThreadPickSheet } from "./headcoverStudio/NpColorPick";
 import EngraveEditor from "./headcoverStudio/EngraveEditor";
 import { hasEdits } from "./headcoverStudio/engrave";
+import { SHEET_BAND } from "./headcoverStudio/patchCloseup";
 import { splitLogo, canvasFile } from "./headcoverStudio/splitLogo";
 import DmcChartModal from "./headcoverStudio/DmcChartModal";
 import NeedlepointLogoEditor, { toHeadcoverGrid, stitchedPng, chartPng } from "./headcoverStudio/NeedlepointLogoEditor";
@@ -3359,7 +3360,8 @@ function HeadcoverStudioInner() {
     if (d.spec.pageView === "flat" && d.flat) {   // this design goes to the customer as its flat layout instead of the 3D proof
       const f = d.flat, k = Math.min((W - 120) / f.width, (H - band - 40) / f.height), fw = f.width * k, fh = f.height * k;
       g.drawImage(f, (W - fw) / 2, 20 + (H - band - 40 - fh) / 2, fw, fh);
-    } else { const k = (H - band) / H, pw = W * k; g.drawImage(d.canvas, (W - pw) / 2, 0, pw, H - band); }
+    } else if (d.spec.kind === "patch") g.drawImage(d.canvas, 0, (H - H * SHEET_BAND) / 2, W, H * SHEET_BAND, 0, 0, W, H * SHEET_BAND);   // laid out with room for the strip already (the close-up is at its side)
+    else { const k = (H - band) / H, pw = W * k; g.drawImage(d.canvas, (W - pw) / 2, 0, pw, H - band); }
     const sc = W / 1536;
     let logo = null;   // the logo as it sits on this design, for the strip's Logo row
     try {
@@ -4411,13 +4413,14 @@ function HeadcoverStudioInner() {
                         {sl("Letter spacing", "tracking", 0, 0.3, 0.01, (v) => v.toFixed(2))}
                         {sl("Logo size", "logoSize", 0.6, 1.25, 0.02, (v) => `${Math.round(v * 100)}%`)}
                         <button onClick={openEngEdit} title="Choose which parts of the logo are engraved, so it doesn't burn as one solid shape">Edit engraving…{hasEdits(C.eng) ? " · edited" : ""}</button>
+                        <button style={{ marginLeft: 6 }} onClick={async () => { showToast("Drawing the close-up…"); await new Promise((r) => setTimeout(r, 60)); const c = await S.patchPicture(cur.spec, 1600); if (c) downloadCanvas(c, `${slug(club)}_engraved-patch.png`); }} title="A big picture of the patch, to send a customer">Download close-up</button>
                         {(() => {   // the engraved logo and lettering: one colour (laser burn by default, or a colour fill)
-                          const eng = C.engrave || PATCH_ENGRAVE_DEFAULT;
-                          const cols = [{ name: "Laser burn", hex: PATCH_ENGRAVE_DEFAULT }, ...cur.spec.roles.map((r) => r.mat), ...slots.filter(Boolean), S.WHITE, S.BLACK].filter((m, i, l) => m && l.findIndex((q) => q.hex.toLowerCase() === m.hex.toLowerCase()) === i);
+                          const laser = burnColor(((cur.spec.roles.find((r) => r.label === "Top patch") || {}).mat || {}).rgb), eng = C.engrave || laser;
+                          const cols = [{ name: "Laser burn", hex: laser }, ...cur.spec.roles.map((r) => r.mat), ...slots.filter(Boolean), S.WHITE, S.BLACK].filter((m, i, l) => m && l.findIndex((q) => q.hex.toLowerCase() === m.hex.toLowerCase()) === i);
                           return (<>
                             <div className="small" style={{ marginTop: 10 }}>Logo &amp; lettering colour · <b>{(cols.find((m) => m.hex.toLowerCase() === eng.toLowerCase()) || { name: eng }).name}</b></div>
                             <div className="logocols"><div className="lcpick" style={{ marginTop: 4 }}>
-                              {cols.map((m, i) => <span key={m.hex + i} className={"dot" + (m.hex.toLowerCase() === eng.toLowerCase() ? " sel" : "")} title={m.name} style={{ background: m.hex }} onClick={() => setPatch({ engrave: m.hex === PATCH_ENGRAVE_DEFAULT ? undefined : m.hex })} />)}
+                              {cols.map((m, i) => <span key={m.hex + i} className={"dot" + (m.hex.toLowerCase() === eng.toLowerCase() ? " sel" : "")} title={m.name} style={{ background: m.hex }} onClick={() => setPatch({ engrave: m.hex === laser ? undefined : m.hex })} />)}
                               <label className="anyc"><input type="color" value={eng} onChange={(e) => setPatch({ engrave: e.target.value })} /> Any</label>
                             </div></div>
                           </>);
@@ -5528,7 +5531,7 @@ function HeadcoverStudioInner() {
       {engEdit && (() => {
         const d = designs.find((x) => x.uid === engEdit.uid); if (!d) return null;
         const top = d.spec.roles[2] && d.spec.roles[2].mat;
-        return <EngraveEditor key={engEdit.uid} info={engEdit.info} eng={(d.spec.patch || {}).eng} leather={(top && top.hex) || "#d8b48a"} burn={(d.spec.patch || {}).engrave || PATCH_ENGRAVE_DEFAULT}
+        return <EngraveEditor key={engEdit.uid} info={engEdit.info} eng={(d.spec.patch || {}).eng} leather={(top && top.hex) || "#d8b48a"} burn={(d.spec.patch || {}).engrave || burnColor(top && top.rgb)}
           count={samePatchLogo(d).length} onSave={saveEngEdit} onClose={() => setEngEdit(null)} />;
       })()}
       {logoEdit && (

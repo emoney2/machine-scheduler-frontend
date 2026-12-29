@@ -1,17 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { areasFrom, burnOf, engraveMask, everyOther, isBlob, sameLogo } from "./engrave";
+import { AUTO_GAP, gapOf, areasFrom, burnOf, engraveMask, everyOther, isBlob, sameLogo } from "./engrave";
 
-/* Edit engraving (Circle Patch): tap parts of the logo to engrave them or leave them as bare leather, so a logo whose
-   colours touch doesn't burn as one solid shape. Works from S.engraveAreas(spec); hands back spec.patch.eng. */
+/* Edit engraving (Circle Patch): tap parts of the logo to engrave them or leave them as bare leather, and set the line of bare leather
+   kept where colours touch (there by default, so a logo never burns as one solid shape). Works from S.engraveAreas(spec); hands back spec.patch.eng. */
 
 const U = 10000;
-const START = { on: null, gap: 0, strokes: [] };
+const START = { on: null, gap: AUTO_GAP, strokes: [] };
 
 export default function EngraveEditor({ info, eng, leather, burn, count, onSave, onClose }) {
   const { seg, logo, widthIn } = info;
   const [st, setSt] = useState(() => {
     const mine = eng && sameLogo(eng.sig, seg.sig) ? eng : null;
-    return mine ? { on: burnOf(seg, mine), gap: mine.gap || 0, strokes: mine.strokes || [] } : { ...START, on: burnOf(seg, null) };
+    return mine ? { on: burnOf(seg, mine), gap: gapOf(mine), strokes: mine.strokes || [] } : { ...START, on: burnOf(seg, null) };
   });
   const [past, setPast] = useState([]);
   const [tool, setTool] = useState("tap");
@@ -72,8 +72,8 @@ export default function EngraveEditor({ info, eng, leather, burn, count, onSave,
   const setColour = (i) => { const { ids, state } = colour(i), on = [...st.on]; ids.forEach((a) => { on[a.id] = state !== "engraved"; }); change({ on }); };
   const alternate = everyOther(seg);
   const save = () => {
-    const e = { v: 1, sig: seg.sig, areas: areasFrom(seg, st.on), gap: st.gap, strokes: st.strokes };
-    onSave(e.areas.length || e.strokes.length || e.gap > 0 ? e : undefined, all && count > 1);
+    const e = { v: 1, sig: seg.sig, areas: areasFrom(seg, st.on), gap: st.gap, gapSet: true, strokes: st.strokes };
+    onSave(e.areas.length || e.strokes.length || e.gap !== AUTO_GAP ? e : undefined, all && count > 1);
   };
 
   return (
@@ -95,7 +95,7 @@ export default function EngraveEditor({ info, eng, leather, burn, count, onSave,
           <button onClick={() => change({ on: alternate })} title="Engraved, bare, engraved… counting in from the outside">Every other</button>
           <button onClick={() => change({ on: seg.areas.map((a) => (a.outside ? false : a.clear ? st.on[a.id] : !st.on[a.id])) })} title="Swap what is engraved and what is bare">Flip</button>
           <button disabled={!past.length} onClick={() => { setSt(past[past.length - 1]); setPast(past.slice(0, -1)); }}>Undo</button>
-          <button onClick={() => change({ on: burnOf(seg, null), gap: 0, strokes: [] })}>Start over</button>
+          <button onClick={() => change({ on: burnOf(seg, null), gap: AUTO_GAP, strokes: [] })}>Start over</button>
         </div>
         {seg.colours.length > 1 && (
           <div className="row engcols"><label>By color</label>
