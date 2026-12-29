@@ -691,7 +691,7 @@ export const NUMBER_DEFAULTS = { text: "", size: 1, outline: 0.18, band: true, f
 export const NUMBER_FONTS = [["oldenglish", "Old English", null, null], ["vintage", "Vintage Serif", "JRVintage", "VintageNumber.ttf"]];
 /* Scattered logos (Ansley's Ostrich Dancing driver): the logo, and up to two more, scattered loose over the front, each
    turned its own way, never touching; the back left plain. size: a mark's width in inches; spacing: room between marks. */
-export const SCATTER_DEFAULT = { size: 2.2, spacing: 1, tilt: 35, flip: false, seed: 0, logos: [] };
+export const SCATTER_DEFAULT = { size: 2.2, spacing: 1, tilt: 35, flip: false, wrap: false, seed: 0, logos: [] };   // wrap: marks run off the edges and round the sides (Willow Point's putter covers)
 export const CAMOTEXT_DEFAULT = { text: "", size: 1, spacing: 0.128, camoScale: 1, outlineW: 0.06, seed: 0, wide: 1 };
 // Circle Patch: a leather patch zigzag-stitched on, with a smaller laser-engraved leather patch zigzag-stitched on top;
 // the club logo in the middle and the club name around it (2 words: top / bottom, 3: two on top, 4: two and two)
@@ -751,7 +751,8 @@ export const roleAllowsPatchLeather = (kind, label) => (kind === "riveted" && la
 export const PLATE_SIZES = { v: [1.6, 2.4], h: [2.6, 1.6] };   // inches, width x height
 export const RIVET_DIA_IN = 8 / 25.4;       // 8 mm flat-head screw
 export const SCREW_POST_IN = 5 / 25.4;      // hole for the screw post in the plate cut file   // 3/8" past the seam on each piece
-export const PATTERN_DEFAULT = { size: 1.4, gapX: 0.45, gapY: 0.3, flip: true, front: true, orig: true };   // front: the pattern on the front panel only   // orig: logo in its own colours (false = one colour)
+export const PATTERN_DEFAULT = { size: 1.4, gapX: 0.45, gapY: 0.3, flip: true, front: true, orig: true, loose: 0, seed: 0 };   // loose: 0 = a straight grid, 1 = every mark nudged and tilted its own way
+// front: the pattern on the front panel only   // orig: logo in its own colours (false = one colour)
 export function createStudio({ materials, furs, templates, proofs }) {
   const SW = materials;
   const find = (line, name) => SW.find((s) => s.line === line && s.name.toLowerCase() === name.toLowerCase());
@@ -1147,6 +1148,8 @@ export function createStudio({ materials, furs, templates, proofs }) {
     let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 128) n++;
     const f = n / (k.width * k.height); LOGO._fill = [c, f]; return f;
   }
+  // where a loosened pattern's mark sits: -1..1 across, down and turned, stepped so neighbours always differ
+  const looseAt = (i, j, seed) => { const n = i * 5 + j * 3 + seed * 11 + 1000, f = (q, o) => ((((n * q + o) % 1) + 1) % 1) * 2 - 1; return [f(0.618034, 0.15), f(0.754878, 0.4), f(0.56984, 0.7)]; };
   const patternOrig = (P) => P.orig !== false;
   function drawLogoPattern(ctx, T, P, ppi) {
     const lc = LOGO.canvas, lw = P.size * ((T.pattern && T.pattern.scale) || 1) * ppi, lh = (lw * lc.height) / lc.width;   // scale: a small product's marks
@@ -1171,6 +1174,10 @@ export function createStudio({ materials, furs, templates, proofs }) {
       const off = (j & 1) * cw / 2;
       for (let i = -nc; i <= nc; i++) {
         x.save(); x.translate(i * cw + off, j * ch);
+        if (P.loose > 0) {   // off the grid: nudged within its own space, and tilted a little
+          const [a, b, t] = looseAt(i, j, P.seed || 0), k = Math.min(1, P.loose);
+          x.translate(a * k * (P.gapX * 0.5 + P.size * 0.12) * ppi, b * k * (P.gapY * 0.5 + P.size * 0.06) * ppi); x.rotate((t * k * 24 * Math.PI) / 180);
+        }
         if (inside && !inside(x.getTransform())) { x.restore(); continue; }
         if (P.flip && !(T.pattern && T.pattern.upright) && !(i & 1)) x.rotate(Math.PI);   // 180, 0, 180, 0 along each row (upright: every mark right way up)
         x.drawImage(img, -lw / 2, -lh / 2); x.restore();
@@ -1758,7 +1765,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
   const SCATTER_SPOTS = new Map(), SCATTER_REF = 100;
   function scatterSpots(T, cfg, nLogos) {
     const P0 = proofs.find((q) => q.name === T.product), maps = !!(P0 && P0.views && P0.views.some((v) => v.uvArr));
-    const ppi = T.pxPerInch || 60, cell = 0.1, key = `${T.product}|${maps}|${cfg.size}|${cfg.spacing}|${cfg.tilt}|${cfg.seed}|${nLogos}`;
+    const ppi = T.pxPerInch || 60, cell = 0.1, key = `${T.product}|${maps}|${cfg.size}|${cfg.spacing}|${cfg.tilt}|${cfg.seed}|${nLogos}${cfg.wrap ? "|wrap" : ""}`;
     if (SCATTER_SPOTS.has(key)) return SCATTER_SPOTS.get(key);
     const gw = Math.max(1, Math.round(T.w / (ppi * cell))), gh = Math.max(1, Math.round(T.h / (ppi * cell)));
     const c = makeCanvas(gw, gh), x = c.getContext("2d");
@@ -1808,7 +1815,13 @@ export function createStudio({ materials, furs, templates, proofs }) {
     // the most whole marks wins, so a driver's dome ends in a single centred mark like Ansley's
     const rows = Math.ceil((gh * cell) / dy) + 2, cols = Math.ceil((gw * cell) / dx) + 2;
     let best = []; best.score = -1;
-    for (const par of [0, 1]) for (const oy of [0, 0.5]) {
+    if (cfg.wrap) {   // off the edges: a mark stays when enough of it lands on the cover (no slivers), and is cut at the seam
+      const shows = (X, Y) => { let n = 0, on = 0; for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) { if (a * a + b * b > 18) continue; n++; if (at(X + (a / 4) * size * 0.5, Y + (b / 4) * size * 0.5) > 0) on++; } return on / n; };
+      for (let r = -rows; r <= rows; r++) for (let c = -cols; c <= cols; c++) {
+        const X = cx + c * dx + (r % 2 ? dx / 2 : 0), Y = cy + r * dy;
+        if (shows(X, Y) >= 0.3) best.push([X, Y]);
+      }
+    } else for (const par of [0, 1]) for (const oy of [0, 0.5]) {
       const got = [];
       for (let r = -rows; r <= rows; r++) for (let c = -cols; c <= cols; c++) {
         const X = cx + c * dx + ((r + par) % 2 ? dx / 2 : 0), Y = cy + (r + oy) * dy;
@@ -1819,7 +1832,12 @@ export function createStudio({ materials, furs, templates, proofs }) {
       const score = got.length + (single ? 100 : 0);   // a single top mark comes first, then the most marks
       if (!best.length || score > best.score) { best = got; best.score = score; }
     }
-    const spots = best.map(([X, Y]) => {
+    const turn0 = cfg.wrap ? rnd() : 0;   // (only when wrapped: saved designs keep their exact layout)
+    const spots = best.map(([X, Y], k) => {
+      if (cfg.wrap) {   // looser than the lattice, and neighbours never turned the same way (golden-ratio steps)
+        const jx = (rnd() * 2 - 1) * size * 0.12, jy = (rnd() * 2 - 1) * size * 0.12;
+        return { x: X + jx, y: Y + jy, rot: (((turn0 + k * 0.618034) % 1) * 2 - 1) * (cfg.tilt || 0), flip: !!cfg.flip && rnd() < 0.5 };
+      }
       const jx = (rnd() * 2 - 1) * size * 0.05, jy = (rnd() * 2 - 1) * size * 0.05;
       return { x: X + jx, y: Y + jy, rot: (rnd() * 2 - 1) * (cfg.tilt || 0), flip: !!cfg.flip && rnd() < 0.5 };
     });
@@ -1841,12 +1859,14 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const saved = { ...LOGO }, savedActive = ACTIVE, w = size * ppi;   // the marks' own size (Logo size in Edit), not the session's logo size
     const c = { body: mats[0], accent: mats[1], trim: mats[2], extra: mats[3] };
     const tint = opts.oneColor ? pickThread(c) : null;
+    const pc = S.cfg.wrap ? makeCanvas(T.w, T.h) : null, g = pc ? pc.getContext("2d") : ctx;   // wrapped marks are cut to the front panel
     try {
       spots.forEach((p) => {
         const st = logos[p.logo % logos.length];
         if (st) { Object.assign(LOGO, st); ACTIVE = null; } else { Object.assign(LOGO, saved); ACTIVE = savedActive; }
-        drawLogo(ctx, p.x * ppi, p.y * ppi, w, w, mats[0], { tint, rot: p.rot, m: p.flip ? [-1, 0, 0, 1] : null });
+        drawLogo(g, p.x * ppi, p.y * ppi, w, w, mats[0], { tint, rot: p.rot, m: p.flip ? [-1, 0, 0, 1] : null });
       });
+      if (pc) { g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = "destination-in"; g.drawImage(T.camoMaskImg, 0, 0, T.w, T.h); ctx.drawImage(pc, 0, 0); freeCanvas(pc); }
     } finally { Object.assign(LOGO, saved); ACTIVE = savedActive; }
   }
   /* Gradient letters (Camo Text): instead of camo, each letter is one solid colour, stepping from the first colour

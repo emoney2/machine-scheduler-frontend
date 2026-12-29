@@ -4167,6 +4167,9 @@ function HeadcoverStudioInner() {
                         {sl("size", "Logo size", 0.5, 3)}
                         {sl("gapX", "Space across (X)", 0, 2)}
                         {sl("gapY", "Space down (Y)", 0, 2)}
+                        <label className="patrow"><span>Loosen (off the grid)<b>{Math.round((P.loose || 0) * 100)}%</b></span>
+                          <input type="range" min={0} max={1} step={0.05} value={P.loose || 0} onChange={(e) => setPattern({ loose: +e.target.value })} /></label>
+                        {P.loose > 0 && <button className="ghost" onClick={() => setPattern({ seed: (P.seed || 0) + 1 })}>Shuffle</button>}
                         <label className="chk"><input type="checkbox" checked={P.flip} onChange={(e) => setPattern({ flip: e.target.checked })} /> Alternate upside-down (180 / 0)</label>
                         <label className="chk"><input type="checkbox" checked={P.front} onChange={(e) => setPattern({ front: e.target.checked })} /> Front only (plain back)</label>
                         <label className="chk"><input type="checkbox" checked={P.orig == null ? !!S.patternOwnColours() : P.orig} onChange={(e) => setPattern({ orig: e.target.checked })} /> Logo in its own colours</label>
@@ -4472,9 +4475,10 @@ function HeadcoverStudioInner() {
                         </div>
                         {sl("Logo size", "size", 1, 3.6, 0.05, (v) => `${v.toFixed(2)}"`)}
                         {sl("Spacing", "spacing", 0.8, 1.6, 0.02, (v) => `${Math.round(v * 100)}%`)}
-                        {sl("Tilt", "tilt", 0, 60, 1, (v) => `±${v}°`)}
+                        {sl("Tilt", "tilt", 0, 180, 1, (v) => `±${v}°`)}
                         <div className="lines" style={{ marginTop: 4 }}>
                           <button className="ghost" onClick={() => setScatter({ seed: (C.seed || 0) + 1 })}>Shuffle</button>
+                          <button className={C.wrap ? "on" : ""} onClick={() => setScatter(C.wrap ? { wrap: false } : { wrap: true, tilt: Math.max(C.tilt, 180) })} title="Logos run off the edges and around the sides, turned every way, cut at the seams">Wrap the sides</button>
                           <button className={C.flip ? "on" : ""} onClick={() => setScatter({ flip: !C.flip })} title="Some logos face the other way, like the Ansley rocking chairs (not for logos with words)">Face both ways</button>
                         </div>
                       </div>
