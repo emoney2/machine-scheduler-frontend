@@ -1,6 +1,6 @@
 // Rebuild a Headcover Studio design's production flat from its saved recipe (stored in the presentation PDF),
 // so print-size flats are only ever made for designs that get ordered, on the computer that submits the order.
-import { loadStudioData, createStudio, canvasToBlob, pngWithDpi } from "./engine";
+import { loadStudioData, createStudio, canvasToBlob, pngWithDpi, isFairwayBarrel } from "./engine";
 import { studioDataBase } from "./dataBase";
 import { unpackSpec, packSpec } from "./sessions";
 import { API_ROOT } from "../apiRoot";
@@ -172,7 +172,7 @@ export async function orderInfoFromSession(session, lines, designNo) {
       if (!m || m.line === "Printed colour" || seen.has(m.id)) return;
       seen.add(m.id); materials.push({ category: m.line || "", colorName: m.name || "", name: m.inventoryName || maps.mat[m.id] || "", part: r.label });
     });
-    const slug = slugOf(line.product);
+    const slug = slugOf(isFairwayBarrel(spec) ? "Barrel Fairway" : line.product);
     designs.push({
       page: i + 1, designId: `${designNo}-${line.letter}-${slug}`, designLetter: line.letter, idKind: "studio",
       productType: slug, product: line.product, designName: titleOf(spec), colorway: spec.cw || "",

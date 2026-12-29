@@ -16,11 +16,11 @@ const GS_BASE = "https://cdn.jsdelivr.net/npm/@jspawn/ghostscript-wasm@0.0.2/";
 export const PATTERNS = {
   "Driver": "exotic-driver", "Fairway": "exotic-fairway", "Hybrid": "exotic-hybrid", "Blade": "exotic-blade",
   "Mid Mallet": "exotic-mid-mallet", "Mallet": "exotic-mallet", "Center Shaft Mallet": "exotic-center-shaft-mallet",
-  "DF3 Mallet": "exotic-df3-mallet", "Barrel": "exotic-barrel", "Alignment Stick Cover": "exotic-alignment-stick-cover",
+  "DF3 Mallet": "exotic-df3-mallet", "Barrel": "exotic-barrel", "Barrel Fairway": "exotic-barrel-fairway", "Alignment Stick Cover": "exotic-alignment-stick-cover",
 };
 const PRODUCT_RULES = [
   [/mini ?driver|round ?mallet|mezz|belt|key ?fob|towel|pin ?flag|pouch|range ?finder|wine|yardage|score ?card/, null],   // no pattern of these here: left alone
-  [/barr?el/, "Barrel"], [/center ?shaft/, "Center Shaft Mallet"], [/\bdf ?3/, "DF3 Mallet"], [/mid ?mallet/, "Mid Mallet"], [/mallet/, "Mallet"],
+  [/barr?el.*fairway|fairway.*barr?el/, "Barrel Fairway"], [/barr?el/, "Barrel"], [/center ?shaft/, "Center Shaft Mallet"], [/\bdf ?3/, "DF3 Mallet"], [/mid ?mallet/, "Mid Mallet"], [/mallet/, "Mallet"],
   [/blade|putter/, "Blade"], [/driver/, "Driver"], [/fairway/, "Fairway"], [/hybrid/, "Hybrid"], [/align/, "Alignment Stick Cover"],
 ];
 /** "Barrell Driver", "Quilted Fairway Full", "Hole7_Fairway.ai" -> the pattern's product; "" = says nothing, null = no pattern. */

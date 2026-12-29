@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import axios from "axios";
 import { API_ROOT } from "./apiRoot";
 import {
-  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, COLORBLOCK_DEFAULT, PERF_DEFAULT, PLATE_DEFAULT, PATCH_LINE, roleLine, roleAllowsPatchLeather, PAINT_DEFAULT, CAMOTEXT_DEFAULT, SCATTER_DEFAULT, PATCH_DEFAULT, burnColor, drawVerOf, DIAGONAL_DEFAULT, ZIGZAG_DEFAULT, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob,
+  loadStudioData, createStudio, ensureTiles, slug, downloadCanvas, canvasToBlob, hexToRgb, PATTERN_DEFAULT, COLORBLOCK_DEFAULT, PERF_DEFAULT, PLATE_DEFAULT, PATCH_LINE, roleLine, roleAllowsPatchLeather, PAINT_DEFAULT, CAMOTEXT_DEFAULT, SCATTER_DEFAULT, PATCH_DEFAULT, burnColor, drawVerOf, DIAGONAL_DEFAULT, ZIGZAG_DEFAULT, patchLines, camoWord, camoLines, camoTextFits, CAMO_LINE_MAX, NUMBER_DEFAULTS, NUMBER_FONTS, QUILT_PATTERNS, OIL_DEFAULT, pngWithDpi, downloadBlob, productLabel, specLabel, isFairwayBarrel,
 } from "./headcoverStudio/engine";
 import { studioDataBase, picturesVersion } from "./headcoverStudio/dataBase";
 import { howItsMade, drawHowMade } from "./headcoverStudio/howmade";
@@ -68,7 +68,7 @@ const PORTAL_PRODUCTS = ["Driver", "Fairway", "Hybrid", "Blade", "Mallet", "Mid 
 // a hidden copy of the Studio, opened by the Studio itself, redrawing one sent design's portal pictures
 const BG_REDRAW = typeof window !== "undefined" && window.parent !== window && new URLSearchParams(window.location.search).get("bg") === "1";
 const SMALL_DEVICE = typeof navigator !== "undefined" && (/Silk|; KF[A-Z]{2,}|Android|Mobile/i.test(navigator.userAgent || "") || (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4));
-const PORTAL_ORDER = [...PORTAL_PRODUCTS, "Barrel", "Alignment Stick Cover", "Zipper Pouch", "Valuables Pouch", "Range Finder Case", "Wine Tote", "Scorecard Holder", "Yardage Book Holder"];
+const PORTAL_ORDER = [...PORTAL_PRODUCTS, "Barrel", "Barrel Fairway", "Alignment Stick Cover", "Zipper Pouch", "Valuables Pouch", "Range Finder Case", "Wine Tote", "Scorecard Holder", "Yardage Book Holder"];
 // design letters: A..Z, AA, AB... A letter is never handed out twice in a session (one the club dropped keeps its
 // "Not for us" answer in their portal, so a new design reusing it would show up as already turned down)
 const letterAt = (i) => (i < 26 ? String.fromCharCode(65 + i) : String.fromCharCode(64 + Math.floor(i / 26)) + String.fromCharCode(65 + (i % 26)));
@@ -644,7 +644,7 @@ async function tvFrame(page, designs, idx, club, close) {
   const title = club || "Headcover Studio";
   x.fillText(title, tx, 44);
   tx += x.measureText(title).width + 26;
-  if (d) { x.fillStyle = "#b9b9b9"; x.font = "500 28px Inter, Arial, sans-serif"; x.fillText(`${d.spec.name}  ·  ${d.spec.product}`, tx, 45); }
+  if (d) { x.fillStyle = "#b9b9b9"; x.font = "500 28px Inter, Arial, sans-serif"; x.fillText(`${d.spec.name}  ·  ${specLabel(d.spec)}`, tx, 45); }
   x.textAlign = "right"; x.fillStyle = "#8a8a8a"; x.font = "500 26px Inter, Arial, sans-serif";
   if (designs.length > 1) x.fillText(`${idx + 1} of ${designs.length}`, W - 44, 45);
   x.textAlign = "left";
@@ -1575,7 +1575,7 @@ function HeadcoverStudioInner() {
     for (let k = 0; k < sig.length; k++) h = (h * 31 + sig.charCodeAt(k)) | 0;
     return `${pg.__tvId}-${i}-${(h >>> 0).toString(36)}`;
   };
-  const tvMetaOf = (d, i) => ({ layout: "tv", name: d.spec.name, product: d.spec.product, club: club.trim(), n: i + 1, total: designs.length });
+  const tvMetaOf = (d, i) => ({ layout: "tv", name: d.spec.name, product: specLabel(d.spec), club: club.trim(), n: i + 1, total: designs.length });
   useEffect(() => {
     if (!tvOn || tvMode !== "designs" || !tvCanvas) return undefined;   // the current design goes to the TV from any screen of the Studio
     const order = [idx, idx + 1, idx - 1, idx + 2, idx - 2].filter((i) => i >= 0 && i < designs.length && tvPageOf(designs[i]));
@@ -2170,7 +2170,7 @@ function HeadcoverStudioInner() {
     const added = [];
     for (const [i, file] of list.entries()) {
       let prod = productFromName(file.name, S.customProducts()) || product, T = S.customTemplate(prod);
-      if (!T) { showToast(`No ${prod} template.`); continue; }
+      if (!T) { showToast(`No ${productLabel(prod)} template.`); continue; }
       setCustomBusy(list.length > 1 ? `Reading ${i + 1} of ${list.length}…` : `Reading ${file.name}…`);
       const pv = await artPreview(file), tmp = `tmp-${uid()}`;
       if (pv) S.setCustomArt(tmp, pv.canvas);
@@ -2199,7 +2199,7 @@ function HeadcoverStudioInner() {
     setCustomBusy(null);
     if (!added.length) return;
     setView("review"); setCustomOpen(false); setPickRole(null); setEditing(added.length === 1);
-    showToast(added.length === 1 ? `Added ${added[0].spec.design}. Check the fit in Edit. The art keeps uploading in the background.`
+    showToast(added.length === 1 ? `Added ${specLabel(added[0].spec)} · ${added[0].spec.name}. Check the fit in Edit. The art keeps uploading in the background.`
       : `Added ${added.length} custom designs. The art keeps uploading in the background.`);
   };
   const setCustom = (patch) => cur && liveSpec({ ...cur.spec, custom: { ...cur.spec.custom, ...patch } });
@@ -3684,7 +3684,7 @@ function HeadcoverStudioInner() {
       || (typeof ImageBitmap !== "undefined" && v instanceof ImageBitmap) || (typeof HTMLImageElement !== "undefined" && v instanceof HTMLImageElement)) ? undefined : v);
     const lb = logoBlob.current, cb = courseBlob.current;
     const str = JSON.stringify(d.spec, skip) + "|" + drawVerOf(d.spec.kind) + "|" + (lb ? `${lb.size}.${lb.type}` : "") + "|" + (cb ? cb.size : "")
-      + "|" + JSON.stringify(S.logoMap ? S.logoMap() : null) + (noProducts ? "" : "|" + [...S.products].join(","));
+      + "|" + JSON.stringify(S.logoMap ? S.logoMap() : null) + (noProducts ? "" : "|" + S.products.filter((p) => p !== "Barrel Fairway").join(","));
     let h = 2166136261;
     for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
     return (h >>> 0).toString(36) + str.length.toString(36);
@@ -3723,7 +3723,8 @@ function HeadcoverStudioInner() {
     // let the screen breathe between drawings (a message, not a timer: the browser slows timers to once a minute in a
     // tab that's been in the background a while, which made a club's redraw crawl)
     const pause = () => new Promise((r) => { const ch = new MessageChannel(); ch.port1.onmessage = () => r(); ch.port2.postMessage(0); });
-    const covers = [...S.products].sort((a, b) => (PORTAL_ORDER.indexOf(a) + 99) % 99 - (PORTAL_ORDER.indexOf(b) + 99) % 99);
+    // stock designs aren't offered on the Barrel Fairway by themselves: a club sees it where it was drawn for them
+    const covers = S.products.filter((p) => p !== "Barrel Fairway").sort((a, b) => (PORTAL_ORDER.indexOf(a) + 99) % 99 - (PORTAL_ORDER.indexOf(b) + 99) % 99);
     // only what changed since the last save (a redraw for the portal draws everything)
     const had = force ? { sigs: {}, pics: {}, only: {} } : await readSigsEverywhere(token), old = had.sigs, sigs = {};
     // a design with product pages (Fairway, Blade… tabs) folds them into one short fingerprint: Drive cuts a long one
@@ -3892,7 +3893,7 @@ function HeadcoverStudioInner() {
         const o = optsFor(d.spec), f = furOf(d.spec), hasFur = !!f;
         job.designs.push({ key: uuid(), page, designId: uuid(),
           meta: {
-            productType: productType(d.spec.product),
+            productType: isFairwayBarrel(d.spec) ? "barrel_fairway" : productType(d.spec.product),   // the order form reads "barrel" as the Barrell Driver
             product: d.spec.product,
             designName: designTitle(d.spec),
             colorway: d.spec.cw || "",
@@ -4015,7 +4016,7 @@ function HeadcoverStudioInner() {
             <button key={d.uid} className={`pt-tab${d === cur ? " on" : ""}${d.variant && !d.follow ? " own" : ""}`}
               onClick={() => { setIdx(i); setPickRole(null); }}
               title={d.variant ? (d.follow ? "Follows the first page until you change it here" : "Changed on its own") : "Changes here carry to the other products, unless one was changed on its own"}>
-              {d.spec.product}{w && w.qty ? <small>{w.qty}</small> : null}{d.variant && !d.follow ? <i>own</i> : null}
+              {specLabel(d.spec)}{w && w.qty ? <small>{w.qty}</small> : null}{d.variant && !d.follow ? <i>own</i> : null}
             </button>
           );
         })}
@@ -4027,7 +4028,7 @@ function HeadcoverStudioInner() {
   const metaEl = cur ? (
                   <div className="rv-meta">
                     {prodTabs}
-                    <div className="nm">{cur.spec.design}{cur.spec.kind === "custom" ? <><span className={"dstat art-" + (cur.spec.custom?.status || "sketch")}>{ART_STATUS[cur.spec.custom?.status || "sketch"]}</span>{cur.spec.custom?.uploading === "yes" && <span className="cw">· art uploading…</span>}{cur.spec.custom?.uploading === "failed" && <span className="cw" style={{ color: "#b3261e" }}>· art didn't upload</span>}</> : <span className="cw">Colorway {cur.spec.cw}</span>}
+                    <div className="nm">{specLabel(cur.spec)} · {designTitle(cur.spec)}{cur.spec.kind === "custom" ? <><span className={"dstat art-" + (cur.spec.custom?.status || "sketch")}>{ART_STATUS[cur.spec.custom?.status || "sketch"]}</span>{cur.spec.custom?.uploading === "yes" && <span className="cw">· art uploading…</span>}{cur.spec.custom?.uploading === "failed" && <span className="cw" style={{ color: "#b3261e" }}>· art didn't upload</span>}</> : <span className="cw">Colorway {cur.spec.cw}</span>}
                       {designLabel(cur) && <span className="dlabel">{designLabel(cur)}</span>}
                       {cur.letter && orders[cur.letter] ? <span className="dstat ordered">Ordered #{orders[cur.letter]}</span>
                         : cur.locked ? <span className="dstat approved">Approved</span> : <span className="dstat">Concept</span>}</div>
@@ -4079,7 +4080,7 @@ function HeadcoverStudioInner() {
                   <h3>Edit design</h3>
                   {prodTabs ? (<>
                     {prodTabs}
-                    <div className="small prodtabs-tip">{cur.variant ? `Changes here are for the ${cur.spec.product} only.`
+                    <div className="small prodtabs-tip">{cur.variant ? `Changes here are for the ${specLabel(cur.spec)} only.`
                       : "Changes here carry to their other products, unless one was changed on its own."}</div>
                   </>) : null}
                   <div className="small">Click a part, then pick its material. Edited designs are locked so “Create new ones” keeps them.</div>
@@ -5031,7 +5032,7 @@ function HeadcoverStudioInner() {
               {S.products.map((p) => (
                 <button key={p} className={products.includes(p) ? "on" : ""}
                   onClick={() => setProducts((cur) => (cur.includes(p) ? (cur.length > 1 ? cur.filter((x) => x !== p) : cur) : [...cur, p]))}>
-                  {p}
+                  {productLabel(p)}
                 </button>
               ))}
             </span>
@@ -5266,7 +5267,7 @@ function HeadcoverStudioInner() {
             <div className="small" style={{ marginBottom: 8 }}>Pick the product, then the style. It goes on the end of the strip in your colors, and nothing else changes.</div>
             <div className="lines" style={{ flexWrap: "wrap", marginBottom: 10 }}>
               {S.products.map((p) => (
-                <button key={p} className={addOne.product === p ? "on" : ""} disabled={addOne.busy} onClick={() => openAddOne(p)}>{p}</button>
+                <button key={p} className={addOne.product === p ? "on" : ""} disabled={addOne.busy} onClick={() => openAddOne(p)}>{productLabel(p)}</button>
               ))}
             </div>
             {!addOne.styles ? <div className="small">Loading styles…</div> : (
@@ -5353,7 +5354,7 @@ function HeadcoverStudioInner() {
               <div className="lines" style={{ margin: "12px 0", flexWrap: "wrap" }}>
                 {addProd.options.map((o) => (
                   <button key={o.product} disabled={!o.spec} className={addProd.sel.includes(o.product) ? "on" : ""} title={o.spec ? "" : addProd.custom ? `On request: this art isn't laid out on the ${o.product} by itself` : `This design isn't made on the ${o.product}`}
-                    onClick={() => setAddProd((v) => ({ ...v, sel: v.sel.includes(o.product) ? v.sel.filter((x) => x !== o.product) : [...v.sel, o.product] }))}>{o.product}</button>
+                    onClick={() => setAddProd((v) => ({ ...v, sel: v.sel.includes(o.product) ? v.sel.filter((x) => x !== o.product) : [...v.sel, o.product] }))}>{productLabel(o.product)}</button>
                 ))}
               </div>
             )}
@@ -5534,7 +5535,7 @@ function HeadcoverStudioInner() {
             <div className="small">Finished art already laid out on the pattern: a course drawing, hole map or mascot. PNG, JPG, PDF or PSD (the saved image is used; your file isn't changed). It goes in the PDF like the other designs; the order uses your full-size file as the flat.</div>
             <div className="small" style={{ marginTop: 10 }}>Product <span style={{ opacity: 0.7 }}>· used when the file name doesn't say (e.g. "Hole7_Fairway.psd" goes on the fairway)</span></div>
             <div className="lines" style={{ margin: "4px 0 10px", flexWrap: "wrap" }}>
-              {S.customProducts().map((p) => <button key={p} className={customProduct === p ? "on" : ""} onClick={() => setCustomProduct(p)}>{p}</button>)}
+              {S.customProducts().map((p) => <button key={p} className={customProduct === p ? "on" : ""} onClick={() => setCustomProduct(p)}>{productLabel(p)}</button>)}
             </div>
             <div className="small">Needlepoint <span style={{ opacity: 0.7 }}>· a Needlepoint Studio file (.jrneedlepoint.json), or a PDF of several belts or key fobs (one design per page)</span></div>
             <div className="lines" style={{ margin: "4px 0 10px", flexWrap: "wrap" }}>

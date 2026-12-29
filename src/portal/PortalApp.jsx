@@ -774,6 +774,8 @@ function startChoices(d) {
 const ALL_PRODUCTS = ["Driver", "Fairway", "Hybrid", "Blade", "Mallet", "Mid Mallet", "Center Shaft Mallet", "DF3 Mallet",
   "Barrel", "Alignment Stick Cover", "Zipper Pouch", "Valuables Pouch", "Range Finder Case", "Yardage Book Holder",
   "Scorecard Holder", "Wine Tote"];
+// "Barrel" is the driver (its name before the fairway had one of its own)
+const prodLabel = (p) => (p === "Barrel" ? "Barrel Driver" : p || "");
 const PRODUCT_WORD = /(driver|fairway|hybrid|blade|mallet|putter)$/i;
 const ANSWERS = [
   { v: "love", label: "Love it as is" },
@@ -1085,7 +1087,7 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
       return used.reduce((n, x) => n + x.n, 0) < SHAPE ? `${names[pages.indexOf(pg)]}: at least ${SHAPE} of one product` : null;
     }
     const low = xs.find((x) => x.n < each);
-    if (low) return `${names[pages.indexOf(pg)]} ${low.product}: at least ${each}`;
+    if (low) return `${names[pages.indexOf(pg)]} ${prodLabel(low.product)}: at least ${each}`;
     const sum = xs.reduce((n, x) => n + x.n, 0);
     return sum < total ? `${names[pages.indexOf(pg)]}: at least ${total} in total` : null;
   };
@@ -1195,7 +1197,7 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
           <ul className="pt-sent-list">
             {sent.items.map((x, k) => (
               <li key={k}>
-                {names[pages.findIndex((q) => q.letter === x.letter)]}, {x.product}:{" "}
+                {names[pages.findIndex((q) => q.letter === x.letter)]}, {prodLabel(x.product)}:{" "}
                 {x.reaction === "drop" ? "not for us" : x.reaction === "change" ? `change "${x.note}"${x.qty ? `, ${x.qty} pcs` : ""}` : `${x.qty} pcs as is`}
               </li>
             ))}
@@ -1247,7 +1249,7 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
               <div className="pt-look-side">
                 {productsOf(pg).filter((p) => side.includes(p)).map((p) => (
                   <button type="button" key={p} className="pt-look-thumb" onClick={() => bringUp(pg, p)} title={`Show the ${p} big`}>
-                    <span><i aria-hidden="true">✓</i>{p}</span>
+                    <span><i aria-hidden="true">✓</i>{prodLabel(p)}</span>
                     {pic(pg, p) ? <img src={pic(pg, p).url} alt="" /> : <div className="pt-bone pt-bone-small">Proof needed</div>}
                   </button>
                 ))}
@@ -1265,7 +1267,7 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
                   title={can(pg, p) ? (pic(pg, p) ? "" : "We'll draw this for you") : "This design doesn't go on this product"}
                   className={`pt-sq${on.includes(p) ? " on" : ""}`} onClick={() => tapProduct(pg, p)}>
                   {on.includes(p) ? <i aria-hidden="true">✓</i> : null}
-                  {p}
+                  {prodLabel(p)}
                 </button>
               ))}
             </div>
@@ -1309,10 +1311,10 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
           <div className="pt-ord-cells">
             {on.map((p) => (
               <div className="pt-ord-cell" key={p}>
-                <span className="pt-ord-prod">{p}</span>
-                {pic(pg, p) ? <img src={pic(pg, p).url} alt={`${names[k]} on a ${p}`} /> : <div className="pt-bone">{p} proof needed</div>}
+                <span className="pt-ord-prod">{prodLabel(p)}</span>
+                {pic(pg, p) ? <img src={pic(pg, p).url} alt={`${names[k]} on a ${prodLabel(p)}`} /> : <div className="pt-bone">{prodLabel(p)} proof needed</div>}
                 {counts ? (
-                  <Qty value={(qty[pg.letter] || {})[p] || ""} min={ruleOf(pg).each} label={`How many ${p}`} onChange={(t) => setN(pg, p, t)} />
+                  <Qty value={(qty[pg.letter] || {})[p] || ""} min={ruleOf(pg).each} label={`How many ${prodLabel(p)}`} onChange={(t) => setN(pg, p, t)} />
                 ) : null}
                 {counts && on.length > 1 ? (
                   <button type="button" className="pt-link" onClick={() => tapProduct(pg, p)}>
@@ -1326,7 +1328,7 @@ function ReviewFlow({ d, preview, clubId, minRules, onBack, onSaved }) {
             <select className="pt-input pt-sq-select" value="" aria-label="Add a product" onChange={(e) => e.target.value && tapProduct(pg, e.target.value)}>
               <option value="">Add a product</option>
               {addable.map((p) => (
-                <option key={p} value={p}>{`${p}${pic(pg, p) ? "" : " (we'll draw it)"}`}</option>
+                <option key={p} value={p}>{`${prodLabel(p)}${pic(pg, p) ? "" : " (we'll draw it)"}`}</option>
               ))}
             </select>
           ) : null}
@@ -1465,7 +1467,7 @@ function DesignReview({ d, onBack, onSaved }) {
       const anyQ = new Set(d.pages.filter((pg) => pg.anyQty).map((pg) => pg.letter));
       const short = kept.find((x) => (Number(x.qty) || 0) < (anyQ.has(x.letter) ? 1 : MIN_QTY));
       if (!kept.length) return setError("Tap Keep, or type how many, on what you'd like to order.");
-      if (short) return setError(`Add a quantity of at least ${MIN_QTY} for ${short.product}.`);
+      if (short) return setError(`Add a quantity of at least ${MIN_QTY} for ${prodLabel(short.product)}.`);
     } else if (!note.trim() && !items.some((x) => x.note.trim() || x.reaction === "change" || x.reaction === "drop")) {
       return setError("Tell us what you'd like changed: tap Change on a product, or write a note at the bottom.");
     }
@@ -1512,7 +1514,7 @@ function DesignReview({ d, onBack, onSaved }) {
                       {p ? <img src={p.url} alt={`${pg.name} on a ${c.product}`} loading="lazy" onError={() => picFailed(p.url)} /> : <span>We'll draw this one for you</span>}
                     </button>
                     <div className="pt-tile-head">
-                      <b>{c.product}</b>
+                      <b>{prodLabel(c.product)}</b>
                       {!done && !(p && p.base) ? (
                         <button type="button" className="pt-link pt-tile-x" onClick={() => remove(pg.letter, c.product)} aria-label={`Take off ${c.product}`}>
                           Remove
@@ -1566,12 +1568,12 @@ function DesignReview({ d, onBack, onSaved }) {
                 <span className="pt-addon-label">See it on</span>
                 {notYet.map((x) => (
                   <button type="button" className="pt-chip" key={x.product} onClick={() => add(pg.letter, x.product)}>
-                    {x.product}
+                    {prodLabel(x.product)}
                   </button>
                 ))}
                 {askable.map((product) => (
                   <button type="button" className="pt-chip pt-chip-ask" key={product} onClick={() => add(pg.letter, product, true)}>
-                    {product}
+                    {prodLabel(product)}
                   </button>
                 ))}
               </div>
@@ -1623,7 +1625,7 @@ function DesignReview({ d, onBack, onSaved }) {
             {d.details.items.map((x, i) => (
               <li key={i}>
                 {x.design ? `${x.design}, ` : ""}
-                {x.product}: {x.reaction === "drop" ? "not for us" : `${x.qty} pcs`}
+                {prodLabel(x.product)}: {x.reaction === "drop" ? "not for us" : `${x.qty} pcs`}
                 {x.note ? `. "${x.note}"` : ""}
               </li>
             ))}
@@ -1633,7 +1635,7 @@ function DesignReview({ d, onBack, onSaved }) {
       ) : null}
 
       {zoom ? (
-        <Modal title={zoom.product} onClose={() => setZoom(null)}>
+        <Modal title={prodLabel(zoom.product)} onClose={() => setZoom(null)}>
           <img className="pt-zoom" src={zoom.url} alt={zoom.product} />
         </Modal>
       ) : null}

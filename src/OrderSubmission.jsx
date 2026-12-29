@@ -266,6 +266,7 @@ function matchInventoryName(candidates, names) {
 const PRINT_OUTLINE_NAMES = {
   alignment_stick_cover: "AlignmentStickCoverBlackOutline",
   barrel: "BarrelDriverBlackOutline",
+  barrel_fairway: "BarrelFairwayBlackOutline",
   blade: "BladeBlackOutline",
   center_shaft_mallet: "CenterShaftMalletTBlackOutline",
   df3_mallet: "DF3MalletBlackOutline",

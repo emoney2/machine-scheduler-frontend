@@ -358,6 +358,15 @@ export async function ensureTiles(list) {
   );
 }
 
+/* The barrel comes as a driver and a fairway. "Barrel" is the driver (its name in every design saved before the fairway
+   had a pattern of its own), so it only changes in what people read. */
+export const isBarrel = (p) => p === "Barrel" || p === "Barrel Fairway";
+export const productLabel = (p) => (p === "Barrel" ? "Barrel Driver" : p || "");
+export const isFairwayBarrel = (spec) => !!spec && (spec.product === "Barrel Fairway"
+  || (spec.product === "Barrel" && spec.kind === "custom" && /fairway/i.test(`${spec.name || ""} ${(spec.custom && spec.custom.file) || ""}`)));
+/** The product a design is, as people read it: "Barrel Driver", "Barrel Fairway", "Driver"... */
+export const specLabel = (spec) => (isFairwayBarrel(spec) ? "Barrel Fairway" : productLabel(spec && spec.product));
+
 /* ---------- studio ---------- */
 
 // Quilt stitching as real thread: a sunken needle channel, then thick dashed stitches in the thread
@@ -737,7 +746,7 @@ const PERF_MODE = { "Driver": "up", "Fairway": "up", "Hybrid": "up", "Alignment 
 export const PERF_PRODUCTS = Object.keys(PERF_MODE);
 // the riveted plate also goes on these: the barrel's top, the alignment stick (running down it, the logo turned
 // when it's wide) and the wine tote's main body
-const PLATE_EXTRA = ["Barrel", "Wine Tote", "Alignment Stick Cover", "Range Finder Case"];
+const PLATE_EXTRA = ["Barrel", "Barrel Fairway", "Wine Tote", "Alignment Stick Cover", "Range Finder Case"];
 // Riveted Plate: a leather plate with the logo, held on at its four corners with 8 mm flat-head screws. Two plate
 // sizes, the same on every product: a tall logo gets the vertical plate, a wide one the horizontal (Edit can override).
 // Not on the alignment stick
@@ -1577,7 +1586,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
   // outline, like a vintage tackle-twill jersey number) with the club logo underneath
   const NUMBER_DEFAULT = NUMBER_DEFAULTS;
   const NUMBER_FOR = { Driver: ["1"], Fairway: ["3", "5"], Hybrid: ["X"], Blade: ["1"], Mallet: ["1"], "Mid Mallet": ["1"], "Center Shaft Mallet": ["1"], "DF3 Mallet": ["1"],
-    "Zipper Pouch": ["1"], Barrel: ["1"], "Alignment Stick Cover": ["1"], "Valuables Pouch": ["1"], "Wine Tote": ["1"] };   // the numbers each product gets by default
+    "Zipper Pouch": ["1"], Barrel: ["1"], "Barrel Fairway": ["3"], "Alignment Stick Cover": ["1"], "Valuables Pouch": ["1"], "Wine Tote": ["1"] };   // the numbers each product gets by default
   const INITIAL_FOR = { "Zipper Pouch": 1, "Valuables Pouch": 1 };
   function clubInitial() {   // "The Cherokee Town & Country Club" → C
     const w = String(CLUB_NAME || "").replace(/^\s*the\s+/i, "").match(/[A-Za-z]/);
@@ -2285,7 +2294,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     // the barrel: the logo is on its top, so the split goes level round the body, halfway down; the top stays the top leather.
     // the valuables pouch: front and back in their own leathers, the seam along the bottom (the fold)
     // the wine tote: a straight seam round the body, the bottom quarter in the second leather (its base disc too)
-    const barrel = T.product === "Barrel", fold = T.product === "Valuables Pouch", tote = T.product === "Wine Tote";
+    const barrel = isBarrel(T.product), fold = T.product === "Valuables Pouch", tote = T.product === "Wine Tote";
     const F = barrel ? frontPanel(T, { x: 0.5, y: 0.78 }) : fold ? frontPanel(T, { x: 0.5, y: 0.5 }) : tote ? frontPanel(T, { x: 0.5, y: 0.7 }) : frontPanel(T), b = F.box, ppi = T.pxPerInch || 60;
     const t = fold || tote || barrel ? 0 : Math.tan(((C.angle || 0) * Math.PI) / 180);
     const cx = b.x + b.w / 2; let cy = b.y + b.h * (barrel || fold ? 0.5 : tote ? 0.75 : C.height == null ? 0.56 : C.height);
@@ -3149,14 +3158,14 @@ export function createStudio({ materials, furs, templates, proofs }) {
           if (cw === tways[0][0]) NUMBER_FOR[T.product].slice(0, 1).forEach((n) => specs.push({ tpl: T.id, product: T.product, name: osName(n), design: `${T.product} · ${osName(n)}`, cw, kind: "number",
             roles: [{ label: "Leather", mat: body }, { label: "Number", mat: num }, { label: "Number outline", mat: under }, { label: "Stripe", mat: con }], numberSlot: n, number: { ...NUMBER_DEFAULT, text: n, size: T.oldSchool && T.oldSchool.noNumber ? 1 : 0.85 } }));   // a number starts at 85%
         }
-        if (cw === tways[0][0] && !/^(Valuables Pouch|Wine Tote|Barrel)$/.test(T.product)) {   // Diagonal Stripes (Seminole); not on the barrel
+        if (cw === tways[0][0] && !/^(Valuables Pouch|Wine Tote|Barrel|Barrel Fairway)$/.test(T.product)) {   // Diagonal Stripes (Seminole); not on the barrel
           const P = picks.map(smoothFor), body = P.reduce((b, m) => (lum(m.rgb) < lum(b.rgb) ? m : b), P[0]);
           const rest = P.filter((m) => m !== body && dE(m.rgb, body.rgb) > 30);
           const l1 = rest[0] || (isLight(body) ? NAVY : WHITE), l2 = rest[1] || l1;
           specs.push({ tpl: T.id, product: T.product, name: "Diagonal Stripes", design: `${T.product} · Diagonal Stripes`, cw, kind: "diagonal",
             roles: [{ label: "Leather", mat: body }, { label: "Line 1", mat: l1 }, { label: "Line 2", mat: l2 }], diagonal: { ...DIAGONAL_DEFAULT } });
         }
-        if (cw === tways[0][0] && T.logo && !/^(Wine Tote|Barrel)$/.test(T.product)) {   // Zigzag Logo: a tonal zigzag over each shape's edge
+        if (cw === tways[0][0] && T.logo && !/^(Wine Tote|Barrel|Barrel Fairway)$/.test(T.product)) {   // Zigzag Logo: a tonal zigzag over each shape's edge
           const body = special.scatter.A.body;   // the light leather the logo reads best on (as Pinstripe A)
           specs.push({ tpl: T.id, product: T.product, name: "Zigzag Logo", design: `${T.product} · Zigzag Logo`, cw, kind: "zigzag",
             roles: [{ label: "Leather", mat: body }], zigzag: { ...ZIGZAG_DEFAULT } });
@@ -3437,13 +3446,13 @@ export function createStudio({ materials, furs, templates, proofs }) {
   // the JR & Co. mark, top right of a page that isn't a 3D proof (those carry it in their own artwork)
   let JR_MARK = null, JR_MARK_P = null;
   const jrMark = () => JR_MARK_P || (JR_MARK_P = loadImg(`${(typeof process !== "undefined" && process.env && process.env.PUBLIC_URL) || ""}/brand/jr-logo-black.png`).then((im) => (JR_MARK = im)).catch(() => null));
-  function shapePage(T, img, flat, side = 80, W = 1536) {
+  function shapePage(T, img, flat, side = 80, W = 1536, title = "") {
     const H = 1024, c = makeCanvas(W, H), x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, W, H);
     const src = img || flat, sw = src.width || src.naturalWidth, sh = src.height || src.naturalHeight;
     const k = Math.min((W - side * 2) / sw, (H - 170) / sh), fw = sw * k, fh = sh * k;
     x.imageSmoothingQuality = "high"; x.drawImage(src, (W - fw) / 2, 110 + (H - 150 - fh) / 2, fw, fh);
     x.fillStyle = "#1a1a1a"; x.font = "600 30px Helvetica, Arial, sans-serif"; x.textBaseline = "top";
-    x.fillText(T.product.toUpperCase(), 60, 30);
+    x.fillText((title || productLabel(T.product)).toUpperCase(), 60, 30);
     if (JR_MARK) { const mh = 86, mw = mh * (JR_MARK.width / JR_MARK.height); x.drawImage(JR_MARK, W - 50 - mw, 22, mw, mh); }
     return c;
   }
@@ -3596,8 +3605,13 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const outside = { pieces: pieces.length, shape };
     // add-on pieces / custom pattern: the page is the uploaded file as it is (flat, not 3D).
     // addonLayer() can draw add-on pieces in 3D if that's wanted again: renderProof(P, flat, fur, null, furMaskOf(T, flat), addonLayer(P, T, art, pieces))
-    if (shape) { const canvas = shapePage(T, img, flat); return { flat, canvas, proof: canvas, outside }; }
+    if (shape) { const canvas = shapePage(T, img, flat, undefined, undefined, specLabel(spec)); return { flat, canvas, proof: canvas, outside }; }
     const canvas = P ? renderProof(P, flat, fur, null, furMaskOf(T, flat)) : flat;
+    // fairway art laid out on the driver's barrel (made before the Barrel Fairway had its own pattern): titled for what it is
+    if (P && T.product === "Barrel" && isFairwayBarrel(spec)) {
+      const Q = proofs.find((p) => p.name === "Barrel Fairway"), ov = Q && Q.overlay ? await loadImg(Q.dir + Q.overlay) : null;
+      if (ov) { const g = canvas.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(40, 30, 500, 80); g.drawImage(ov, 40, 30, 500, 80, 40, 30, 500, 80); }
+    }
     return { flat, canvas, proof: canvas, outside };
   }
   // main + secondary logo designs: the same art laid out on the other products (logoLayout.js)
@@ -3643,7 +3657,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       case "riveted": mats = [r[0], r[0], r[0], r[0]]; plate = { ...PLATE_DEFAULT, ...(spec.plate || {}), plate: r[1] || NAVY }; break;
       case "perforated": mats = [r[0], r[0], r[0], r[0]]; perf = { ...PERF_DEFAULT, ...(spec.perf || {}), under: r[1] || NAVY, logoScale: spec.logoScale || logoScale || 2.2 }; break;
       case "colorblock": { const bk = r[2] || r[0]; mats = [bk, bk, bk, bk]; colorblock = { ...COLORBLOCK_DEFAULT, ...(spec.colorblock || {}), top: r[0], bottom: r[1] || r[0], logoScale: spec.logoScale || logoScale || 1 };
-        if (T.product === "Barrel" && !spec.logoScale) logoScale = (logoScale || 1) * 0.75;   // the barrel top: a 25% smaller logo
+        if (isBarrel(T.product) && !spec.logoScale) logoScale = (logoScale || 1) * 0.75;   // the barrel top: a 25% smaller logo
         break; }
       case "stripes": mats = [r[0], r[0], r[0], r[0]]; stripes = r.slice(1); break;
       case "tartan": mats = [r[0], r[0], r[0], r[0]]; tartan = r.slice(1).map((m) => m.hex); break;
