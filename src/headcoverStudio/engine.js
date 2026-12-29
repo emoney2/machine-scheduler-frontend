@@ -1176,7 +1176,8 @@ export function createStudio({ materials, furs, templates, proofs }) {
         x.save(); x.translate(i * cw + off, j * ch);
         if (P.loose > 0) {   // off the grid: nudged within its own space, and tilted a little
           const [a, b, t] = looseAt(i, j, P.seed || 0), k = Math.min(1, P.loose);
-          x.translate(a * k * (P.gapX * 0.5 + P.size * 0.12) * ppi, b * k * (P.gapY * 0.5 + P.size * 0.06) * ppi); x.rotate((t * k * 24 * Math.PI) / 180);
+          const row = looseAt(0, j, (P.seed || 0) + 3)[0];   // a whole row drifts together, so marks side by side never run into each other
+          x.translate(k * (row * cw * 0.24 + a * P.gapX * 0.14 * ppi), b * k * P.gapY * 0.42 * ppi); x.rotate((t * k * 20 * Math.PI) / 180);
         }
         if (inside && !inside(x.getTransform())) { x.restore(); continue; }
         if (P.flip && !(T.pattern && T.pattern.upright) && !(i & 1)) x.rotate(Math.PI);   // 180, 0, 180, 0 along each row (upright: every mark right way up)
