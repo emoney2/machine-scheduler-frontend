@@ -19,6 +19,7 @@ import { putJob, deleteJob, listJobs, shareToken as shareToken_, isOffline } fro
 import { qrSvg } from "./headcoverStudio/qrcode";
 import NeedlepointAiModal, { NP_LAYER_CLIPBOARD } from "./headcoverStudio/NeedlepointAiModal";
 import NeedlepointLibraryModal from "./headcoverStudio/NeedlepointLibraryModal";
+import SaveLine, { saveRows } from "./headcoverStudio/SaveLine";
 import DesignMemo from "./headcoverStudio/DesignMemo";
 import NpLoading from "./headcoverStudio/NpLoading";
 import { openNpKit, buildNpDesign, NP_AUTO_BACKGROUNDS, NP_ALT_BACKGROUNDS, NP_CAMOS, npBackgrounds, npAutoColors, npTurnRight, NP_FOB, NP_WRAP, npInfo, npRemake, NP_COMBOS } from "./headcoverStudio/npAuto";
@@ -905,6 +906,7 @@ function HeadcoverStudioInner() {
       try {
         const data = await loadStudioData(await studioDataBase());
         if (!alive) return;
+        dataRef.current = data;
         const s = createStudio(data);
         studioRef.current = s;
         const fur = s.furs.find((f) => f.name === DEFAULT_FUR) || s.furs[0];
@@ -953,6 +955,7 @@ function HeadcoverStudioInner() {
     };
   }, [ready]);
 
+  const dataRef = useRef(null);   // the patterns and materials, for the drawing copies the save line uses
   const S = studioRef.current;
   const materials = useMemo(() => (S ? S.materials : []), [S]);
   const catalogFurs = useMemo(() => (S ? S.furs : []), [S]);
@@ -1782,7 +1785,7 @@ function HeadcoverStudioInner() {
     // uploaded custom art stays on the product it was made for: other products are drawn by hand when the club asks
     // ("we'll draw it for you"). The automatic main + secondary logo layout is off (Justin, Dec 15: not doing it right)
     if (src.kind === "custom") return null;
-    const plan = await S.plan({ slots: ctx ? ctx.slots : slots, swapped: ctx ? ctx.swapped : swapped, products: [p], variant: 0 });
+    const plan = await ((ctx && ctx.S) || S).plan({ slots: ctx ? ctx.slots : slots, swapped: ctx ? ctx.swapped : swapped, products: [p], variant: 0 });
     const same = (x) => x.kind === src.kind && (src.kind !== "quilted" || (x.quilt && src.quilt && x.quilt.pattern === src.quilt.pattern))
       && (!["stockcamo", "camotext"].includes(src.kind) || x.name === src.name);
     const cands = plan.filter(same), c = cands.find((x) => x.cw === src.cw) || cands[0];
@@ -3086,8 +3089,6 @@ function HeadcoverStudioInner() {
      club's request beside it while it's adjusted. */
   const [clubAsk, setClubAsk] = useState(null);
   const askLoaded = useRef(false);
-  const clubRef = useRef("");
-  useEffect(() => { clubRef.current = club; }, [club]);
   const askSaved = useRef(false);
   const lastSavedNo = useRef(null);
   const topLetter = useRef(-1);   // the highest design letter this session has ever used (kept in its settings)
@@ -3159,9 +3160,7 @@ function HeadcoverStudioInner() {
       showToast(e?.response?.data?.error || "Couldn't reach the Client Portal. Try again.");
     }
   };
-  const notifyCancel = useRef(false);   // "Don't email" while the email waits on pictures: it saves, but doesn't email
-  // the email waiting in the background (shown in the top bar) once the box has closed: { club, n, waiting }
-  const [mailQ, setMailQ] = useState(null);
+  const noEmail = useRef(new Set());   // saves told "Don't email" while in line: they save, but don't email
   /* Waits until one save is up, whichever Studio tab sent it (the tabs share the upload queue): it's up once it has left
      the queue. Returns its design number, or null when it didn't get there. It used to wait for "any save finished in
      this tab", so with two tabs open Willow Point's email waited for, and was logged under, TPC Louisiana's save. */
@@ -3181,46 +3180,56 @@ function HeadcoverStudioInner() {
     const n = notify;
     const ids = n.people.filter((x) => x.checked).map((x) => x.id);
     if (!ids.length) return;
-    if (mailQ) return showToast(`Still waiting to email ${mailQ.club}. Try again once that one goes.`);
-    // the box closes right away: the save, the pictures and the email carry on in the background (top bar)
+    // the box closes right away: the save, the pictures and the email carry on in the line under the top bar
     const clubName = club.trim(), kind = n.kind;
-    notifyCancel.current = false;
     setNotify(null);
     if (kind === "changes") setClubAsk(null);
-    setMailQ({ club: n.club.name, n: ids.length, waiting: "Saving" });
-    const done = (msg, ms) => { setMailQ(null); showToast(msg, null, null, ms || 9000); };
     const needSave = kind === "new" || !askSaved.current;
-    let savedNo = designNo || "";
-    if (needSave) {
-      askSaved.current = false;
-      showToast(`Saving for ${n.club.name}. Keep working: the email goes out once it's in their portal. Keep this tab open.`, null, null, 8000);
-      const no = await saveLanded(await saveToFolder(), () => notifyCancel.current);
-      if (no === null) {
-        return done(`The save for ${n.club.name} didn't finish, so no email went out. Check the save, then try again.`);
-      }
-      savedNo = no || savedNo;   // this save's own number, whatever else is saving
-    }
-    // the email goes once every one of this club's portal pictures is drawn and up, so a club never opens the email
-    // to half their designs; the top bar shows how many are left
-    const mine = (j) => j.type === "pictures" && (j.club || "").trim().toLowerCase() === clubName.toLowerCase();
-    const left = async () => (await listJobs()).filter(mine).reduce((t, j) => t + (j.pics || []).filter((x) => !x.done).length, 0);
-    const end = Date.now() + 60 * 60 * 1000;
-    for (;;) {
-      if (notifyCancel.current) return done(`Saved. No email went to ${n.club.name}.`, 6000);
-      const n_ = await left();
-      if (!drawingPics.current && !n_) break;
-      if (Date.now() > end) return done(`${n.club.name}'s pictures are still going up, so no email went out yet. Try again once they're in.`);
-      setMailQ((v) => (v ? { ...v, waiting: drawingPics.current ? "Drawing pictures" : `${n_} to go` } : v));
-      await new Promise((r) => setTimeout(r, 2000));
-    }
+    let savedNo = designNo || "", id;
+    mailing.current += 1;
     try {
-      const r = await axios.post(`${API_ROOT}/portal/admin/notify-designs`, {
-        clubId: n.club.id, kind, alertId: n.alertId || null, memberIds: ids, designNo: savedNo,
-      }, { withCredentials: true });
-      done(`Emailed ${r.data.sent.join(", ")}: their ${kind === "changes" ? "updated" : "new"} designs are ready.`);
-    } catch (e) {
-      done(e?.response?.data?.error || `Couldn't send the email to ${n.club.name}. Try Save and email again.`);
-    }
+      if (needSave) {
+        askSaved.current = false;
+        showToast(`Saving for ${n.club.name}. Keep working: the email goes out once it's in their portal. Keep this tab open.`, null, null, 8000);
+        const job = await saveToFolder();
+        id = job && job.id;
+        if (id) patchLine(id, { mail: ids.length });
+        const no = await saveLanded(job, () => noEmail.current.has(id));
+        if (no === null) {
+          if (id) patchLine(id, { mail: 0 });
+          return showToast(`The save for ${n.club.name} didn't finish, so no email went out. Check the save, then try again.`, null, null, 9000);
+        }
+        savedNo = no || savedNo;   // this save's own number, whatever else is saving
+      } else {   // saved already: just the email waits in line
+        id = uuid();
+        addLine({ id, token: shareToken, club: clubName, no: savedNo, drawing: "done", mail: ids.length });
+      }
+      // the email goes once every one of this club's portal pictures is drawn and up, so a club never opens the email
+      // to half their designs
+      const same = (x) => (x || "").trim().toLowerCase() === clubName.toLowerCase();
+      const left = async () => (await listJobs()).filter((j) => j.type === "pictures" && same(j.club)).reduce((t, j) => t + (j.pics || []).filter((x) => !x.done).length, 0);
+      let end = Date.now() + 60 * 60 * 1000;
+      for (;;) {
+        if (noEmail.current.has(id)) { patchLine(id, { mail: 0 }); return showToast(`Saved. No email went to ${n.club.name}.`, null, null, 6000); }
+        const mine = lineRef.current.filter((x) => same(x.club));
+        if (mine.some((x) => x.id === id && x.drawing === "failed")) return patchLine(id, { mail: 0, note: "Pictures didn't finish, so no email. Save it again" });
+        const drawing = mine.some((x) => x.drawing === "wait" || x.drawing === "on");
+        if (!drawing && !(await left())) break;
+        if (mine.some((x) => x.drawing === "wait")) end = Date.now() + 60 * 60 * 1000;   // still behind another club: its hour hasn't started
+        if (Date.now() > end) return patchLine(id, { mail: 0, note: "Pictures are slow, so no email went" });
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+      try {
+        const r = await axios.post(`${API_ROOT}/portal/admin/notify-designs`, {
+          clubId: n.club.id, kind, alertId: n.alertId || null, memberIds: ids, designNo: savedNo,
+        }, { withCredentials: true });
+        patchLine(id, { mail: 0, mailed: true });
+        showToast(`Emailed ${r.data.sent.join(", ")}: their ${kind === "changes" ? "updated" : "new"} designs are ready.`, null, null, 9000);
+      } catch (e) {
+        patchLine(id, { mail: 0, note: "Saved, but the email didn't go" });
+        showToast(e?.response?.data?.error || `Couldn't send the email to ${n.club.name}. Try Save and email again.`, null, null, 9000);
+      }
+    } finally { mailing.current -= 1; }
   };
   // the same email, sent by the portal to Justin only: nothing is saved, closed or sent to the club
   const sendSample = async () => {
@@ -3437,7 +3446,7 @@ function HeadcoverStudioInner() {
   };
   // a design's page: the 3D proof (or its flat, when set to send the flat) with the How it's made strip along the bottom.
   // Used for the customer's copy and for the Client Portal's product pictures, so both read the same.
-  const pageWithHowMade = async (spec, canvas, flat, outside, label) => {
+  const pageWithHowMade = async (spec, canvas, flat, outside, label, E = S) => {   // E: the drawing copy with that save's own logo
     const d = { spec, canvas, flat, outside }, W = d.canvas.width, H = d.canvas.height, band = Math.round(H * 0.17);
     const c = document.createElement("canvas"); c.width = W; c.height = H;
     const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
@@ -3446,7 +3455,7 @@ function HeadcoverStudioInner() {
       g.drawImage(f, (W - fw) / 2, 20 + (H - band - 40 - fh) / 2, fw, fh);
     } else {
       const k = (H - band) / H, pw = W * k, x0 = (W - pw) / 2;
-      const close = d.spec.kind === "patch" ? await S.patchPicture(d.spec, CLOSE_PX).catch(() => null) : null;   // the engraving up close, beside the views
+      const close = d.spec.kind === "patch" ? await E.patchPicture(d.spec, CLOSE_PX).catch(() => null) : null;   // the engraving up close, beside the views
       if (close) drawWithCloseup(g, d.canvas, { boxW: W, boxH: H - band, x: x0, y: 0, w: pw, h: H - band }, close);
       else g.drawImage(d.canvas, x0, 0, pw, H - band);
     }
@@ -3454,10 +3463,10 @@ function HeadcoverStudioInner() {
     let logo = null;   // the logo as it sits on this design, for the strip's Logo row
     try {
       if (d.spec.altLogo && d.spec.altLogo.png) logo = await loadImage(d.spec.altLogo.png);
-      else if (S.hasLogo()) logo = S.logoWith(S.mergeMaps(S.logoMap(), d.spec.logoColors || []));
+      else if (E.hasLogo()) logo = E.logoWith(E.mergeMaps(E.logoMap(), d.spec.logoColors || []));
     } catch { logo = null; }
-    const artColors = d.spec.kind === "custom" ? await S.customArtColors(d.spec).catch(() => []) : [];
-    drawHowMade(g, howItsMade(d.spec, furOf(d.spec), { artColors, shape: d.spec.kind === "custom" ? S.customShapeOf(d.spec.custom || {}, (d.outside && d.outside.pieces) ? [1] : []) : "" }), 60 * sc, H - band - 6 * sc, W - 120 * sc, sc, logo);
+    const artColors = d.spec.kind === "custom" ? await E.customArtColors(d.spec).catch(() => []) : [];
+    drawHowMade(g, howItsMade(d.spec, furOf(d.spec), { artColors, shape: d.spec.kind === "custom" ? E.customShapeOf(d.spec.custom || {}, (d.outside && d.outside.pieces) ? [1] : []) : "" }), 60 * sc, H - band - 6 * sc, W - 120 * sc, sc, logo);
     if (label) { g.font = `600 ${Math.round(18 * sc)}px Helvetica, Arial, sans-serif`; g.fillStyle = "#9a9a9a"; g.textBaseline = "alphabetic"; g.textAlign = "right"; g.fillText(label, W - 28 * sc, H - 16 * sc); }
     return c;
   };
@@ -3468,19 +3477,35 @@ function HeadcoverStudioInner() {
   // company or a code past 14 days falls back to the PDF
   const shareUrl = (t) => `https://jrclientportal.com/d/${t}`;
   const [outbox, setOutbox] = useState([]);   // saves waiting to go up (no internet, or a folder to pick)
-  const [portalQ, setPortalQ] = useState(null);   // the save going up to the Client Portal: { club, drawn, total, drawing }
-  const [picsLeft, setPicsLeft] = useState([]);   // [{ club, n }] portal pictures still to upload, per club
-  useEffect(() => {   // "Portal up to date" shows for a minute after the last picture is up
-    if (!portalQ || portalQ.drawing || picsLeft.length) return undefined;
-    const t = setTimeout(() => setPortalQ(null), 60000);
-    return () => clearTimeout(t);
-  }, [portalQ, picsLeft]);
+  const [picsLeft, setPicsLeft] = useState([]);   // portal pictures still to upload, per save
+  const [offline, setOffline] = useState(false);   // the last try found no connection
+  /* The saves made on this page, first in line first (SaveLine shows them, with whatever the outbox still holds):
+     { id, token, club, no, n, at, prep, drawing: wait | on | done | failed, drawn, total, queued, mail, mailed, note } */
+  const [saves, setSaves] = useState([]);
+  const lineRef = useRef([]);   // the same list, for code running in the background
+  const mailing = useRef(0);   // emails waiting on their save
+  const changeLine = (fn) => { lineRef.current = fn(lineRef.current); setSaves(lineRef.current); };
+  const addLine = (x) => changeLine((l) => [...l.filter((q) => q.id !== x.id), { at: Date.now(), ...x }]);
+  const patchLine = (id, patch) => changeLine((l) => l.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+  const dropLine = (id) => changeLine((l) => l.filter((x) => x.id !== id));
+  const lineRows = useMemo(() => saveRows(saves, outbox, picsLeft, offline), [saves, outbox, picsLeft, offline]);
+  const doneTimers = useRef(new Set()), rowsRef = useRef([]); rowsRef.current = lineRows;
+  const doneKey = lineRows.filter((r) => r.state === "done").map((r) => r.id).join(" ");
+  useEffect(() => {   // a finished save stays a minute, then leaves the line
+    doneKey.split(" ").filter((id) => id && !doneTimers.current.has(id)).forEach((id) => {
+      doneTimers.current.add(id);
+      setTimeout(() => { doneTimers.current.delete(id); if (rowsRef.current.some((r) => r.id === id && r.state === "done")) dropLine(id); }, 60000);
+    });
+  }, [doneKey]);
   const refreshOutbox = useCallback(async () => { try {
     const jobs = await listJobs();
-    setOutbox(jobs.filter((j) => j.type !== "pictures").map((j) => ({ id: j.id, club: j.club, status: j.status, n: j.designs.length, error: j.error, flatsPending: j.flatsPending })));
+    setOutbox(jobs.filter((j) => j.type !== "pictures").map((j) => ({ id: j.id, token: j.sessionKey || j.token, club: j.club, no: j.designNo, status: j.status, n: j.designs.length, at: j.createdAt })));
     const left = new Map();
-    jobs.filter((j) => j.type === "pictures").forEach((j) => { const n = (j.pics || []).filter((x) => !x.done).length; if (n) left.set(j.club, (left.get(j.club) || 0) + n); });
-    setPicsLeft([...left].map(([club, n]) => ({ club, n })));
+    jobs.filter((j) => j.type === "pictures").forEach((j) => {
+      const n = (j.pics || []).filter((x) => !x.done).length, k = j.saveId || j.sessionKey, at = j.saveAt || j.createdAt, had = left.get(k);
+      if (n) left.set(k, had ? { ...had, n: had.n + n, at: Math.min(had.at, at) } : { saveId: j.saveId, token: j.sessionKey, club: j.club, at, n });
+    });
+    setPicsLeft([...left.values()]);
   } catch { /* storage unavailable */ } }, []);
   const pendingCanvas = useRef(new Map());   // outbox design key -> its canvas, so a later save reuses the uploaded flat
   const saveRef = useRef(null); saveRef.current = save;
@@ -3519,10 +3544,8 @@ function HeadcoverStudioInner() {
     try {
       // the customer's copy and the proofs always go first; portal pictures fill in behind them
       const jobs = await listJobs();
-      // saves first; then the portal pictures of the club open in the Studio (what Justin is working on), then the rest
-      const openClub = (clubRef.current || "").trim().toLowerCase();
-      const pics = jobs.filter((j) => j.type === "pictures").sort((a, b) =>
-        ((b.club || "").trim().toLowerCase() === openClub) - ((a.club || "").trim().toLowerCase() === openClub) || (a.createdAt || 0) - (b.createdAt || 0));
+      // saves first; then the portal pictures, in the order the line shows
+      const pics = jobs.filter((j) => j.type === "pictures").sort((a, b) => (a.saveAt || a.createdAt || 0) - (b.saveAt || b.createdAt || 0) || (a.createdAt || 0) - (b.createdAt || 0));
       for (const job of [...jobs.filter((j) => j.type !== "pictures"), ...pics]) {
         if (job.status === "choose") continue;   // waiting for the person to pick the customer folder
         if (job.type === "pictures") {   // the Client Portal's pictures of each design on every product
@@ -3546,11 +3569,12 @@ function HeadcoverStudioInner() {
                 break;
               }
               await Promise.all(left.slice(i, i + 4).map(send));
-              await putJob(job); refreshOutbox();   // the top bar counts down
+              setOffline(false);
+              await putJob(job); refreshOutbox();   // the line counts down
             }
             if (job.pics.every((x) => x.done)) await deleteJob(job.id);
           } catch (e) {
-            if (isOffline(e)) break;
+            if (isOffline(e)) { setOffline(true); break; }
             if ((job.tries = (job.tries || 0) + 1) >= 5) await deleteJob(job.id);   // the proof itself is safe: give up on the extras
             else await putJob(job);
           }
@@ -3563,6 +3587,7 @@ function HeadcoverStudioInner() {
             fd.append("token", job.token); fd.append("club", job.club);
             job.sharePages.forEach((b, i) => fd.append(`page${i}`, b, `page${i + 1}.jpg`));
             await axios.post(`${API_ROOT}/headcover-studio/share`, fd, cfg);
+            setOffline(false);
             job.shareDone = true; job.sharePages = []; await putJob(job);
             show(job.id, { shared: true });
           }
@@ -3626,7 +3651,8 @@ function HeadcoverStudioInner() {
             show(job.id, { state: "choose", candidates: job.candidates, club: job.club });
             continue;
           }
-          await deleteJob(job.id);
+          await deleteJob(job.id); setOffline(false); refreshOutbox();
+          if (job.designNo) patchLine(job.id, { no: job.designNo });
           show(job.id, { state: "done", ...r.data });
           askSaved.current = true;   // a club's change request is open: the new version is up
           lastSavedNo.current = job.designNo || lastSavedNo.current;
@@ -3635,9 +3661,10 @@ function HeadcoverStudioInner() {
           if (job.shape && job.designNo) postAnyQty(job.club, job.designNo, job.shape, "shape");
           if (!(saveRef.current && saveRef.current.jobId === job.id)) showToast(`Saved ${job.club} to Drive.`);
         } catch (e) {
-          if (isOffline(e)) { show(job.id, { state: "queued" }); break; }   // no connection: try again when it's back
+          if (isOffline(e)) { setOffline(true); show(job.id, { state: "queued" }); break; }   // no connection: try again when it's back
           if (e && e.retry) { setTimeout(() => runOutbox(), 50); break; }
           job.status = "error"; job.error = e?.response?.data?.error || e.message; await putJob(job);
+          refreshOutbox();
           show(job.id, { state: "error", error: job.error });
         }
       }
@@ -3703,7 +3730,8 @@ function HeadcoverStudioInner() {
     let live = true, lastInput = Date.now(), stale = false;
     const mine = picturesVersion();
     const touch = () => { lastInput = Date.now(); };
-    const maybeReload = () => { if (stale && (document.hidden || Date.now() - lastInput > 90000)) window.location.reload(); };
+    // (nor while a save is still being drawn or its email is waiting: a refresh would drop them)
+    const maybeReload = () => { if (stale && !drawingPics.current && !mailing.current && (document.hidden || Date.now() - lastInput > 90000)) window.location.reload(); };
     const check = async () => {
       try {
         const [e, d] = await Promise.all([
@@ -3735,6 +3763,13 @@ function HeadcoverStudioInner() {
     runOutbox();
   };
 
+  const fixSave = async (id) => {   // a rectangle in the line that needs a hand: pick its folder, or try it again
+    const full = (await listJobs()).find((x) => x.id === id);
+    if (!full) return refreshOutbox();
+    if (full.status === "choose") setSave({ state: "choose", jobId: full.id, candidates: full.candidates, club: full.club, url: shareUrl(full.token) });
+    else retryJob(full.id);
+  };
+
   /* Save = proof pages + each design's recipe (no print flats: they're big, and only ordered designs need one).
      The order form rebuilds the picked design's 300 dpi flat from the recipe on the computer that submits it. */
   useEffect(() => { try { localStorage.removeItem("hcs-flat-busy"); localStorage.removeItem("hcs-flat-dpi"); } catch { /* ignore */ } }, []);   // from the old flat-at-save version
@@ -3744,12 +3779,12 @@ function HeadcoverStudioInner() {
      get finished pictures, never the patterns. */
   /* What a design's portal pictures were drawn from: when that hasn't changed since the last save, its pictures in
      the portal are still right and it isn't drawn again (a re-save after editing two designs draws two, not 27). */
-  const picSig = (d, noProducts) => {
+  const picSig = (d, noProducts, C) => {
     const skip = (k, v) => (v && typeof v === "object" && (v instanceof Blob || (typeof HTMLCanvasElement !== "undefined" && v instanceof HTMLCanvasElement)
       || (typeof ImageBitmap !== "undefined" && v instanceof ImageBitmap) || (typeof HTMLImageElement !== "undefined" && v instanceof HTMLImageElement)) ? undefined : v);
-    const lb = logoBlob.current, cb = courseBlob.current;
+    const E = C.S, lb = C.logoBlob, cb = C.courseBlob;
     const str = JSON.stringify(d.spec, skip) + "|" + drawVerOf(d.spec.kind) + "|" + (lb ? `${lb.size}.${lb.type}` : "") + "|" + (cb ? cb.size : "")
-      + "|" + JSON.stringify(S.logoMap ? S.logoMap() : null) + (noProducts ? "" : "|" + S.products.filter((p) => p !== "Barrel Fairway").join(","));
+      + "|" + JSON.stringify(E.logoMap ? E.logoMap() : null) + (noProducts ? "" : "|" + E.products.filter((p) => p !== "Barrel Fairway").join(","));
     let h = 2166136261;
     for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
     return (h >>> 0).toString(36) + str.length.toString(36);
@@ -3769,17 +3804,42 @@ function HeadcoverStudioInner() {
   const writeSigs = (token, m) => { try { localStorage.setItem(sigKey(token), JSON.stringify(m)); } catch { /* full or private: it just draws everything next time */ } };
 
   const drawingPics = useRef(0);   // portal pictures still being drawn (the email waits for these and the uploads)
-  const drawProductPictures = async (list0, letters, token, name, onStep, force) => {
+  /* One club at a time. Each save keeps its own logo, photos and art from the moment it was saved and is drawn by its own
+     copy of the drawing engine: the Studio's engine holds one logo, so opening the next club while the last one was still
+     being drawn used to put the new club's logo on the rest of the old club's pictures. */
+  const drawLine = useRef(Promise.resolve());
+  const drawProductPictures = (list, letters, token, name, onStep, force, id) => {
+    const lb = logoBlob.current, art = new Map();
+    list.forEach((d) => { const C = d.spec.custom; if (C) [C.fileId, C.auto && C.auto.from].forEach((a) => { const im = a && S.customArt(a); if (im) art.set(a, im); }); });
+    const own = { logo: S.logoSnapshot(), logoBlob: lb, courseBlob: courseBlob.current, photos: [...photoBlobs.current], art,
+      logoSame: openedLogo.current != null && !logoDirty.current && openedLogo.current === (lb ? `${lb.size}.${lb.type}` : "") };
+    if (!id) { id = uuid(); addLine({ id, token, club: name, no: designNo || redrawNo.current, n: list.length }); }   // a redraw by hand
+    patchLine(id, { drawing: "wait" });
     drawingPics.current += 1;
-    try { return await drawProductPicturesNow(list0, letters, token, name, onStep, force); }
-    finally { drawingPics.current -= 1; }
+    const run = drawLine.current.then(async () => {
+      patchLine(id, { drawing: "on" });
+      const E = createStudio(dataRef.current);
+      E.setClubName(name);
+      if (own.logo) E.logoRestore({ ...own.logo, history: [] });
+      if (own.courseBlob) await E.setCourse(own.courseBlob);
+      for (const [pid, b] of own.photos) { try { await E.setCourse(b, pid); } catch { /* unreadable: that cover uses the setup photo */ } }
+      own.art.forEach((im, a) => E.setCustomArt(a, im));
+      await drawProductPicturesNow(list, letters, token, name, onStep, force, id, { ...own, S: E });
+      await refreshOutbox();   // count the last pictures before it stops saying "drawing"
+      patchLine(id, { drawing: "done" });
+    }).catch((e) => { patchLine(id, { drawing: "failed", note: "Some pictures didn't draw. Save it again" }); throw e; })
+      .finally(() => { drawingPics.current -= 1; refreshOutbox(); });
+    drawLine.current = run.catch(() => {});   // the next club goes even when this one failed
+    return run;
   };
-  const drawProductPicturesNow = async (list0, letters, token, name, onStep, force) => {
+  const drawProductPicturesNow = async (list0, letters, token, name, onStep, force, saveId, C) => {
+    const S = C.S;   // this save's own drawing copy, not the Studio's
     // a design's product pages (their picks) share its letter: the pictures go per design, each product from its own page
     const pagesOf = (d) => list0.filter((x) => letters[x.uid] === letters[d.uid] && x !== d);
     const list = list0.filter((d) => !d.variant || !list0.some((x) => x !== d && !x.variant && letters[x.uid] === letters[d.uid]));
     const batch = String(Date.now()), all = [...new Set(list.map((d) => letters[d.uid]))].join(",");
-    let queued = 0;   // pictures handed to the upload queue so far (the top bar's percentage)
+    let queued = 0, made = 0;   // pictures handed to the upload queue, and drawn or passed over, so far
+    const saveAt = (lineRef.current.find((x) => x.id === saveId) || {}).at || Date.now();
     // 1200 px wide so the How it's made strip under each picture stays readable on a phone
     const toJpeg = (cv) => new Promise((r) => { const k = Math.min(1, 1200 / cv.width), c = document.createElement("canvas");
       c.width = Math.round(cv.width * k); c.height = Math.round(cv.height * k);
@@ -3796,8 +3856,8 @@ function HeadcoverStudioInner() {
     // off, so it never matched and that design redrew every product on every save
     const shortSig = (t) => { let h = 2166136261; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return "p" + (h >>> 0).toString(36) + t.length.toString(36); };
     list.forEach((d) => {
-      const extra = pagesOf(d).map((x) => `${x.spec.product}:${picSig(x)}`).join("") + (d.wants ? `|${d.wants.map((w) => w.product).join(",")}${d.wantsAll ? "+" : ""}` : "");
-      sigs[letters[d.uid]] = extra ? shortSig(picSig(d) + extra) : picSig(d);
+      const extra = pagesOf(d).map((x) => `${x.spec.product}:${picSig(x, false, C)}`).join("") + (d.wants ? `|${d.wants.map((w) => w.product).join(",")}${d.wantsAll ? "+" : ""}` : "");
+      sigs[letters[d.uid]] = extra ? shortSig(picSig(d, false, C) + extra) : picSig(d, false, C);
     });
     /* Which products each design is shown on: their picks when they've told us; a design with its own product pages
        (Single Logo on Driver, Fairway, Hybrid, Blade and Mallet, connected) just those; otherwise every product of the
@@ -3813,13 +3873,12 @@ function HeadcoverStudioInner() {
     const onlyFor = (d) => d.spec.kind === "custom" || (d.wants && !d.wantsAll) ? prodsFor(d).join(",") : "";
     const psigOf = (d, p) => {
       const own = p !== d.spec.product && pagesOf(d).find((x) => x.spec.product === p);
-      return shortSig(picSig(own || d, true) + "|" + p + (own ? "|own" : "")).slice(1);
+      return shortSig(picSig(own || d, true, C) + "|" + p + (own ? "|own" : "")).slice(1);
     };
     // pictures saved before they carried a fingerprint (sessions from before Dec 10) are still right when the design
     // hasn't been touched since the session was opened and the logo is the same: adding designs to an older session
     // draws just the new ones, not every design again
-    const lb = logoBlob.current, logoSame = openedLogo.current != null && !logoDirty.current && openedLogo.current === (lb ? `${lb.size}.${lb.type}` : "");
-    const untouched = (d) => logoSame && [d, ...pagesOf(d)].every((x) => x.opened && x.opened === JSON.stringify(packSpec(x.spec)));
+    const untouched = (d) => C.logoSame && [d, ...pagesOf(d)].every((x) => x.opened && x.opened === JSON.stringify(packSpec(x.spec)));
     const need = {};   // letter -> products to draw
     list.forEach((d) => {
       const L = letters[d.uid];
@@ -3840,8 +3899,8 @@ function HeadcoverStudioInner() {
     const queue = async (pics, sig) => {   // sig: the design is complete once these are up (the server keeps it on them)
       if (!pics.length) return;
       if (sig) pics.forEach((x) => { x.sig = sig; });
-      await putJob({ id: uuid(), type: "pictures", createdAt: Date.now(), club: name, sessionKey: token, batch, designs: list.length, all, ver: picturesVersion(), pics, status: "waiting" });
-      queued += pics.length; refreshOutbox(); runOutbox();
+      await putJob({ id: uuid(), type: "pictures", createdAt: Date.now(), saveId, saveAt, club: name, sessionKey: token, batch, designs: list.length, all, ver: picturesVersion(), pics, status: "waiting" });
+      queued += pics.length; patchLine(saveId, { queued }); refreshOutbox(); runOutbox();
     };
     const draw = async (d, p) => {
       const src = d.spec, letter = letters[d.uid];
@@ -3849,14 +3908,14 @@ function HeadcoverStudioInner() {
       try {
         let page = null;
         const own = p !== src.product && pagesOf(d).find((x) => x.spec.product === p);   // that product's own page
-        if (own) { const u = await unparked(own); if (u.canvas) page = await pageWithHowMade(u.spec, u.canvas, u.flat, u.outside);
-          else { const r = await S.renderSpec(own.spec, optsFor(own.spec)); if (r && r.canvas) { page = await pageWithHowMade(own.spec, r.canvas, r.flat, r.outside); r.canvas.width = r.canvas.height = 0; if (r.flat) r.flat.width = r.flat.height = 0; } } }
-        else if (p === src.product) { const u = await unparked(d); if (u.canvas) page = await pageWithHowMade(u.spec, u.canvas, u.flat, u.outside); }
+        if (own) { const u = await unparked(own); if (u.canvas) page = await pageWithHowMade(u.spec, u.canvas, u.flat, u.outside, undefined, S);
+          else { const r = await S.renderSpec(own.spec, optsFor(own.spec)); if (r && r.canvas) { page = await pageWithHowMade(own.spec, r.canvas, r.flat, r.outside, undefined, S); r.canvas.width = r.canvas.height = 0; if (r.flat) r.flat.width = r.flat.height = 0; } } }
+        else if (p === src.product) { const u = await unparked(d); if (u.canvas) page = await pageWithHowMade(u.spec, u.canvas, u.flat, u.outside, undefined, S); }
         else {
-          const spec = await sameDesignFor(src, p);   // custom art: null unless it's a main + secondary logo layout
+          const spec = await sameDesignFor(src, p, { S, slots, swapped });   // custom art: null unless it's a main + secondary logo layout
           const r = spec ? await S.renderSpec(spec, optsFor(spec)) : null;
           if (r && r.canvas) {
-            page = await pageWithHowMade(spec, r.canvas, r.flat, r.outside);
+            page = await pageWithHowMade(spec, r.canvas, r.flat, r.outside, undefined, S);
             r.canvas.width = r.canvas.height = 0; if (r.flat) r.flat.width = r.flat.height = 0;   // only the finished picture is kept
           }
         }
@@ -3867,13 +3926,15 @@ function HeadcoverStudioInner() {
         page.width = page.height = 0;
         return pic;
       } catch (e) { console.warn("[HeadcoverStudio] picture skipped", p, e); return null; }
+      finally { made += 1; patchLine(saveId, { drawn: made }); }
     };
     const steps = todo.length * 2;
+    const stays = (d) => d.spec.kind === "custom" && S.isNeedlepoint(d.spec.product);   // belts and key fobs: only their own page
+    patchLine(saveId, { total: onlyList ? todo.length : todo.reduce((n, d) => n + need[letters[d.uid]].filter((p) => p === d.spec.product || !stays(d)).length, 0), drawn: 0, queued: 0 });
     // first every changed design's main picture (the one the customer sees first), so they can start reviewing in a
     // minute or two; then each design on the other products
     for (const [di, d] of todo.entries()) {
       if (onStep) onStep(di + 1, steps);
-      setPortalQ({ club: name, drawn: di, total: steps, drawing: true, queued, todo: todo.length, of: list.length });
       if (!onlyList && !need[letters[d.uid]].includes(d.spec.product)) continue;   // its main picture is current
       const pic = await draw(d, d.spec.product);
       await queue(pic ? [pic] : [], sigs[letters[d.uid]]);
@@ -3881,15 +3942,13 @@ function HeadcoverStudioInner() {
     if (!onlyList) {
       for (const [di, d] of todo.entries()) {
         if (onStep) onStep(todo.length + di + 1, steps);
-        setPortalQ({ club: name, drawn: todo.length + di, total: steps, drawing: true, queued, todo: todo.length, of: list.length });
-        if (d.spec.kind === "custom" && S.isNeedlepoint(d.spec.product)) continue;
+        if (stays(d)) continue;
         const pics = [];
         for (const p of need[letters[d.uid]].filter((x) => x !== d.spec.product)) { const pic = await draw(d, p); if (pic) pics.push(pic); }
         await queue(pics, sigs[letters[d.uid]]);
       }
     }
     writeSigs(token, sigs);
-    setPortalQ({ club: name, drawn: steps, total: steps, drawing: false, queued, todo: todo.length, of: list.length });
   };
 
   const latestSave = useRef(null);
@@ -3929,6 +3988,8 @@ function HeadcoverStudioInner() {
       : `Saving ${list.length} designs. ${left} couldn't be drawn.`, null, null, 12000);
     const token = shareToken || shareToken_();
     if (!shareToken) setShareToken(token);
+    const jobId = uuid();
+    addLine({ id: jobId, token, club: name, no: designNo, n: list.length, prep: true, drawing: "wait" });
     setSave({ state: "saving", url: shareUrl(token), step: "Getting the pages ready…" });
     const no = await ensureDesignNo(token);   // null when offline: the number comes when the save goes up
     // each design in the PDF gets its letter (D1042-A, -B…), kept for good
@@ -3941,7 +4002,7 @@ function HeadcoverStudioInner() {
     setSave((v) => ({ ...v, designNo: no }));
     try {
       const logo = S.hasLogo() ? await canvasToBlob(S.logoCanvas()) : null;
-      const job = { id: uuid(), createdAt: Date.now(), club: name, kind: locked.length ? "picks" : "concepts", token, presentationId: uuid(),
+      const job = { id: jobId, createdAt: Date.now(), club: name, kind: locked.length ? "picks" : "concepts", token, presentationId: uuid(),
         status: "waiting", shareDone: false, sharePages: [await coverPage(name, no)], designs: [],
         designNo: no, sessionKey: token, sessionDone: false,   // the customer-link code is the session's key on every device
         rep: rep === HOUSE_REP ? "" : (rep || ""), requestId: (request && request.id) || "",   // the club's sales rep goes on the club; a rep's request becomes this design
@@ -3995,13 +4056,15 @@ function HeadcoverStudioInner() {
       // notes to yourself on designs (unsent ones too): the server emails them when the session is kept
       job.memos = designs.filter((d) => (d.memo || "").trim()).map((d) => ({ letter: letters[d.uid] || d.letter || "", design: d.spec.design || d.spec.name || "", text: d.memo.trim() }));
       await putJob(job);
+      await refreshOutbox();
+      patchLine(jobId, { prep: false, no });
       saveRef.current = { ...(saveRef.current || {}), jobId: job.id };   // so progress shows before the next render
       setSave((v) => ({ ...v, state: "sending", jobId: job.id, step: "Sending the customer's copy…" }));
-      refreshOutbox();
       runOutbox();
-      drawProductPictures(list, letters, token, name).catch((e) => console.warn("[HeadcoverStudio] product pictures", e));
+      drawProductPictures(list, letters, token, name, null, false, jobId).catch((e) => console.warn("[HeadcoverStudio] product pictures", e));
       return { id: job.id, designNo: job.designNo };   // so an email can wait for this very save (saveLanded)
     } catch (e) {
+      dropLine(jobId);   // it never got in line: the box says why
       setSave((v) => ({ ...(v || {}), state: "error", error: e?.message || String(e) }));
     }
   };
@@ -4828,43 +4891,9 @@ function HeadcoverStudioInner() {
         <img className="jrlogo" src={`${process.env.PUBLIC_URL || ""}/android-chrome-512x512.png`} alt="JR & Co." /><div className="sub">Headcover Studio</div>
         {sessionId && <div className="sess">Session: <b>{club.trim() || "Untitled"}</b>{designNo && <> · <b>{designNo}</b></>}</div>}
         <div className="sp" />
-        {outbox.length > 0 && (() => {
-          const j = outbox.find((x) => x.status === "choose") || outbox.find((x) => x.status === "error") || outbox[0];
-          const label = j.status === "choose" ? `Pick a folder for ${j.club}` : j.status === "error" ? `A save didn't go: ${j.club}`
-            : `${outbox.length} save${outbox.length > 1 ? "s" : ""} waiting for internet`;
-          return <button className="head-btn outbox" onClick={async () => {
-            const full = (await listJobs()).find((x) => x.id === j.id);
-            if (!full) return refreshOutbox();
-            if (full.status === "choose") setSave({ state: "choose", jobId: full.id, candidates: full.candidates, club: full.club, url: shareUrl(full.token) });
-            else retryJob(full.id);
-          }}>⏳ {label}</button>;
-        })()}
         {outdated ? <button className="head-btn" onClick={() => window.location.reload()} title="A fix was pushed. Refresh to draw with it">↻ Studio updated, refresh</button> : null}
         {refresh ? <div className="status" title="Sent designs get the newest patterns in the Client Portal">Updating portal pictures {refresh.done + 1} of {refresh.total} ({refresh.current}{refresh.step ? `, ${refresh.step}` : ", opening"})</div> : null}
         <div className="status">{busy ? "Rendering…" : status}</div>
-        {(() => {   // the save going up to the Client Portal: what's drawn, what's still uploading
-          const up = picsLeft.reduce((a, x) => a + x.n, 0), drawing = portalQ && portalQ.drawing;
-          if (!drawing && !up) return portalQ ? <div className="status portalq done" title="Every picture of the last save is in the Client Portal">✓ Portal up to date</div> : null;
-          const who = (drawing && portalQ.club) || (picsLeft[0] && picsLeft[0].club) || "";
-          // how far along: pictures uploaded out of all this save will make (estimated from the designs drawn so far)
-          let pct = null;
-          if (portalQ && portalQ.queued) {
-            const mine = (picsLeft.find((x) => x.club === portalQ.club) || {}).n || 0;
-            const est = drawing ? Math.max(portalQ.queued + 1, (portalQ.todo || 1) * S.products.length) : portalQ.queued;
-            pct = Math.max(0, Math.min(99, Math.floor(((portalQ.queued - mine) / Math.max(est, 1)) * 100)));
-          }
-          return (
-            <div className="status portalq" title="Keep this tab open until it's done. The customer sees each design as its pictures arrive.">
-              ⬆ Portal{who ? ` · ${who}` : ""}{pct != null ? ` · ${pct}%` : ""}{drawing && portalQ.todo < portalQ.of ? ` · ${portalQ.todo} of ${portalQ.of} designs changed` : ""}{drawing ? (portalQ.drawn < portalQ.todo ? ` · main pictures ${portalQ.drawn + 1} of ${portalQ.todo}` : ` · other products ${portalQ.drawn - portalQ.todo + 1} of ${portalQ.todo}`) : ""}{up ? ` · ${up} picture${up === 1 ? "" : "s"} uploading` : ""} · keep this tab open
-            </div>
-          );
-        })()}
-        {mailQ ? (
-          <div className="status portalq mailq" title="The email to the club goes out by itself once every picture is in their portal. Keep this tab open.">
-            ✉ Email to {mailQ.club} · {mailQ.waiting}
-            <button type="button" onClick={() => { notifyCancel.current = true; setMailQ((v) => (v ? { ...v, waiting: "cancelling" } : v)); }}>Don't email</button>
-          </div>
-        ) : null}
         <button className={"head-btn" + (dropNew ? " dropnew" : "")} onClick={() => setDropOpen(true)} title="Logos customers sent from their phones">
           📱 Phone logos{dropNew ? ` · ${dropNew} new` : drops.length ? ` (${drops.length})` : ""}
         </button>
@@ -4891,6 +4920,7 @@ function HeadcoverStudioInner() {
         <button className="head-btn" onClick={newSession}>+ New session</button>
         {!installed && <button className="head-btn" onClick={toggleFull} title={full ? "Exit full screen" : "Full screen"}>{full ? "✕ Exit full screen" : "⛶ Full screen"}</button>}
       </div>
+      <SaveLine rows={lineRows} onFix={fixSave} onClear={dropLine} onNoEmail={(id) => { noEmail.current.add(id); patchLine(id, { mail: 0 }); }} />
       {view === "setup" ? (
         <div className="hcs-main">
         <aside>
@@ -5371,7 +5401,7 @@ function HeadcoverStudioInner() {
                       </label>
                     ))}
                   </div>
-                  <div className="small">It closes right away so you can keep working. It saves, then emails once every picture is in their portal (watch the top bar). Keep this tab open.</div>
+                  <div className="small">It closes right away so you can keep working. It saves, then emails once every picture is in their portal (watch the line under the top bar). Keep this tab open.</div>
                 </>
               )}
             <div className="row" style={{ gap: 8, marginTop: 10 }}>
@@ -5386,9 +5416,8 @@ function HeadcoverStudioInner() {
                   Save without emailing
                 </button>
               ) : null}
-              <button type="button" disabled={notify.sending && !notify.waiting}
-                onClick={() => { if (notify.waiting) notifyCancel.current = true; else setNotify(null); }}>
-                {notify.waiting ? "Don't email" : "Cancel"}
+              <button type="button" disabled={notify.sending} onClick={() => setNotify(null)}>
+                Cancel
               </button>
             </div>
           </div>

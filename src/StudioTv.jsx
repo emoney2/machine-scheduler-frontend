@@ -61,6 +61,7 @@ export default function StudioTv() {
         d.write(`<!doctype html><html><head><meta charset="utf-8"><base href="${window.location.origin}/">${head}<style>
           html,body{margin:0;padding:0;overflow:hidden;background:#fff}
           .hcs{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;min-height:0!important;z-index:1!important}
+          .saveline{display:none!important}   /* other clubs' names stay off the TV */
           *{caret-color:transparent}</style></head><body></body></html>`);
         d.close();
         await Promise.race([
