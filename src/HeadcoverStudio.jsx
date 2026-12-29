@@ -302,6 +302,35 @@ function CropView({ canvas, box, className }) {
   }, [canvas, box]);
   return <div ref={ref} className={className} />;
 }
+/* A saved needlepoint logo split into its parts right on the stitches: empty rows between the art and the text (or
+   empty columns, when they sit side by side) separate them. The part with the most stitches is the art. */
+function splitStitches({ cells, palette }) {
+  const H = cells.length, W = cells[0].length;
+  const runs = (len, has, gap) => {
+    const out = []; let last = -1;
+    for (let i = 0; i < len; i++) if (has(i)) { if (out.length && i - last <= gap) out[out.length - 1][1] = i + 1; else out.push([i, i + 1]); last = i; }
+    return out;
+  };
+  let parts = runs(H, (y) => cells[y].some((v) => v >= 0), 1).map(([a, b]) => cells.slice(a, b));
+  if (parts.length < 2) parts = runs(W, (x) => cells.some((r) => r[x] >= 0), 3).map(([a, b]) => cells.map((r) => r.slice(a, b)));   // letters sit closer than this
+  if (parts.length < 2) return [];
+  const count = (g) => g.reduce((n, r) => n + r.filter((v) => v >= 0).length, 0);
+  const tidy = (g) => {   // trimmed to its stitches, with only the threads it uses
+    const on = (r) => r.some((v) => v >= 0), a = g.findIndex(on), b = g.length - [...g].reverse().findIndex(on);
+    const xs = g.flatMap((r) => r.map((v, x) => (v >= 0 ? x : -1))).filter((x) => x >= 0), x0 = Math.min(...xs), x1 = Math.max(...xs) + 1;
+    const out = g.slice(a, b).map((r) => r.slice(x0, x1)), used = [...new Set(out.flat().filter((v) => v >= 0))].sort((m, n) => m - n);
+    return { cells: out.map((r) => r.map((v) => (v < 0 ? -1 : used.indexOf(v)))), palette: used.map((v) => palette[v]) };
+  };
+  parts = parts.map(tidy);
+  const art = parts.reduce((m, g) => (count(g.cells) > count(m.cells) ? g : m)), texts = parts.filter((g) => g !== art).sort((a, b) => count(b.cells) - count(a.cells));
+  const opts = [];
+  if (texts.length === 1) opts.push({ id: "art-text", label: "Art + text", grids: [art, texts[0]] });
+  else {
+    if (texts.length === 2) opts.push({ id: "art-lines", label: "Art + each part", grids: [art, ...texts] });
+    opts.push({ id: "art-main", label: "Art + main text", grids: [art, texts[0]] });
+  }
+  return [...opts, { id: "art", label: "Art only", grids: [art] }, { id: "text", label: texts.length > 1 ? "Main text only" : "Text only", grids: [texts[0]] }];
+}
 /* a needlepoint logo as a little stitch picture */
 function NpLogoPic({ logo }) {
   const ref = useRef(null);
@@ -805,15 +834,13 @@ function HeadcoverStudioInner() {
   const [npHcEdit, setNpHcEdit] = useState(null);   // the headcover needlepoint logo being touched up: { start, title }
   const [npHcLogo, setNpHcLogo] = useState(null);
   const [npMake, setNpMake] = useState({ belt: false, fob: false });   // Design covers also makes belts / key fobs
-  const [npLogoFile, setNpLogoFile] = useState(null);   // their needlepoint logo, when it isn't the headcover logo: { file, url }, or { lib, url } from their saved logos
   const [npLibPick, setNpLibPick] = useState(false);
-  const [npMade, setNpMade] = useState({});   // the logo each product's batch was made with ({ belt, "key-fob" }), to adjust it again and remake them   // picking one of the club's saved needlepoint logos for belts and key fobs
-  const npLogoRef = useRef(null);
+  const [npMade, setNpMade] = useState({});   // the logo each product's batch was made with ({ belt, "key-fob" }), to adjust it again and remake them
   const [npFlow, setNpFlow] = useState(null);   // belts / key fobs, step 1: the AI charts the logo for each product in turn: { want, k, opts, logo }
   const [npLoad, setNpLoad] = useState(null);   // the loading screen until a batch's first design is up: { what, logos, step }
   const npQueue = useRef(null);   // step 2: the designs made, opened one at a time in the Needlepoint Studio: { items, i }
   /* Needlepoint setup (Design belts): up to 3 logos, up to 3 DMC colors, belts and/or key fobs */
-  const [npLogos, setNpLogos] = useState([]);   // [{ id, url, file } a picture the AI charts | { id, url, lib } a saved needlepoint logo]
+  const [npLogos, setNpLogos] = useState([]);   // [{ id, url, file } a picture the AI charts | { id, url, lib } a saved needlepoint logo]; hc: it came from the session's own logo
   const [npColors, setNpColors] = useState([]);   // DMC threads from the shop's chart, main color first; empty = the logo's colors
   const [npWant, setNpWant] = useState({ belt: true, fob: false });
   const npLogoAddRef = useRef(null);
@@ -1221,30 +1248,53 @@ function HeadcoverStudioInner() {
   // Design covers / Redesign / Create new ones. The batch has one place per product design + colorway.
   // A locked design keeps its place; every other place gets a design (a new combination of the picks
   // when "Create new ones" is pressed, falling back to the current one if no new combination exists).
-  /* Belts and key fobs with Design covers: the AI charts the needlepoint logo (their own, or the headcover logo)
-     once for belts and once for key fobs, then each stock background becomes its own design, drawn by the
-     Needlepoint Studio out of sight, in the session's colours. They are added after the headcovers. */
-  const makeNpOptions = async (pick) => {
-    const m = pick || npMake, want = [m.belt && "belt", m.fob && "key-fob"].filter(Boolean);
-    if (!want.length) return;
-    if (npLogoFile && npLogoFile.lib) { setNpFlow({ want, k: 0, opts: [], lib: npLogoFile.lib, editing: npLogoFile.lib }); return; }   // a saved logo: straight to adjusting it
-    let logo = null;
-    try {
-      if (npLogoFile) logo = await new Promise((res) => {
-        const u = URL.createObjectURL(npLogoFile.file), im = new Image();
+  /* Belts and key fobs in a session (Design covers, or "+ Belts & key fobs"): the logos picked for them, or the
+     session's own logo when none were. The AI charts each one, then each stock background becomes its own design,
+     drawn by the Needlepoint Studio out of sight, in the picked threads or the session's colours. They are added
+     after the headcovers. */
+  const hcNpLogo = async () => {   // the session's logo (the club's own, not a stitched stand-in) as a needlepoint logo
+    const c = npHcOrig.current || logoView; if (!c) return null;
+    const file = await canvasFile(c, "logo.png");
+    return { id: npNewId(), file, url: URL.createObjectURL(file), hc: true };
+  };
+  const seedNpLogo = async () => {   // start from the session's logo, so it can be split or have others added to it
+    if (npLogos.length) return;
+    const g = await hcNpLogo(); if (g) setNpLogos((L) => (L.length ? L : [g]));
+  };
+  useEffect(() => {   // another logo in the session: the copy (or its parts) made from the old one goes
+    if (!npHcOrig.current) setNpLogos((L) => (L.some((g) => g.hc) ? L.filter((g) => !g.hc) : L));
+  }, [logoView]);
+  const resetNp = () => {   // another customer's session: none of the last one's needlepoint picks
+    setNpLogos([]); setNpColors([]); setNpSplit(null); setNpBatch(false); npHcOrig.current = null; setNpHcLogo(null);
+  };
+  const readNpLogos = async (list) => {
+    const logos = [];
+    for (const g of list) {
+      if (g.lib) { logos.push({ lib: g.lib }); continue; }
+      const canvas = await new Promise((res) => {
+        const u = URL.createObjectURL(g.file), im = new Image();
         im.onload = () => { const c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight; c.getContext("2d").drawImage(im, 0, 0); URL.revokeObjectURL(u); res(c); };
         im.onerror = () => { URL.revokeObjectURL(u); res(null); };
         im.src = u;
       });
-      else logo = npHcOrig.current || logoView || null;
-    } catch { logo = null; }
-    if (!logo) { showToast("Add the needlepoint logo first."); return; }
-    setNpFlow({ want, k: 0, opts: [], logo });   // the AI step opens for the first product
+      if (!canvas) { showToast("One of the logos couldn't be opened. Remove it and add it again."); return null; }
+      logos.push({ logo: canvas });
+    }
+    return logos;
+  };
+  const startNpFlow = (want, logos, more) => setNpFlow({ want, k: 0, opts: [], steps: logos.map((_, li) => ({ product: "belt", li })), logos, editing: logos[0].lib || null, ...more });   // key fobs use each belt logo turned to the right
+  const makeNpOptions = async (pick, threads = [], add = false) => {   // add: always new designs, never in place of belts already here
+    const m = pick || npMake, want = [m.belt && "belt", m.fob && "key-fob"].filter(Boolean);
+    if (!want.length) return;
+    const list = npLogos.length ? npLogos : [await hcNpLogo()].filter(Boolean);
+    if (!list.length) { showToast("Add the needlepoint logo first."); return; }
+    const logos = await readNpLogos(list);
+    if (logos) startNpFlow(want, logos, { colors: threads, session: true, add });
   };
   // a draft picked and numbered: adjust it in the stitch editor (the belt logo reused on key fobs is already adjusted)
   // adjust a batch's logo again: the editor opens on it, and that product's designs are made again in their places
   useEffect(() => { setNpMade({}); }, [sessionId]);   // another session: its own batches
-  const adjustNpAgain = (product) => { const o = npMade[product]; if (!o) return; setNpBatch(false); setNpFlow({ want: [product], k: 0, opts: [], lib: o, editing: o }); };
+  const adjustNpAgain = (product) => { const o = npMade[product]; if (!o) return; setNpBatch(false); setNpFlow({ want: [product], k: 0, opts: [], lib: o, editing: o, colors: o.threads, session: true, setNo: o.setNo }); };
   // a flow is a list of steps, each one logo charted for one product (several logos: each logo, belt then key fob)
   // only the belt logo is charted: key fobs use it turned 90° to the right
   const npSteps = (f) => f.steps || [{ product: "belt", li: 0 }];
@@ -1255,7 +1305,7 @@ function HeadcoverStudioInner() {
     const opts = [...f.opts, opt];
     if (f.k + 1 < npSteps(f).length) { setNpFlow({ ...f, k: f.k + 1, opts, editing: npSrc(f, f.k + 1).lib || null }); return; }
     setNpFlow(null);
-    buildNpQueue(f.want, opts, f.steps, f.colors);
+    buildNpQueue(f.want, opts, f.steps, f.colors, f);
   };
   const npEdited = ({ cells, palette }) => {   // the editor's grid, trimmed to the stitches, back in the AI draft's shape
     const used = (r) => r.some((v) => v >= 0);
@@ -1266,7 +1316,7 @@ function HeadcoverStudioInner() {
     rows = rows.map((r) => r.slice(x0, x1 + 1));
     npFlowDone({ cells: rows, palette: palette.map((p) => ({ code: p.code, name: p.name, hex: p.hex })), rows: rows.length, cols: rows[0].length });
   };
-  const buildNpQueue = async (want, opts, steps, colorPick) => {
+  const buildNpQueue = async (want, opts, steps, colorPick, { session, add, setNo = 1 } = {}) => {
     const st = steps || [{ product: "belt", li: 0 }];
     const oneLogo = new Set(st.map((x) => x.li)).size === 1;
     let close = () => {};
@@ -1277,12 +1327,20 @@ function HeadcoverStudioInner() {
       const dmc = await axios.get(`${API_ROOT}/needlepoint/dmc`, { withCredentials: true }).then((r) => r.data.threads || []).catch(() => []);
       if (!dmc.length) throw new Error("Your DMC thread chart is empty, so there are no threads to use. Add threads in the Needlepoint Studio first.");
       const o = await openNpKit(API_ROOT, club.trim()); close = o.close;
-      const colors = colorPick && colorPick.length ? colorPick.map((c) => c.hex)
-        : steps ? npAutoColors(opts) : slots.filter(Boolean).map((m) => m.hex);
-      const bgs = npBackgrounds(colors, !steps || !!(colorPick && colorPick.length));   // a camo for each color picked
+      // the threads picked; else the session's colors (in a session that has some); else the logos' own
+      const picked = colorPick && colorPick.length ? colorPick.map((c) => c.hex) : !steps || session ? slots.filter(Boolean).map((m) => m.hex) : [];
+      const colors = picked.length ? picked : npAutoColors(opts);
+      const bgs = npBackgrounds(colors, picked.length > 0);   // a camo for each color picked
       // belts first, then key fobs: each product's designs are all made, then kept on the server several at a time
       // and put on the strip together
       let made = 0;
+      // a design saved under a name already in the session takes that one's place (how "Adjust the logo again" works).
+      // Added belts get names of their own, so an earlier set stays: "Solid belt", then "Solid belt set 2"
+      const suffix = (n) => (n > 1 ? `set ${n}` : "");
+      if (add) {
+        const used = new Set(designsLive.current.map((d) => d.spec.custom && d.spec.custom.np && Number((/ (?:belt|key fob) set (\d+)\b/i.exec(d.spec.custom.np.path || "") || [0, 1])[1])).filter(Boolean));
+        while (used.has(setNo)) setNo++;
+      }
       for (const [k, product] of want.entries()) {
         const what = product === "belt" ? "belts" : "key fobs", files = [];
         // every logo on every stock background; with two or more logos, belts that alternate them too
@@ -1309,7 +1367,7 @@ function HeadcoverStudioInner() {
           if (!made && j === 0) loadStep(1);
           let file = null;
           try {
-            const { pkg, fileName } = await buildNpDesign(o.kit, { opts: job.opts, wrap: product === "key-fob" && job.opts[0].rows > NP_FOB.rows, set: mine, on: job.on, product, bg: job.bg, tag: job.tag, club: club.trim(), colors, threads: dmc });
+            const { pkg, fileName } = await buildNpDesign(o.kit, { opts: job.opts, wrap: product === "key-fob" && job.opts[0].rows > NP_FOB.rows, set: mine, on: job.on, product, bg: job.bg, tag: [suffix(setNo), job.tag].filter(Boolean).join(" "), club: club.trim(), colors, threads: dmc });
             file = new File([JSON.stringify(pkg)], fileName, { type: "application/json" });
           } catch (e) { console.warn("[HeadcoverStudio] needlepoint option", job.bg.id, e); }
           if (saving) await saving;   // the one before is saved before this one starts saving
@@ -1324,7 +1382,7 @@ function HeadcoverStudioInner() {
       if (!made) throw new Error("None of the belts or key fobs could be added. Try again.");
       const kinds = `${want.length > 1 ? "belt and key fob" : want[0] === "belt" ? "belt" : "key fob"} designs`;
       if (oneLogo) {
-        setNpMade((m) => { const n = { ...m }; st.forEach((x, k) => { if (opts[k]) n[x.product] = opts[k]; }); return n; });
+        setNpMade((m) => { const n = { ...m }; st.forEach((x, k) => { if (opts[k]) n[x.product] = { ...opts[k], threads: colorPick || [], setNo }; }); return n; });
         showToast(`Made ${made} ${kinds}.`,
           () => { setNpMake({ belt: want.includes("belt"), fob: want.includes("key-fob") }); setNpBatch(true); }, "Adjust the logo again", 12000);
       } else showToast(`Made ${made} ${kinds}. Tap any one to change it in the Needlepoint Studio.`);
@@ -1373,13 +1431,18 @@ function HeadcoverStudioInner() {
     setNpLogos((L) => (L.length >= 3 ? L : [...L, { id: npNewId(), ...got }]));
   };
   /* Split: the art and the text (or year) under or beside it become separate logos, so belts can alternate them */
+  const npGridLogo = ({ cells, palette }) => {   // a stitch grid as a logo + a small picture of it
+    const px = 8, c = document.createElement("canvas"); c.width = cells[0].length * px; c.height = cells.length * px;
+    const x = c.getContext("2d"); cells.forEach((r, ry) => r.forEach((v, rx) => { if (v >= 0 && palette[v]) { x.fillStyle = palette[v].hex; x.fillRect(rx * px, ry * px, px, px); } }));
+    return { lib: { cells, palette, rows: cells.length, cols: cells[0].length }, url: c.toDataURL("image/png") };
+  };
   const openNpSplit = async (g) => {
-    if (!g.file) return;
     setNpSplit({ id: g.id, busy: true });
     try {
-      const r = await splitLogo(g.file);
-      if (!r.options.length) { setNpSplit(null); showToast("This logo is all one piece, so there's nothing to split."); return; }
-      setNpSplit({ id: g.id, options: r.options.map((o) => ({ ...o, urls: o.logos.map((c) => c.toDataURL("image/png")) })) });
+      const options = g.lib ? splitStitches(g.lib).map((o) => { const logos = o.grids.map(npGridLogo); return { ...o, logos, urls: logos.map((l) => l.url) }; })
+        : (await splitLogo(g.file)).options.map((o) => ({ ...o, urls: o.logos.map((c) => c.toDataURL("image/png")) }));
+      if (!options.length) { setNpSplit(null); showToast("This logo is all one piece, so there's nothing to split."); return; }
+      setNpSplit({ id: g.id, options });
     } catch (e) { setNpSplit(null); showToast(e.message || "That logo couldn't be split."); }
   };
   const useNpSplit = async (opt) => {
@@ -1387,8 +1450,11 @@ function HeadcoverStudioInner() {
     const i = npLogos.findIndex((x) => x.id === sp.id); if (i < 0) { setNpSplit(null); return; }
     const room = 3 - (npLogos.length - 1);
     if (opt.logos.length > room) { showToast(`That makes ${opt.logos.length} logos and there's room for ${room}. Remove a logo first, or pick another split.`); return; }
-    const files = await Promise.all(opt.logos.map((c, k) => canvasFile(c, `logo part ${k + 1}.png`)));
-    const fresh = files.map((f) => ({ id: npNewId(), file: f, url: URL.createObjectURL(f), part: true }));
+    const from = npLogos[i].hc ? { hc: true } : {};
+    const fresh = await Promise.all(opt.logos.map(async (c, k) => {
+      if (opt.grids) return { id: npNewId(), ...c, part: true };
+      const f = await canvasFile(c, `logo part ${k + 1}.png`); return { id: npNewId(), file: f, url: URL.createObjectURL(f), part: true, ...from };
+    }));
     setNpLogos((L) => { const j = L.findIndex((x) => x.id === sp.id); if (j < 0) return L; if (L[j].file) URL.revokeObjectURL(L[j].url); return [...L.slice(0, j), ...fresh, ...L.slice(j + 1)].slice(0, 3); });
     setNpSplit(null);
     showToast(opt.logos.length > 1 ? `Split into ${opt.logos.length} logos. Belts will alternate them.` : "Using that part as the logo.");
@@ -1410,40 +1476,13 @@ function HeadcoverStudioInner() {
       await addNpLogoFile(new File([r.data], it.file || "logo", { type: it.type }));
     } catch { showToast("Couldn't open that logo. Try again."); }
   };
-  npPasteTo.current = view === "setup" && studioKind === "needlepoint" ? addNpLogoFile : null;
+  npPasteTo.current = npBatch || (view === "setup" && studioKind === "needlepoint") ? addNpLogoFile : null;
   const npNeed = needSetup || (!npLogos.length ? "Add at least one logo" : !(npWant.belt || npWant.fob) ? "Pick belts, key fobs or both" : "");
   const designBelts = async () => {
     if (npNeed) { showToast(npNeed); return; }
     const want = [npWant.belt && "belt", npWant.fob && "key-fob"].filter(Boolean);
-    const logos = [];
-    for (const g of npLogos) {
-      if (g.lib) { logos.push({ lib: g.lib }); continue; }
-      const canvas = await new Promise((res) => {
-        const u = URL.createObjectURL(g.file), im = new Image();
-        im.onload = () => { const c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight; c.getContext("2d").drawImage(im, 0, 0); URL.revokeObjectURL(u); res(c); };
-        im.onerror = () => { URL.revokeObjectURL(u); res(null); };
-        im.src = u;
-      });
-      if (!canvas) { showToast("One of the logos couldn't be opened. Remove it and add it again."); return; }
-      logos.push({ logo: canvas });
-    }
-    const steps = logos.map((_, li) => ({ product: "belt", li }));   // key fobs use each belt logo turned to the right
-    setNpFlow({ want, k: 0, opts: [], steps, logos, colors: npColors, editing: logos[0].lib || null });
-  };
-  const onNpLibLogo = (clip) => {   // one of the club's saved needlepoint logos, used as it is (no AI)
-    setNpLibPick(false);
-    const L = clip.layers && clip.layers[0] && clip.layers[0].logo; if (!L) return;
-    const cells = L.sourceCells.map((r) => [...r]), palette = clip.colors.map((c) => ({ code: c.code, name: c.name, hex: c.hex }));
-    const px = 8, c = document.createElement("canvas"); c.width = cells[0].length * px; c.height = cells.length * px;
-    const x = c.getContext("2d"); cells.forEach((r, ry) => r.forEach((v, rx) => { if (v >= 0 && palette[v]) { x.fillStyle = palette[v].hex; x.fillRect(rx * px, ry * px, px, px); } }));
-    if (npLogoFile && npLogoFile.file) URL.revokeObjectURL(npLogoFile.url);
-    setNpLogoFile({ lib: { cells, palette, rows: cells.length, cols: cells[0].length }, url: c.toDataURL("image/png") });
-    setNpMake((m) => (m.belt || m.fob ? m : { belt: true, fob: true }));
-  };
-  const onNpLogoPick = async (e) => {
-    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-    try { const png = await vectorLogo(f); if (npLogoFile) URL.revokeObjectURL(npLogoFile.url); setNpLogoFile({ file: png, url: URL.createObjectURL(png) }); setNpMake((m) => (m.belt || m.fob ? m : { belt: true, fob: true })); }
-    catch (er) { showToast(er.message); }
+    const logos = await readNpLogos(npLogos);
+    if (logos) startNpFlow(want, logos, { colors: npColors });
   };
   const designCovers = async () => { await buildBatch({ fresh: true }); makeNpOptions(); };
 
@@ -2792,7 +2831,9 @@ function HeadcoverStudioInner() {
   const openRecord = async (x, opts = {}) => {
     const st = x.settings || {};
     if (st.request && !(x.designs || []).length && !x.logo) return buildFromRequest(st.request, x.id, st.rep);   // a rep's request, not started yet
+    resetNp();
     if (x.logo) { await S.restoreLogo(x.logo); applyLogoResult(S.setLogoColors(st.logoMap || []), false); }
+    else setLogoView(null);   // not the last session's logo
     logoBlob.current = x.logo || null; logoDirty.current = false;
     openedLogo.current = x.logo ? `${x.logo.size}.${x.logo.type}` : "";
     await loadCourse(x.course || null, true);
@@ -2881,7 +2922,7 @@ function HeadcoverStudioInner() {
     setSessionId(null); setDesigns([]); setIdx(0); setView("setup"); setEditing(false); setVariant(0);
     setClub(""); setLogoView(null); setSuggestions([]); setSlots([null, null, null, null]); setActive(0);
     logoBlob.current = null; openedLogo.current = null; loadCourse(null, true); photoBlobs.current = new Map(); setShareToken(null); setDesignNo(null); setOrders({});
-    setRep(""); repAuto.current = true; setRequest(null); reqBuild.current = null;
+    setRep(""); repAuto.current = true; setRequest(null); reqBuild.current = null; resetNp();
     setStatus("New session · paste a logo to start");
   };
   /* ---------- sales reps ---------- */
@@ -3975,7 +4016,7 @@ function HeadcoverStudioInner() {
             <button onClick={() => openAddOne()} title="Add one design: pick the style and the product, and it goes on the end in your colors">+ Design</button>
             <button onClick={() => setCustomOpen(true)} title="Add a design from finished art laid out on the pattern: course drawing, hole map, mascot (PNG, JPG, PDF or PSD)">+ Custom design</button>
             <button onClick={() => openNeedlepoint(null)} title="Design a needlepoint belt or key fob in the Needlepoint Studio; its Save adds the design here">+ Needlepoint</button>
-            <button onClick={() => { setNpMake((m) => (m.belt || m.fob ? m : { belt: true, fob: true })); setNpBatch(true); }} title="Make a batch of belts and key fobs from the needlepoint logo, one on every stock background">+ Belts &amp; key fobs</button>
+            <button onClick={() => { setNpMake((m) => (m.belt || m.fob ? m : { belt: true, fob: true })); seedNpLogo(); setNpBatch(true); }} title="Add belts and key fobs to this session: up to 3 logos, split the art from the text, pick threads">+ Belts &amp; key fobs</button>
             <button onClick={dlLocked}>Download locked</button>
             <button onClick={dlSheet}>Download all</button>
             {shareToken && <button onClick={() => setSave({ state: "qr", url: shareUrl(shareToken), shared: true, designNo })} title="Show the customer's QR code again">QR code</button>}
@@ -3983,6 +4024,53 @@ function HeadcoverStudioInner() {
             <button className="savebtn savebtn-mail" onClick={() => openNotify("new")} title="Saves to their folder, then emails the people you pick that their designs are ready in their portal.">Save and email them</button>
           </div>
   );
+  // the needlepoint logos: up to 3, each can be split. The same on the Needlepoint setup and in a started session
+  const npLogoPicker = () => (<>
+          <div className="nplogos">
+            {npLogos.map((g, i) => (
+              <div key={g.id} className="nplogo">
+                <img src={g.url} alt="" />
+                <div className="nplogo-lab">Logo {i + 1}{g.lib ? " · saved" : ""}</div>
+                {!(g.lib && g.part) && <button className="nplogo-split" onClick={() => openNpSplit(g)} disabled={npSplit && npSplit.busy}
+                  title="Split the art from the text or year under it, so each is its own logo">{npSplit && npSplit.busy && npSplit.id === g.id ? "Splitting…" : "✂ Split"}</button>}
+                <div className="nplogo-btns">
+                  {npLogos.length > 1 && <button onClick={() => moveNpLogo(i, -1)} disabled={i === 0} aria-label="Move left">←</button>}
+                  <button onClick={() => removeNpLogo(g.id)} aria-label="Remove">✕</button>
+                  {npLogos.length > 1 && <button onClick={() => moveNpLogo(i, 1)} disabled={i === npLogos.length - 1} aria-label="Move right">→</button>}
+                </div>
+              </div>
+            ))}
+            {npLogos.length < 3 && (
+              <button className="nplogo nplogo-add" onClick={() => npLogoAddRef.current?.click()}>
+                <span className="plus">+</span><span>Add a logo</span>
+              </button>
+            )}
+          </div>
+          {npLogos.some((g) => !g.part) && <div className="small" style={{ marginTop: 6 }}>Logo with text or a year under it? Press ✂ Split to make the art and the text separate logos.</div>}
+          {npLogos.length < 3 && (
+            <div className="npbtns">
+              <button onClick={pasteNpLogo}>📋 Paste</button>
+              <button onClick={() => npLogoAddRef.current?.click()}>Photo / file</button>
+              <button onClick={() => setNpLibPick("set")} title="This customer's saved needlepoint logos: no AI step">Saved logos</button>
+              <button onClick={() => setDropQr(true)} title="Show the QR code customers scan to send their logo from their phone">📱 From a phone</button>
+            </div>
+          )}
+          <input type="file" ref={npLogoAddRef} accept="image/*,.pdf,.ai,.eps,application/pdf,application/postscript,application/illustrator" hidden multiple
+            onChange={async (e) => { const fs = [...e.target.files].slice(0, 3 - npLogos.length); e.target.value = ""; for (const f of fs) await addNpLogoFile(f); }} />
+          {drops.length > 0 && npLogos.length < 3 && (
+            <div className="drops">
+              <div className="small">Sent from phones · tap one to add it</div>
+              <div className="droprow">
+                {drops.slice(0, 8).map((it) => (
+                  <button key={it.id} className="drop1" onClick={() => useNpDrop(it)} title={`${it.file}${it.name ? ` · ${it.name}` : ""}`}>
+                    {dropPics[it.id] ? <img src={dropPics[it.id]} alt="" /> : <span className="droptype">{(it.file.split(".").pop() || "file").toUpperCase()}</span>}
+                    <span className="dropname">{it.name || new Date(it.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+  </>);
   const emptyEl = <div className="empty-state"><div className="big">Every design is deleted.</div><button className="on" onClick={() => buildBatch({ next: true })}>Create new ones</button></div>;
   const carouselEl = (
                 <Carousel designs={designs} idx={idx} setIdx={(i) => { setIdx(i); setPickRole(null); }} flat={flatView} artOf={npArtOf} closeOf={(d) => S.patchPicture(d.spec, CLOSE_PX)}>
@@ -4788,50 +4876,7 @@ function HeadcoverStudioInner() {
           <RepPicker rep={rep} names={repNames} info={repInfo} onPick={pickRep} />
 
           <h2><span className="n">2</span>Logos <span className="small">up to 3</span></h2>
-          <div className="nplogos">
-            {npLogos.map((g, i) => (
-              <div key={g.id} className="nplogo">
-                <img src={g.url} alt="" />
-                <div className="nplogo-lab">Logo {i + 1}{g.lib ? " · saved" : ""}</div>
-                {g.file && <button className="nplogo-split" onClick={() => openNpSplit(g)} disabled={npSplit && npSplit.busy}
-                  title="Split the art from the text or year under it, so each is its own logo">{npSplit && npSplit.busy && npSplit.id === g.id ? "Splitting…" : "✂ Split"}</button>}
-                <div className="nplogo-btns">
-                  {npLogos.length > 1 && <button onClick={() => moveNpLogo(i, -1)} disabled={i === 0} aria-label="Move left">←</button>}
-                  <button onClick={() => removeNpLogo(g.id)} aria-label="Remove">✕</button>
-                  {npLogos.length > 1 && <button onClick={() => moveNpLogo(i, 1)} disabled={i === npLogos.length - 1} aria-label="Move right">→</button>}
-                </div>
-              </div>
-            ))}
-            {npLogos.length < 3 && (
-              <button className="nplogo nplogo-add" onClick={() => npLogoAddRef.current?.click()}>
-                <span className="plus">+</span><span>Add a logo</span>
-              </button>
-            )}
-          </div>
-          {npLogos.some((g) => g.file && !g.part) && <div className="small" style={{ marginTop: 6 }}>Logo with text or a year under it? Tap ✂ Split to make the art and the text separate logos.</div>}
-          {npLogos.length < 3 && (
-            <div className="npbtns">
-              <button onClick={pasteNpLogo}>📋 Paste</button>
-              <button onClick={() => npLogoAddRef.current?.click()}>Photo / file</button>
-              <button onClick={() => setNpLibPick("set")} title="This customer's saved needlepoint logos: no AI step">Saved logos</button>
-              <button onClick={() => setDropQr(true)} title="Show the QR code customers scan to send their logo from their phone">📱 From a phone</button>
-            </div>
-          )}
-          <input type="file" ref={npLogoAddRef} accept="image/*,.pdf,.ai,.eps,application/pdf,application/postscript,application/illustrator" hidden multiple
-            onChange={async (e) => { const fs = [...e.target.files].slice(0, 3 - npLogos.length); e.target.value = ""; for (const f of fs) await addNpLogoFile(f); }} />
-          {drops.length > 0 && npLogos.length < 3 && (
-            <div className="drops">
-              <div className="small">Sent from phones · tap one to add it</div>
-              <div className="droprow">
-                {drops.slice(0, 8).map((it) => (
-                  <button key={it.id} className="drop1" onClick={() => useNpDrop(it)} title={`${it.file}${it.name ? ` · ${it.name}` : ""}`}>
-                    {dropPics[it.id] ? <img src={dropPics[it.id]} alt="" /> : <span className="droptype">{(it.file.split(".").pop() || "file").toUpperCase()}</span>}
-                    <span className="dropname">{it.name || new Date(it.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+          {npLogoPicker()}
 
           <h2><span className="n">3</span>Colors <span className="small">optional</span></h2>
           <NpColorPick chart={npChart} value={npColors} onChange={setNpColors} apiRoot={API_ROOT} onChart={setNpChart} />
@@ -4963,18 +5008,15 @@ function HeadcoverStudioInner() {
               <button className={npMake.belt ? "on" : ""} onClick={() => setNpMake((m) => ({ ...m, belt: !m.belt }))}>Belts</button>
               <button className={npMake.fob ? "on" : ""} onClick={() => setNpMake((m) => ({ ...m, fob: !m.fob }))}>Key fobs</button>
               <span style={{ flex: 1 }} />
-              {npLogoFile ? (<>
-                <img src={npLogoFile.url} alt="" className="coursePrev" onClick={() => npLogoRef.current?.click()} title="The needlepoint logo" />
-                <button onClick={() => npLogoRef.current?.click()}>Change</button>
-                <button onClick={() => { if (npLogoFile.file) URL.revokeObjectURL(npLogoFile.url); setNpLogoFile(null); }}>Use the headcover logo</button>
-                <button onClick={() => setNpLibPick(true)} title="One of this customer's saved needlepoint logos">Saved logos</button>
-              </>) : (
-                <><button onClick={() => npLogoRef.current?.click()} title="A simpler logo for needlepoint. Without one, the headcover logo is used.">Add needlepoint logo</button>
-                <button onClick={() => setNpLibPick(true)} title="One of this customer's saved needlepoint logos">Saved logos</button></>
-              )}
+              {!npLogos.length && <>
+                {logoView && <button onClick={seedNpLogo} title="Start from the headcover logo: split the art from the text, or add more logos">✂ Split or add logos</button>}
+                {!logoView && <button onClick={() => npLogoAddRef.current?.click()} title="A simpler logo for needlepoint. Without one, the headcover logo is used.">Add needlepoint logo</button>}
+                <button onClick={() => setNpLibPick("set")} title="This customer's saved needlepoint logos">Saved logos</button>
+              </>}
             </div>
-            {(npMake.belt || npMake.fob) && <div className="small">{npLogoFile ? (npLogoFile.lib ? "Uses the saved logo: you adjust it, then the designs are made." : "Uses the needlepoint logo.") : "Uses the headcover logo."} The AI charts it first, so this adds a few minutes after the headcovers.</div>}
-            <input type="file" ref={npLogoRef} accept="image/*,.pdf,.ai,.eps,application/pdf,application/postscript,application/illustrator" hidden onChange={onNpLogoPick} />
+            {npLogos.length > 0 ? <div className="npset">{npLogoPicker()}</div>
+              : <input type="file" ref={npLogoAddRef} accept="image/*,.pdf,.ai,.eps,application/pdf,application/postscript,application/illustrator" hidden onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; addNpLogoFile(f); }} />}
+            {(npMake.belt || npMake.fob) && <div className="small">{npLogos.length ? `Uses the logo${npLogos.length > 1 ? "s" : ""} above.` : "Uses the headcover logo."} New logos get charted by the AI first, so this adds a few minutes after the headcovers.</div>}
           </div>
 
           <h2><span className="n">2</span>Pick up to 4 materials</h2>
@@ -5225,26 +5267,18 @@ function HeadcoverStudioInner() {
           Cancel is off while sending, so the save could never finish); it comes back once the folder is picked */}
       {npBatch && (
         <div className="modal" onClick={() => setNpBatch(false)}>
-          <div className="box addone" onClick={(e) => e.stopPropagation()}>
-            <h3>Belts and key fobs</h3>
-            <div className="small" style={{ marginBottom: 8 }}>One of each on every stock background ({NP_AUTO_BACKGROUNDS.map((b) => b.name).join(", ")}), in this session's colors, caramel leather with silver hardware. First the AI charts a belt logo and a key fob logo, each at the size you set, and you adjust each one. Then every design is made and added to the end of the strip. Edit on a design opens it in the Needlepoint Studio.</div>
-            <div className="lines" style={{ marginBottom: 10 }}>
+          <div className="box npset npbatch" onClick={(e) => e.stopPropagation()}>
+            <h3>Add belts and key fobs</h3>
+            <h2>Logos <span className="small">up to 3</span></h2>
+            {npLogoPicker()}
+            <h2>Colors <span className="small">optional</span></h2>
+            <NpColorPick chart={npChart} value={npColors} onChange={setNpColors} apiRoot={API_ROOT} onChart={setNpChart} empty={slots.some(Boolean) ? "this session's colors" : undefined} />
+            <h2>Make</h2>
+            <div className="npbtns npwant">
               <button className={npMake.belt ? "on" : ""} onClick={() => setNpMake((m) => ({ ...m, belt: !m.belt }))}>Belts</button>
               <button className={npMake.fob ? "on" : ""} onClick={() => setNpMake((m) => ({ ...m, fob: !m.fob }))}>Key fobs</button>
             </div>
-            <div className="row">
-              {npLogoFile ? (<>
-                <img src={npLogoFile.url} alt="" className="coursePrev" onClick={() => npLogoRef.current?.click()} title="The needlepoint logo" />
-                <button onClick={() => npLogoRef.current?.click()}>Change</button>
-                <button onClick={() => { if (npLogoFile.file) URL.revokeObjectURL(npLogoFile.url); setNpLogoFile(null); }}>Use the headcover logo</button>
-                <button onClick={() => setNpLibPick(true)} title="One of this customer's saved needlepoint logos">Saved logos</button>
-              </>) : (<>
-                <span className="small" style={{ flex: 1 }}>Uses the headcover logo.</span>
-                <button onClick={() => npLogoRef.current?.click()} title="A simpler logo for needlepoint">Add needlepoint logo</button>
-                <button onClick={() => setNpLibPick(true)} title="One of this customer's saved needlepoint logos">Saved logos</button>
-              </>)}
-            </div>
-            <input type="file" ref={npLogoRef} accept="image/*,.pdf,.ai,.eps,application/pdf,application/postscript,application/illustrator" hidden onChange={onNpLogoPick} />
+            <div className="small" style={{ marginTop: 8 }}>Every logo goes on every stock background{npLogos.length > 1 ? ", and some belts alternate your logos" : ""}. They're added to the end of this session; the designs already here stay as they are.</div>
             {(npMade.belt || npMade["key-fob"]) && (
               <div className="row" style={{ gap: 8, marginTop: 12, alignItems: "center", flexWrap: "wrap" }}>
                 <span className="small" style={{ flex: 1 }}>Already made in this session. Adjust a logo and those designs are made again in their places.</span>
@@ -5252,10 +5286,10 @@ function HeadcoverStudioInner() {
                 {npMade["key-fob"] && <button onClick={() => adjustNpAgain("key-fob")}>Adjust the key fob logo</button>}
               </div>
             )}
-            <div className="row" style={{ gap: 8, marginTop: 14 }}>
+            <div className="row npbatch-go">
               <button onClick={() => setNpBatch(false)}>Cancel</button>
-              <button className="primary" disabled={!(npMake.belt || npMake.fob)} onClick={() => { setNpBatch(false); makeNpOptions(npMake); }}>
-                Next: chart the {npMake.belt && npMake.fob ? "logos" : "logo"}</button>
+              <button className="primary" style={{ flex: 1 }} disabled={!(npMake.belt || npMake.fob) || !npLogos.length || !!customBusy} onClick={() => { setNpBatch(false); makeNpOptions(npMake, npColors, true); }}>
+                {customBusy || (!npLogos.length ? "Add a logo first" : `Next: ${npLogos.every((g) => g.lib) ? "check" : "chart"} the logo${npLogos.length > 1 ? "s" : ""}`)}</button>
             </div>
           </div>
         </div>
@@ -5519,7 +5553,7 @@ function HeadcoverStudioInner() {
         </div>
       )}
       {npLibPick && (
-        <NeedlepointLibraryModal apiRoot={API_ROOT} club={club} onLayer={npLibPick === "adj" ? npAddLogo : npLibPick === "set" ? addNpLibLogo : onNpLibLogo} onClose={() => setNpLibPick(false)} />
+        <NeedlepointLibraryModal apiRoot={API_ROOT} club={club} onLayer={npLibPick === "adj" ? npAddLogo : addNpLibLogo} onClose={() => setNpLibPick(false)} />
       )}
       {npLib && npEd && (
         <NeedlepointLibraryModal apiRoot={API_ROOT} club={club} onLayer={(clip) => { setNpLib(false); addNpAiLayer(clip); }} onClose={() => setNpLib(false)} />

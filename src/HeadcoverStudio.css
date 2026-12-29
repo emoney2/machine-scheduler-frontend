@@ -763,3 +763,10 @@
 @media (max-width:560px){.hcs .engedit .engside{width:72px}}
 .hcs .engedit .lebtns{align-items:center}
 .hcs .engedit .lebtns button{width:auto;margin:0;padding:10px 18px;font-size:14px;flex:none}
+
+/* "+ Belts & key fobs" in a started session: the needlepoint setup in a box */
+.hcs .modal .box.npbatch { width: min(620px, 94vw); max-height: 92vh; overflow-y: auto; }
+.hcs .npbatch h2 { margin: 16px 0 8px; font-size: 15px; }
+.hcs .npbatch .nplogos { grid-template-columns: repeat(3, minmax(0, 150px)); }
+.hcs .npbatch-go { position: sticky; bottom: -20px; gap: 8px; margin: 12px -22px -20px; padding: 12px 22px; background: #fff; border-top: 1px solid var(--line); }
+.hcs .npbatch-go button { min-height: 46px; }

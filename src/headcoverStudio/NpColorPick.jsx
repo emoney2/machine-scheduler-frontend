@@ -14,7 +14,7 @@ const byCode = (a, b) => {
   return x[0] - y[0] || x[1] - y[1] || x[2].localeCompare(y[2]);
 };
 
-export default function NpColorPick({ chart, value, onChange, max = 3, apiRoot, onChart }) {
+export default function NpColorPick({ chart, value, onChange, max = 3, apiRoot, onChart, empty = "the logo's own colors" }) {
   const [q, setQ] = useState("");
   const [onlyChecked, setOnlyChecked] = useState(false);
   const threads = useMemo(() => (chart ? [...chart.threads].sort(byCode) : []), [chart]);
@@ -71,7 +71,7 @@ export default function NpColorPick({ chart, value, onChange, max = 3, apiRoot, 
         })}
       </div>
       <div className="small" style={{ margin: "6px 0" }}>
-        {value.length ? "× removes a color. Check marks it as matching your real thread." : "Leave empty to use the logo's own colors, or tap up to 3 threads."}
+        {value.length ? "× removes a color. Check marks it as matching your real thread." : `Leave empty to use ${empty}, or tap up to 3 threads.`}
         {" "}* = checked against your real thread.
       </div>
       {err && <div className="small" style={{ color: "#b91c1c", marginBottom: 6 }}>{err}</div>}
