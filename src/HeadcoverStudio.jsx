@@ -706,6 +706,8 @@ async function tvFrame(page, designs, idx, club, close) {
   return c;
 }
 
+// a logo's real size for the sliders: 2.40" wide × 1.10" tall
+const inchText = (z) => (z ? `${z.w.toFixed(2)}" wide × ${z.h.toFixed(2)}" tall` : "measuring…");
 export default function HeadcoverStudio() {
   return <StudioBoundary><HeadcoverStudioInner /></StudioBoundary>;
 }
@@ -1589,6 +1591,16 @@ function HeadcoverStudioInner() {
   }, [oneColor, furId, logoSize, logoView, !!logoEdit]);
 
   const cur = designs[idx] || null;
+  // logo sizes show in inches: a design whose pattern isn't in memory yet is loaded once, then measured
+  const [, setInchTick] = useState(0);
+  const curIn = S && cur && editing && cur.spec.kind !== "custom" ? S.logoInches(cur.spec, logoSize / 100) : null;
+  const needInches = !!(S && cur && editing && !curIn && cur.spec.kind !== "custom" && cur.spec.tpl);
+  useEffect(() => {
+    if (!needInches) return undefined;
+    let on = true;
+    S.logoInchesReady(cur.spec).then(() => on && setInchTick((n) => n + 1)).catch(() => {});
+    return () => { on = false; };
+  }, [needInches, cur && cur.uid]);
   // custom art: is it a main + secondary logo layout the studio can put on the other products by itself?
   const artSrcKey = cur && cur.spec.kind === "custom" && cur.spec.custom && !(S && S.isNeedlepoint(cur.spec.product))
     ? `${cur.spec.custom.auto ? cur.spec.custom.auto.from : cur.spec.custom.fileId}|${JSON.stringify(cur.spec.custom.auto ? cur.spec.custom.auto.fromFit : cur.spec.custom.fit)}` : "";
@@ -4302,13 +4314,16 @@ function HeadcoverStudioInner() {
                       </div>
                     </div>
                   )}
-                  {cur.spec.kind !== "pattern" && cur.spec.kind !== "patch" && cur.spec.kind !== "custom" && (() => {
-                    const v = cur.spec.logoScale || logoSize / 100;
+                  {cur.spec.kind !== "pattern" && cur.spec.kind !== "patch" && cur.spec.kind !== "custom" && cur.spec.kind !== "logoscatter" && (() => {   // (scattered logos have their own size, in inches, below)
+                    // the slider runs in inches along the logo's longer side; the design still saves its scale
+                    const v = curIn ? curIn.scale : cur.spec.logoScale || logoSize / 100, long = (z) => Math.max(z.w, z.h);
+                    const small = curIn && S.logoInches(cur.spec, 0, 0.6), big = curIn && S.logoInches(cur.spec, 0, Math.max(4, v));
+                    const per = small ? long(small) / 0.6 : 0, lo = small ? Math.ceil(long(small) * 20 - 1e-6) / 20 : 0, hi = big ? Math.max(lo, Math.floor(long(big) * 20 + 1e-6) / 20) : 0;
                     return (
                       <div className="patctl">
                         <label className="patrow">
-                          <span>Logo size{cur.spec.logoScale ? "" : " · same as session"}<b>{Math.round(v * 100)}%</b></span>
-                          <input type="range" min="60" max="400" step="5" value={Math.round(v * 100)} onChange={(e) => setDesignLogo(+e.target.value / 100)} />
+                          <span>Logo size{cur.spec.logoScale ? "" : " · same as session"}<b>{inchText(curIn)}</b></span>
+                          <input type="range" min={lo} max={hi} step="0.05" disabled={!per} value={curIn ? long(curIn) : 0} onChange={(e) => per && setDesignLogo(+e.target.value / per)} />
                         </label>
                         {cur.spec.logoScale && <button className="ghost" onClick={() => setDesignLogo(null)}>Use session size</button>}
                         {!cur.spec.plate && cur.spec.kind !== "number" && (() => {   // move the logo on this design (inches from its standard spot)
@@ -4372,7 +4387,7 @@ function HeadcoverStudioInner() {
                         </div>
                         {!stripeOnly && <label className="chk"><input type="checkbox" checked={!!N.logoSpot} onChange={(e) => setN({ logoSpot: e.target.checked })} /> Logo where the number is (no number)</label>}
                         {!logoOnly && <input type="text" maxLength={3} value={N.text === " " ? "" : N.text || def} placeholder="Number or letter" onChange={(e) => setN({ text: e.target.value.toUpperCase().slice(0, 3) || " " })} style={{ width: "100%", margin: "4px 0 6px", textTransform: "uppercase" }} />}
-                        <label className="patrow"><span>{logoOnly ? "Logo size" : "Number size"}<b>{Math.round(N.size * 100)}%</b></span>
+                        <label className="patrow"><span>{logoOnly ? "Logo size" : "Number size"}<b>{logoOnly ? inchText(curIn) : `${Math.round(N.size * 100)}%`}</b></span>
                           <input type="range" min="0.6" max="1.3" step="0.02" value={N.size} onChange={(e) => setN({ size: +e.target.value })} /></label>
                         {!logoOnly && <label className="patrow"><span>Number outline<b>{N.outline ? `${N.outline.toFixed(2)}"` : "none"}</b></span>
                           <input type="range" min="0" max="0.25" step="0.01" value={N.outline} onChange={(e) => setN({ outline: +e.target.value })} /></label>}
@@ -4619,7 +4634,7 @@ function HeadcoverStudioInner() {
                         {sl("Outer ring", "ring", 0.1, 0.3, 0.01, (v) => `${Math.round(v * 100)}%`)}
                         {sl("Letter size", "textSize", 0.7, 1.3, 0.02, (v) => `${Math.round(v * 100)}%`)}
                         {sl("Letter spacing", "tracking", 0, 0.3, 0.01, (v) => v.toFixed(2))}
-                        {sl("Logo size", "logoSize", 0.6, 1.25, 0.02, (v) => `${Math.round(v * 100)}%`)}
+                        {sl("Logo size", "logoSize", 0.6, 1.25, 0.02, () => inchText(curIn))}
                         <button onClick={openEngEdit} title="Choose which parts of the logo are engraved, so it doesn't burn as one solid shape">Edit engraving…{hasEdits(C.eng) ? " · edited" : ""}</button>
                         <button style={{ marginLeft: 6 }} onClick={async () => { showToast("Drawing the close-up…"); await new Promise((r) => setTimeout(r, 60)); const c = await S.patchPicture(cur.spec, 1600); if (c) downloadCanvas(c, `${slug(club)}_engraved-patch.png`); }} title="A big picture of the patch, to send a customer">Download close-up</button>
                         {(() => {   // the engraved logo and lettering: one colour (laser burn by default, or a colour fill)
@@ -5126,8 +5141,13 @@ function HeadcoverStudioInner() {
           <div className="row">
             <label>Logo size</label>
             <input type="range" min="60" max="400" value={logoSize} onChange={(e) => setLogoSize(+e.target.value)} />
-            <span className="small">{logoSize}%</span>
+            {!logoView && <span className="small">Add a logo to see inches</span>}
           </div>
+          {logoView && (() => {   // the same setting comes out a different size on some products: list each size with its products
+            const by = new Map();
+            products.forEach((p) => { const z = S.productLogoInches(p, logoSize / 100); if (z) { const t = inchText(z); by.set(t, [...(by.get(t) || []), p]); } });
+            return by.size ? <div className="small" style={{ margin: "-2px 0 8px" }}>{[...by].map(([t, ps]) => <div key={t}><b>{t}</b> · {ps.join(", ")}</div>)}</div> : null;
+          })()}
           <div className="row" style={{ flexWrap: "wrap", alignItems: "flex-start" }}>
             <label style={{ marginTop: 5 }}>Products</label>
             <span className="lines" style={{ flex: 1, margin: 0 }}>

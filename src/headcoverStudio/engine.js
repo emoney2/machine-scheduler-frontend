@@ -3628,6 +3628,55 @@ export function createStudio({ materials, furs, templates, proofs }) {
     try { return await renderSpecNow(spec, opts); }
     finally { held.forEach((o) => { const n = (ASSET_BUSY.get(o) || 1) - 1; if (n) ASSET_BUSY.set(o, n); else ASSET_BUSY.delete(o); }); trimAssets(); }
   }
+  // the logo scale a design is drawn at: its own (set in Edit), or the session's, which some designs make bigger or smaller
+  function drawnScale(spec, T, s) {
+    if (spec.logoScale) return spec.logoScale;
+    if (spec.kind === "diagonal" && /^(Blade|Mid Mallet)$/.test(T.product)) return (s || 2.2) * 0.62;
+    if (spec.kind === "zigzag") return (s || 2.2) * (ZIG_BIG[T.product] || 1.6);
+    if (spec.kind === "colorblock" && isBarrel(T.product)) return (s || 1) * 0.75;
+    return s;
+  }
+  // how much of a logo's picture the art itself fills (a cleaned-up logo keeps a thin clear margin): [across, down]
+  const INK = new WeakMap();
+  function inkShare(c, ver) {
+    const hit = INK.get(c); if (hit && hit[0] === ver) return hit[1];
+    const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+    for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 128) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const r = x1 < 0 ? [1, 1] : [(x1 - x0 + 1) / c.width, (y1 - y0 + 1) / c.height]; INK.set(c, [ver, r]); return r;
+  }
+  // the logo's real size on the flat pattern, in inches, at a logo scale (the same boxes and limits renderTemplate draws it with)
+  function logoInchesAt(spec, T, s) {
+    const alt = spec.altLogo && spec.altLogo.png ? ALT_LOGOS.get(spec.altLogo.id) : null, lc = alt ? alt.canvas : LOGO.canvas;
+    if (!lc || (spec.altLogo && spec.altLogo.png && !alt)) return null;
+    const B = T._lo || T, ppi = B.pxPerInch || 60, k = spec.kind, ink = inkShare(lc, alt ? alt.ver : LOGO.ver);
+    const fit = (w, h, rot, m) => {
+      const r = Math.min(w / lc.width, h / lc.height) / ppi, a = ((rot || 0) * Math.PI) / 180, q = m || [1, 0, 0, 1];
+      const len = (x, y) => Math.hypot(q[0] * x + q[2] * y, q[1] * x + q[3] * y);   // m stretches the logo on the flat
+      return { w: lc.width * ink[0] * r * len(Math.cos(a), Math.sin(a)), h: lc.height * ink[1] * r * len(-Math.sin(a), Math.cos(a)) };
+    };
+    if (k === "patch") {
+      if (!B.patch) return null;
+      const P = { ...PATCH_DEFAULT, ...(spec.patch || {}) }, R2 = B.patch.r * (P.size || 1) * (1 - (P.ring == null ? 0.18 : P.ring)), keep = LOGO.canvas;
+      try { LOGO.canvas = lc; const z = patchLogoSize(R2, P); return { w: ((z.w * ink[0]) / ppi) * PATCH_REAL, h: ((z.h * ink[1]) / ppi) * PATCH_REAL }; } finally { LOGO.canvas = keep; }
+    }
+    if (k === "number") {
+      if (!B._front && !(B.patternImgs && B.patternImgs.front)) return null;
+      const G = numberLogoPlace(B, { ...NUMBER_DEFAULT, ...(spec.number || {}) }, ppi, s); return fit(G.w, G.h, G.rot, G.m);
+    }
+    if (k === "riveted") {
+      if (!B.logo || (!B._frontDist && !B.frameImg)) return null;
+      const keep = LOGO.canvas;
+      try {
+        LOGO.canvas = lc;
+        const b = plateBox(B, { ...PLATE_DEFAULT, ...(spec.plate || {}) }), t = (b.logo.rot || 0) % 180 !== 0, room = 0.3 * ppi;
+        const c = Math.min((s || 2.2) / 2.2, ((t ? b.h : b.w) - room) / b.logo.w, ((t ? b.w : b.h) - room) / b.logo.h);
+        return fit(b.logo.w * c, b.logo.h * c);
+      } finally { LOGO.canvas = keep; }
+    }
+    if (B.scatter) { const w = Math.max(...B.scatter.map((m) => m.w)) * Math.min(s || 1, 1.15); return fit(w, w); }
+    const L = (B.logos && B.logos[0]) || B.logo;
+    return L ? fit(L.w * s, L.h * s, L.rot, L.m) : null;
+  }
   async function renderSpecNow(spec, { oneColor, logoScale, fur, flatDpi }) {
     let T = templates.find((t) => t.id === spec.tpl);
     if (!T) return null;
@@ -3647,17 +3696,17 @@ export function createStudio({ materials, furs, templates, proofs }) {
       case "quilted": mats = [r[0], r[0], r[0], r[0]]; thread = r[1].hex; quilt = { pattern: "diamond", size: 1, ...(spec.quilt || {}) }; break;
       case "pinstripe": mats = [r[0], r[0], r[0], r[0]]; pinstripe = { gap: 0.4, width: 0.025, ...(spec.pinstripe || {}), color: r[1].hex }; break;
       case "diagonal": mats = [r[0], r[0], r[0], r[0]]; diagonal = { ...DIAGONAL_DEFAULT, ...(spec.diagonal || {}), colors: [r[1].hex, (r[2] || r[1]).hex] };
-        if (/^(Blade|Mid Mallet)$/.test(T.product) && !spec.logoScale) logoScale = (logoScale || 2.2) * 0.62;   // the narrow top: the logo stays on it, clear of the sides
+        logoScale = drawnScale(spec, T, logoScale);   // the narrow top: the logo stays on it, clear of the sides
         break;
       case "exotic": mats = [r[0], r[0], r[0], r[0]]; break;
       case "zigzag": mats = [r[0], r[0], r[0], r[0]]; zigzag = { ...ZIGZAG_DEFAULT, ...(spec.zigzag || {}) };
-        if (!spec.logoScale) logoScale = (logoScale || 2.2) * (ZIG_BIG[T.product] || 1.6);   // an oversized logo: the zigzag is the design
+        logoScale = drawnScale(spec, T, logoScale);   // an oversized logo: the zigzag is the design
         if (ZIG_DOWN[T.product]) logoAt = { dx: (logoAt && logoAt.dx) || 0, dy: ((logoAt && logoAt.dy) || 0) + ZIG_DOWN[T.product] };
         break;
       case "riveted": mats = [r[0], r[0], r[0], r[0]]; plate = { ...PLATE_DEFAULT, ...(spec.plate || {}), plate: r[1] || NAVY }; break;
       case "perforated": mats = [r[0], r[0], r[0], r[0]]; perf = { ...PERF_DEFAULT, ...(spec.perf || {}), under: r[1] || NAVY, logoScale: spec.logoScale || logoScale || 2.2 }; break;
       case "colorblock": { const bk = r[2] || r[0]; mats = [bk, bk, bk, bk]; colorblock = { ...COLORBLOCK_DEFAULT, ...(spec.colorblock || {}), top: r[0], bottom: r[1] || r[0], logoScale: spec.logoScale || logoScale || 1 };
-        if (isBarrel(T.product) && !spec.logoScale) logoScale = (logoScale || 1) * 0.75;   // the barrel top: a 25% smaller logo
+        logoScale = drawnScale(spec, T, logoScale);   // the barrel top: a 25% smaller logo
         break; }
       case "stripes": mats = [r[0], r[0], r[0], r[0]]; stripes = r.slice(1); break;
       case "tartan": mats = [r[0], r[0], r[0], r[0]]; tartan = r.slice(1).map((m) => m.hex); break;
@@ -3990,6 +4039,22 @@ export function createStudio({ materials, furs, templates, proofs }) {
 
   const products = [...new Set(templates.map((T) => T.product))];
   return {
+    /** The logo's real size on a design, inches: { w, h, scale }. sessionScale is the session's; `at` tries another scale. Null until its pattern and logo are loaded. */
+    logoInches(spec, sessionScale, at) {
+      const T = templates.find((t) => t.id === spec.tpl); if (!T) return null;
+      const scale = at || drawnScale(spec, T, sessionScale) || 1;
+      try { const z = logoInchesAt(spec, T, scale); return z ? { ...z, scale } : null; } catch { return null; }
+    },
+    /** Loads what logoInches needs for a design. */
+    async logoInchesReady(spec) {
+      const T = templates.find((t) => t.id === spec.tpl); if (!T) return;
+      await Promise.all([loadTemplateAssets(T), spec.altLogo && spec.altLogo.png ? altLogoState(spec.altLogo) : null]);
+    },
+    /** The standard logo's size on a product at the session's scale, inches (its plain single-logo pattern). */
+    productLogoInches(product, scale) {
+      const T = templates.find((t) => t.product === product && t.logo && !t.logos && !t.pattern && !t.patch && !t.scatter && kindOf(t) !== "painted");
+      return T ? logoInchesAt({ kind: "" }, T, scale) : null;
+    },
     patternOwnColours: () => logoFill() > 0.45,
     /** The material the logo sits on in this design (what "Match leather" matches). */
     logoGroundMat: (spec) => {
