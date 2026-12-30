@@ -2863,7 +2863,10 @@ export function createStudio({ materials, furs, templates, proofs }) {
         // whites / near-whites: soften the grey shading by half so white reads white, not light grey (colours unchanged)
         // (not the fur lining: a light grey fur would otherwise come out white)
         const isFur = furMask && furMask[j >> 2] > 127, fk = isFur ? furK * furLift : 1;
-        const mn = Math.min(fr, fgc, fb), kw = isFur ? 0 : mn > 170 ? Math.min(1, (mn - 170) / 70) * 0.5 : 0;
+        // bright solid colours too: the 3D shading made them about 13% duller than the real swatch (Justin, Dec 30). Leathers
+        // with their own sheen (gator) are already matched as they are.
+        const top = Math.max(fr, fgc, fb), own = gd && gd[j] > 90 && Math.abs(gd[j] - gd[j + 2]) < 12 && gd[j + 1] < gd[j] * 0.65;
+        const mn = Math.min(fr, fgc, fb), kw = isFur ? 0 : Math.max(mn > 170 ? Math.min(1, (mn - 170) / 70) * 0.5 : 0, own ? 0 : Math.min(1, Math.max(0, (top - 90) / 100)) * 0.5);
         const s0 = b[i * 4] + (255 - b[i * 4]) * kw, s1 = b[i * 4 + 1] + (255 - b[i * 4 + 1]) * kw, s2 = b[i * 4 + 2] + (255 - b[i * 4 + 2]) * kw;
         if (isFur && furColored) {   // same lift for the fur on the flat views
           const lf = (b[i * 4] + b[i * 4 + 1] + b[i * 4 + 2]) / 3, t = 255 * (0.55 + 0.45 * Math.min(1, lf / 235)) / Math.max(1, lf);
