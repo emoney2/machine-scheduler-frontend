@@ -2784,28 +2784,20 @@ export function createStudio({ materials, furs, templates, proofs }) {
     });
     return P._own;
   }
-  /* Where each view of the 3D cover catches the light: a soft round glow on the head and a fainter one low
-     on the cover, following its outline and its folds (no long streak: Justin, Dec 30). 0 to 1 for every pixel, worked out once per product. */
+  /* Where the cover's own folds catch the light: each pixel of the 3D template against the leather around it. Nothing is added
+     to the shape: no glow, no dark sides (Justin, Dec 30: a round glow "doesn't look like mine"). 0 to 1, once per product. */
   function lightMap(v) {
     if (v._light) return v._light;
-    const [, , w, h] = v.bbox, b = v.basePx, L = new Float32Array(h).fill(-1), R = new Float32Array(h).fill(-1), out = new Float32Array(w * h), edge = (v._edge = new Float32Array(w * h).fill(1));
-    let top = -1, bot = -1;
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) if (b[(y * w + x) * 4 + 3] > 127) { if (L[y] < 0) L[y] = x; R[y] = x; }
-      if (L[y] >= 0) { if (top < 0) top = y; bot = y; }
+    const [, , w, h] = v.bbox, b = v.basePx, W1 = w + 1, sum = new Float64Array(W1 * (h + 1)), cnt = new Float64Array(W1 * (h + 1)), out = new Float32Array(w * h), R = 16;
+    for (let y = 0; y < h; y++) for (let x = 0, a = 0, c = 0; x < w; x++) {
+      const i = (y * w + x) * 4; if (b[i + 3] > 127) { a += b[i] + b[i + 1] + b[i + 2]; c++; }
+      const k = (y + 1) * W1 + x + 1; sum[k] = sum[k - W1] + a; cnt[k] = cnt[k - W1] + c;
     }
-    if (top < 0) return (v._light = out);
-    const smooth = (a, y) => { let t = 0, n = 0; for (let d = -24; d <= 24; d++) { const k = y + d; if (k >= 0 && k < h && a[k] >= 0) { t += a[k]; n++; } } return n ? t / n : 0; };
-    for (let y = top; y <= bot; y++) {
-      if (L[y] < 0) continue;
-      const l = smooth(L, y), r = Math.max(l + 1, smooth(R, y)), q = (y - top) / Math.max(1, bot - top);
-      for (let x = 0; x < w; x++) {
-        const i = (y * w + x) * 4; if (!b[i + 3]) continue;
-        const u = ((x - l) / (r - l)) * 2 - 1, s = (b[i] + b[i + 1] + b[i + 2]) / 690, e = Math.min(1, Math.abs(u));
-        const g = (cu, cq, ru, rq) => { const p = (u - cu) / ru, t = (q - cq) / rq; return Math.exp(-p * p - t * t); };
-        edge[y * w + x] = 1 - 0.32 * e * e * e * e;
-        out[y * w + x] = (0.66 * g(-0.22, 0.19, 0.58, 0.15) + 0.4 * g(-0.18, 0.73, 0.55, 0.12) + 0.13 * (1 - 0.7 * e * e)) * Math.min(1.25, s * s * s);
-      }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4; if (!b[i + 3]) continue;
+      const x0 = Math.max(0, x - R), x1 = Math.min(w, x + R + 1), y0 = Math.max(0, y - R) * W1, y1 = Math.min(h, y + R + 1) * W1;
+      const n = cnt[y1 + x1] - cnt[y0 + x1] - cnt[y1 + x0] + cnt[y0 + x0], m = (sum[y1 + x1] - sum[y0 + x1] - sum[y1 + x0] + sum[y0 + x0]) / Math.max(1, n);
+      out[y * w + x] = Math.max(0, Math.min(1, ((b[i] + b[i + 1] + b[i + 2]) / Math.max(1, m) - 1) * 9));
     }
     return (v._light = out);
   }
@@ -2878,11 +2870,10 @@ export function createStudio({ materials, furs, templates, proofs }) {
           o[i * 4] = Math.min(255, b[i * 4] * t * fr * fk / 255); o[i * 4 + 1] = Math.min(255, b[i * 4 + 1] * t * fgc * fk / 255); o[i * 4 + 2] = Math.min(255, b[i * 4 + 2] * t * fb * fk / 255); o[i * 4 + 3] = a; continue;
         }
         o[i * 4] = (s0 * fr * fk) / 255; o[i * 4 + 1] = (s1 * fgc * fk) / 255; o[i * 4 + 2] = (s2 * fb * fk) / 255; o[i * 4 + 3] = a;
-        if (light && !isFur && light[i] > 0.01 && gd[j] > 90 && Math.abs(gd[j] - gd[j + 2]) < 12) {   // the leather's own shine, broken up by its scales
+        if (light && !isFur && gd[j] > 90 && Math.abs(gd[j] - gd[j + 2]) < 12) {   // the leather's own shine: a glint on the edges of its scales, and on the folds
           const g = gd[j + 1] / gd[j]; if (g > 0.65) continue;   // (white thread, not a leather's code)
           const near = (lumAt(fx - 4, fy) + lumAt(fx + 4, fy) + lumAt(fx, fy - 4) + lumAt(fx, fy + 4)) / 4 + 24, rel = (fr + fgc + fb + 24) / near;
-const k = 1 - (1 - v._edge[i]) * (1 - kw); o[i * 4] *= k; o[i * 4 + 1] *= k; o[i * 4 + 2] *= k;   // rounds away at the sides (whites stay white)
-          const t = Math.min(0.75, g * light[i] * Math.max(0.12, Math.min(2.1, 0.85 + (rel - 1) * 2.8)));   // flat leathers have next to no sheen
+          const t = Math.min(0.6, g * (Math.max(0, Math.min(1, (rel - 1.06) * 1.3)) * 0.42 + light[i] * 0.34 + 0.07));   // flat leathers have next to none
           // the shine is a very light tint of the leather's own colour, never plain white (Justin, Dec 30)
           const mx = Math.max(fr, fgc, fb, 1), tone = (c) => 255 * (0.72 + 0.28 * (c / mx));
           o[i * 4] += Math.max(0, tone(fr) - o[i * 4]) * t; o[i * 4 + 1] += Math.max(0, tone(fgc) - o[i * 4 + 1]) * t; o[i * 4 + 2] += Math.max(0, tone(fb) - o[i * 4 + 2]) * t;
