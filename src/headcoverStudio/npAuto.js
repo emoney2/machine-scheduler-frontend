@@ -115,6 +115,7 @@ export function openNpKit(apiRoot, club) {
 }
 
 /* the closest thread to a colour, from the threads in stock (Justin's DMC chart) */
+export const nearestThread = (threads, hex) => nearest(threads, hex);
 function nearest(threads, hex, not = []) {
   let best = null, bd = 1e9;
   threads.forEach((t) => { if (not.includes(String(t.code))) return; const d = dist(t.hex, hex); if (d < bd) { bd = d; best = t; } });
@@ -135,6 +136,32 @@ function tweedCells(W, H) {
     return 0;
   }));
 }
+
+/* A belt in one color family (solid, tonal camo, tweed, equator line): threads of the logo that would sink into it are
+   changed to ones that stand out, white first, then tan and so on (navy or black on a light belt). Threads that already
+   show are left alone. swaps remembers what each new thread was, so another background starts from the club's own colors. */
+const TONAL = ["solid-1", "solid-2", "tonal-camo", "tweed", "equator-line"];
+const wlum = (h) => { const [r, g, b] = rgbOf(h).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const ratio = (a, b) => { const x = wlum(a), y = wlum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+export function npContrast(o, ground, threads, club = []) {
+  const shows = (h) => Math.min(...ground.map((g) => ratio(h, g)));
+  const n = o.palette.map(() => 0); o.cells.forEach((r) => r.forEach((v) => { if (v >= 0) n[v]++; }));
+  const lost = o.palette.map((p, i) => i).filter((i) => n[i] && shows(o.palette[i].hex) < 2.4).sort((a, b) => n[b] - n[a]);
+  if (!lost.length) return { o, swaps: [] };
+  const dark = ground.reduce((s, g) => s + wlum(g), 0) / ground.length < 0.25;
+  const wish = dark ? ["#f9f7f1", "#d8c3a5", "#e3b44c", "#b9c9d9", "#c9c9c9"] : [...club.filter((h) => shows(h) >= 3), "#1c2a44", "#000000", "#6b1f2a", "#174923"];
+  const used = o.palette.filter((p, i) => n[i] && !lost.includes(i)).map((p) => p.hex), palette = [...o.palette], swaps = [];
+  lost.forEach((i) => {
+    const t = wish.map((h) => nearest(threads, h)).filter(Boolean).find((q) => shows(q.hex) >= 2.4 && used.every((u) => dist(u, q.hex) > 45));
+    if (!t || shows(t.hex) <= shows(palette[i].hex)) return;
+    used.push(t.hex); swaps.push({ code: t.code, was: slimThread(palette[i]) }); palette[i] = { ...palette[i], ...t };
+  });
+  return { o: { ...o, palette }, swaps };
+}
+const slimThread = (c) => ({ code: c.code, name: c.name, hex: c.hex });
+const npOwn = (o, swaps) => (swaps && swaps.length ? { ...o, palette: o.palette.map((p) => { const s = swaps.find((x) => String(x.code) === String(p.code)); return s ? { ...p, ...s.was } : p; }) } : o);
+// the logos of a design in the club's own colors (a thread picked by hand since stays)
+const ownSet = (set, d) => ({ ...set, all: set.all.map((o, i) => (set.on.includes(i) ? npOwn(o, (d.jrSwaps || [])[set.on.indexOf(i)]) : o)) });
 
 /* The logo layers of a belt or key fob. opts: the logos; logoIdxs: each one's threads as palette entries.
    Along a belt each logo repeats, alternating when there are several; on a key fob it's centred. */
@@ -215,6 +242,7 @@ export async function buildNpDesign(kit, { opt, opts: optList, product, bg, club
     }
     default: preset = "solid"; cols = [c1];
   }
+  const clubOpts = opts, seen = !TONAL.includes(bg.id) ? opts.map((o) => ({ o, swaps: [] })) : opts.map((o) => npContrast(o, (bg.id === "equator-line" ? cols.slice(0, 1) : bg.id === "tweed" ? cols.slice(0, 1) : cols).map((c) => c.hex), threads, cs.map((c) => c.hex)));
   // one palette entry per DMC number: a thread the background and the logo share (312 in both, say) is listed once
   const palette = [], at = (c) => {
     const key = String(c.code).toUpperCase(), i = palette.findIndex((p) => String(p.code).toUpperCase() === key);
@@ -222,18 +250,22 @@ export async function buildNpDesign(kit, { opt, opts: optList, product, bg, club
     palette.push({ id: uid(), code: c.code, name: c.name, hex: c.hex, provenance: "DMC thread", resolved: true }); return palette.length - 1;
   };
   const bgIdx = cols.map(at);
-  const logoIdxs = opts.map((o) => o.palette.map((c) => at(thread(c.code, c.name, c.hex))));
+  const shown = seen.map((x) => x.o), logoIdxs = shown.map((o) => o.palette.map((c) => at(thread(c.code, c.name, c.hex))));
   if (base) base = base.map((r) => r.map((v) => bgIdx[v]));   // the tweed's own colour slots, as palette entries
   if (!base) base = preset === "solid" ? Array.from({ length: H }, () => Array(W).fill(0)) : kit.Ey(preset, W, H, bgIdx, kit.Cy(product, {}));
   // each logo: repeated along a belt (alternating when there are several), centred on a key fob
   // centred top to bottom (and across, on a key fob) on the stitches themselves, measured here, not on the size it was given;
   // an odd stitch left over goes below. No outline is added (one can still be turned on in the Needlepoint Studio).
   const layers = [{ id: "layer-background", name: "Background", kind: "background", visible: true, locked: false }];
-  layers.push(...logoLayers(opts, logoIdxs, W, H, belt, gap));
+  layers.push(...logoLayers(shown, logoIdxs, W, H, belt, gap));
+  if (bg.id === "usa") {   // on the flag the logo always starts with a white outline
+    const w = threads.find((q) => String(q.code) === "3865") || WHITE, k = at(thread(w.code, w.name || WHITE.name, w.hex));
+    layers.filter(isLogo).forEach((l) => { l.logo = { ...l.logo, borderEnabled: true, borderColor: k, borderWidth: 1 }; });
+  }
   const now = new Date().toISOString();
   const doc = { ...doc0, name: label, customerName: (club || "").trim(), palette, cells: kit.Js(base, layers),
     background: { preset, paletteIndexes: bgIdx, jrStock: bg.id },
-    jrLogos: (set || opts).map(slimLogo), jrOn: set && on ? on : opts.map((_, i) => i), updatedAt: now };   // jrStock: redrawn from its colour slots when one changes
+    jrLogos: (set || clubOpts).map(slimLogo), jrOn: set && on ? on : opts.map((_, i) => i), jrSwaps: seen.map((x) => x.swaps), updatedAt: now };   // jrStock: redrawn from its colour slots when one changes
   const fileName = `${`${(club || "").trim()} ${label}`.trim().replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ")}.jrneedlepoint.json`;
   if (wrap) {
     const p = { document: { ...doc, jrWrap: true, height: H }, layers, baseCells: base };
@@ -411,7 +443,7 @@ export async function npRemake(kit, pkg0, change, ctx) {
     }
   }
   if (change.bg) {
-    const set = logoSet(pkg); if (!set) throw new Error("This design's logos were placed by hand, so its background is changed in the Needlepoint Studio.");
+    const set0 = logoSet(pkg), set = set0 && ownSet(set0, d); if (!set) throw new Error("This design's logos were placed by hand, so its background is changed in the Needlepoint Studio.");
     const L = pkg.layers.find(isLogo);
     const r = await buildNpDesign(kit, { opts: set.on.map((i) => set.all[i]), set: set.all, on: set.on, tag: set.on.length > 1 ? "alternating logos" : set.all.length > 1 ? `logo ${set.on[0] + 1}` : "",
       wrap: !!d.jrWrap, product, bg: change.bg, club: ctx.club, colors: ctx.colors, threads: ctx.threads,
@@ -419,12 +451,14 @@ export async function npRemake(kit, pkg0, change, ctx) {
     return npRemake(kit, r.pkg, { combo }, ctx);   // the same leather and hardware as before
   }
   if (change.logos || change.addLogo) {   // other logos on the same background: one of them, or several alternating along a belt
-    const set = logoSet(pkg); if (!set) throw new Error("This design's logos were placed by hand, so change them in the Needlepoint Studio.");
+    const set0 = logoSet(pkg), set = set0 && ownSet(set0, d); if (!set) throw new Error("This design's logos were placed by hand, so change them in the Needlepoint Studio.");
     const belt = product !== "key-fob", old = pkg.layers.find(isLogo), all = [...set.all];
     let on = change.logos;
     if (change.addLogo) { all.push(change.addLogo); on = belt ? [...set.on, all.length - 1] : [all.length - 1]; }
     if (!belt) on = on.slice(0, 1);
-    const opts = on.map((i) => all[i]);
+    const stock = stockOf(pkg), bi = (d.background && d.background.paletteIndexes) || [], ground = (stock === "tweed" || stock === "equator-line" ? bi.slice(0, 1) : bi).map((v) => d.palette[v].hex);
+    const seen = on.map((i) => (TONAL.includes(stock) && ground.length ? npContrast(all[i], ground, ctx.threads, ctx.colors) : { o: all[i], swaps: [] }));
+    const opts = seen.map((x) => x.o); d.jrSwaps = seen.map((x) => x.swaps);
     const idxs = opts.map((o) => o.palette.map((c) => paletteAt(pkg, c)));
     const fresh = logoLayers(opts, idxs, d.width, d.height, belt, old.repeatAcrossBelt ? old.repeatGap ?? 12 : NP_GAP);
     fresh.forEach((l) => { l.logo = { ...l.logo, borderEnabled: !!old.logo.borderEnabled, borderColor: old.logo.borderColor, borderWidth: old.logo.borderWidth || 1 }; });

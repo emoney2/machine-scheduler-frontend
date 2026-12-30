@@ -231,7 +231,7 @@ export default function NeedlepointLogoEditor({ apiRoot, start, title, onUse, on
                 <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="DMC number or color name" />
                 <div className="nplogo-pick-list">
                   {!dmc && <div className="small">Loading threads…</div>}
-                  {dmc && !found.length && !newCode && <div className="small" style={{ gridColumn: "1 / -1" }}>{dmc.length ? "No thread on your chart matches. Type a DMC number to add it." : "Your DMC chart is empty. Type a DMC number to add it, or number the colors of an AI logo."}</div>}
+                  {dmc && !found.length && !newCode && <div className="small" style={{ gridColumn: "1 / -1" }}>{dmc.length ? "No thread on your chart matches. Type a DMC number to add it." : "Your DMC chart is empty. Type a DMC number to add it, or number the colors of a needlepoint logo."}</div>}
                   {found.map((t) => (
                     <button key={t.code} title={`DMC ${t.code} ${t.name}`} onClick={() => (pickOpen === "swap" ? swapThread(t) : addThread(t))}>
                       <span className="sw" style={{ background: t.hex }} /><span className="small">{t.code}</span>

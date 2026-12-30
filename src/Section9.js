@@ -71,7 +71,7 @@ function formatStitchCountK(job) {
 /** Little gold needle: Claude has attempted this job's digitizing (####_draft.EMB in its folder). */
 function GoldNeedle() {
   return (
-    <span title="Claude drafted the digitizing" style={{ display: 'inline-flex', flexShrink: 0 }}>
+    <span title="Digitizing draft ready" style={{ display: 'inline-flex', flexShrink: 0 }}>
       <svg width="16" height="17" viewBox="0 0 16 17" style={{ display: 'block' }} aria-label="Draft attempted">
         <defs>
           <linearGradient id="jrcoNeedleGold" x1="0" y1="0" x2="1" y2="1">

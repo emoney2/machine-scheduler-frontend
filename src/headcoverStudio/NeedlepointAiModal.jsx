@@ -51,8 +51,8 @@ export function npAiPackage(opt, product, bg, club) {
     },
     layers: [
       { id: "layer-background", name: "Background", kind: "background", visible: true, locked: false },
-      { id: uid(), name: "Logo (AI draft)", kind: "logo", visible: true, locked: false,
-        logo: { name: "Logo (AI draft)", sourceCells: src, x, y, height: opt.rows, mirror: false, rotation: 0,
+      { id: uid(), name: "Logo", kind: "logo", visible: true, locked: false,
+        logo: { name: "Logo", sourceCells: src, x, y, height: opt.rows, mirror: false, rotation: 0,
           borderEnabled: false, borderColor: 0, borderWidth: 1 },
         repeatAcrossBelt: belt, repeatGap: GAP },
     ],
@@ -63,10 +63,10 @@ export function npAiPackage(opt, product, bg, club) {
 /** The Needlepoint Studio's own layer clipboard: the draft as a logo layer for "Paste layer" in the open design. */
 export const NP_LAYER_CLIPBOARD = "jr-needlepoint-layer-clipboard";
 export function npAiLayerClip(opt, product, club) {
-  const belt = product !== "key-fob", name = "Logo (AI draft)";
+  const belt = product !== "key-fob", name = "Logo";
   return {
     kind: NP_LAYER_CLIPBOARD, version: 1, copiedAt: new Date().toISOString(), sourceProjectId: "ai-draft",
-    sourceName: `${(club || "").trim() || "Logo"} AI draft`,
+    sourceName: `${(club || "").trim() || "Logo"} draft`,
     colors: opt.palette.map((c) => ({ id: uid(), code: c.code, name: c.name, hex: c.hex, provenance: "DMC floss chart", resolved: true })),
     layers: [{ id: uid(), name, kind: "logo", visible: true, locked: false,
       logo: { name, sourceCells: opt.cells.map((r) => [...r]), x: belt ? START : 0, y: 0, height: opt.rows, mirror: false, rotation: 0,
@@ -129,7 +129,7 @@ function Draft({ opt, bg, onPick }) {
   return (
     <button className="npai-draft" onClick={onPick} title="Pick this draft and number its colors">
       <canvas ref={ref} style={{ maxWidth: "100%", imageRendering: "pixelated", display: "block" }} />
-      <span className="small">{opt.label === "Exact shape" ? <b>Exact shape · </b> : opt.label === "AI" ? "AI · " : ""}{opt.palette.map((p) => p.code || "?").join(" · ")}</span>
+      <span className="small">{opt.label === "Exact shape" ? <b>Exact shape · </b> : ""}{opt.palette.map((p) => p.code || "?").join(" · ")}</span>
     </button>
   );
 }
@@ -250,14 +250,14 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
   return (
     <div className="modal">
       <div className="box npai">
-        <h3>{batch ? `${product === "key-fob" ? "Key fob" : "Belt"} logo${batch.of > 1 ? ` · ${batch.step} of ${batch.of}` : ""}` : forHeadcover ? "Needlepoint logo for headcovers" : "Logo to needlepoint"}</h3>
+        <h3>{batch ? `${product === "key-fob" ? "Key fob" : "Belt"} logo${batch.of > 1 ? ` · ${batch.step} of ${batch.of}` : ""}` : forHeadcover ? "Needlepoint logo for headcovers" : "Generate needlepoint logo"}</h3>
         <div className="small" style={{ marginBottom: 10 }}>{batch
-          ? `The AI charts the logo three ways for the ${product === "key-fob" ? "key fobs" : "belts"}. Set how many squares tall, pick a draft and give each color its DMC number, then adjust it stitch by stitch. It goes on every background and the designs are added to the session.`
+          ? `Three needlepoint versions of the logo for the ${product === "key-fob" ? "key fobs" : "belts"}. Set how many squares tall, pick a draft and give each color its DMC number, then adjust it stitch by stitch. It goes on every background and the designs are added to the session.`
           : forHeadcover
-          ? "The AI charts the logo three ways, 38 stitches wide (2\") unless you set how tall. Pick one, give each color its DMC number, touch it up, then put it on the headcovers."
+          ? "Three needlepoint versions of the logo, 38 stitches wide (2\") unless you set how tall. Pick one, give each color its DMC number, touch it up, then put it on the headcovers."
           : asLayer
-          ? "The AI charts the logo three ways on the stitch grid. Pick one, give each color its DMC number, and it's added to the design you have open as a new logo layer."
-          : "The AI charts the logo three ways on the stitch grid. Pick one, give each color its DMC number, and it opens in the Needlepoint Studio to touch up."}</div>
+          ? "Three needlepoint versions of the logo on the stitch grid. Pick one, give each color its DMC number, and it's added to the design you have open as a new logo layer."
+          : "Three needlepoint versions of the logo on the stitch grid. Pick one, give each color its DMC number, and it opens in the Needlepoint Studio to touch up."}</div>
         <div className="row" style={{ gap: 12, alignItems: "center", flexWrap: "wrap" }}>
           <div className="npai-logo">{preview ? <img src={preview} alt="" /> : <span className="small">No logo yet</span>}</div>
           <div>
@@ -328,7 +328,7 @@ export default function NeedlepointAiModal({ apiRoot, logoCanvas, club, onOpen, 
         })()}
         {err && <div className="small" style={{ color: "#b91c1c", margin: "8px 0" }}>{err}</div>}
         <div className="row" style={{ gap: 8, marginTop: 12 }}>
-          <button className="primary" disabled={busy || reading} onClick={make}>{busy ? "Charting… (about 20 seconds)" : drafts ? "Make 3 new drafts" : "Make 3 drafts"}</button>
+          <button className="primary" disabled={busy || reading} onClick={make}>{busy ? "Charting… (about 20 seconds)" : drafts ? "Generate 3 more" : "Generate needlepoint logo"}</button>
           <button onClick={onClose} disabled={busy}>Cancel</button>
         </div>
       </div>

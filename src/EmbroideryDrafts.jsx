@@ -276,7 +276,7 @@ function DraftCard({ card, isPhone }) {
                 <div style={{ marginTop: 4, fontSize: 11, fontWeight: 700, color: n.status === "done" ? "#15803d" : "#b45309" }}>
                   {n.status === "done"
                     ? `Redrafted ${fmtWhen(n.doneAt)}${n.summary ? ": " + n.summary : ""}`
-                    : `Waiting for Claude · sent ${fmtWhen(n.createdAt)}`}
+                    : `Waiting for changes · sent ${fmtWhen(n.createdAt)}`}
                 </div>
               </div>
             ))}
@@ -288,7 +288,7 @@ function DraftCard({ card, isPhone }) {
             <textarea
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder="What should Claude change? e.g. make the number outlines satin, logo 10% smaller"
+              placeholder="What should change? e.g. make the number outlines satin, logo 10% smaller"
               rows={3}
               autoFocus
               style={{
@@ -299,7 +299,7 @@ function DraftCard({ card, isPhone }) {
             {noteError && <div style={{ fontSize: 12, color: "#b91c1c" }}>{noteError}</div>}
             <div style={{ display: "flex", gap: 8 }}>
               <button type="button" className="btn btn-dark" style={{ flex: 1 }} onClick={sendNote} disabled={sending || !draft.trim()}>
-                {sending ? "Saving…" : "Send to Claude"}
+                {sending ? "Saving…" : "Send note"}
               </button>
               <button type="button" className="btn" onClick={() => { setOpen(false); setDraft(""); setNoteError(""); }} disabled={sending}>
                 Cancel
@@ -313,7 +313,7 @@ function DraftCard({ card, isPhone }) {
             onClick={() => setOpen(true)}
             style={{ textAlign: "left", fontWeight: 600, color: "#374151", background: "#fafafa" }}
           >
-            {pending ? `+ Add another note (${pending} waiting)` : "+ Add a note for Claude"}
+            {pending ? `+ Add another note (${pending} waiting)` : "+ Add a note"}
           </button>
         )}
 

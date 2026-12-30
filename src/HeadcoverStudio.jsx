@@ -1302,8 +1302,8 @@ function HeadcoverStudioInner() {
     setNpReady(null); dropNpWork(club);
     buildNpQueue(want, lists, npColors, { ...(replace && npMade ? { setNo: npMade.setNo } : { add: true }), after });
   };
-  const finishNp = (lists, replace) => {
-    keepNpWork(club, npLogos, npWork, npColors);
+  const finishNp = (lists, replace, work = npWork) => {
+    keepNpWork(club, npLogos, work, npColors);
     setNpBatch(false); setNpResumed(false);
     if (npLater) { setNpReady(lists); showToast("Needlepoint logos saved. Design covers makes the belts and key fobs after the headcovers."); return; }
     makeNp(lists, replace);
@@ -2128,7 +2128,7 @@ function HeadcoverStudioInner() {
         if (!d) return;
         d.querySelectorAll("button").forEach((b) => {
           const t = (b.textContent || "").trim();
-          if (t === "AI" && b.dataset.jrHidden !== "1") { b.style.display = "none"; b.dataset.jrHidden = "1"; }
+          if (/^Logo maker( ●|…)?$/.test(t) && b.dataset.jrHidden !== "1") { b.style.display = "none"; b.dataset.jrHidden = "1"; }
           if (t === "Library" && b.dataset.jrLib !== "1") {
             b.dataset.jrLib = "1";
             b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); setNpLib(true); }, true);
@@ -4171,7 +4171,7 @@ function HeadcoverStudioInner() {
             <div className="npbtns">
               <button onClick={pasteNpLogo}>📋 Paste</button>
               <button onClick={() => npLogoAddRef.current?.click()}>Photo / file</button>
-              <button onClick={() => setNpLibPick("set")} title="This customer's saved needlepoint logos: no AI step">Saved logos</button>
+              <button onClick={() => setNpLibPick("set")} title="This customer's saved needlepoint logos, ready to use">Saved logos</button>
               <button onClick={() => setDropQr(true)} title="Show the QR code customers scan to send their logo from their phone">📱 From a phone</button>
             </div>
           )}
@@ -5048,7 +5048,7 @@ function HeadcoverStudioInner() {
           {logoView && (
             <div className="row npai-row">
               {!npHcLogo ? (
-                <button className="npai-btn" onClick={() => setNpAi("headcover")} title="The AI charts the logo as a needlepoint logo, 38 stitches wide (2 inches), to sew on the headcovers">✦ Needlepoint logo</button>
+                <button className="npai-btn" onClick={() => setNpAi("headcover")} title="Turns the logo into a needlepoint logo, 38 stitches wide (2 inches), to sew on the headcovers">✦ Generate needlepoint logo</button>
               ) : (<>
                 <span className="small" style={{ fontWeight: 700 }}>Needlepoint logo on · {npHcLogo.cells[0].length} × {npHcLogo.cells.length} stitches</span>
                 <button onClick={() => setNpHcEdit({ start: npHcLogo, title: npHcTitle() })}>Edit stitches</button>
@@ -5510,7 +5510,7 @@ function HeadcoverStudioInner() {
             {npEd.queue && <button onClick={() => openQueued(npEd.queue.i + 1, `Skipped ${npEd.queue.label}`)} title="Leave this one out and open the next">Skip</button>}
             {npEd.queue && <button onClick={addRestQueued} title="Add this one and the rest to the session as they are">Add the rest as they are</button>}
             <button className="primary" disabled={npEd.saved === "Saving…"} onClick={npStudioSave} title="Saves the design to this session (the same as Ctrl+S)">{npEd.saved === "Saving…" ? "Saving…" : "Save"}</button>
-            <button className="npai-btn" onClick={() => setNpAi("layer")} title="The AI charts a logo as needlepoint and adds the draft you pick to this design as a new logo layer">✦ AI logo</button>
+            <button className="npai-btn" onClick={() => setNpAi("layer")} title="Turns a logo into needlepoint and adds the one you pick to this design as a new logo layer">✦ Generate needlepoint logo</button>
             <button className="nplib-btn" onClick={() => setNpLib(true)} title="Every logo from your saved needlepoint designs, for every customer">Logo library</button>
             <button className="nplib-btn" onClick={() => setNpDmc(true)} title="Your DMC chart: change the color on screen for each DMC number">DMC colors</button>
             <button onClick={() => { npQueue.current = null; setNpEd(null); if (designs.length) setView("review"); }} title={npEd.queue ? "Stop here: the ones not saved yet aren't added" : ""}>Done</button>

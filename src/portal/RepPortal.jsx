@@ -822,7 +822,7 @@ function RequestForm({ me, onClose, onSent }) {
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => { e.preventDefault(); addFiles(e.dataTransfer.files); }}>
             <input ref={input} type="file" accept={ACCEPT} multiple onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
-            Drop files here, or tap to choose. Any kind: JPG, PNG, PDF, AI, EPS, SVG, PSD, phone photos.
+            Drop files here, or tap to choose. Any kind: JPG, PNG, PDF, Illustrator, EPS, SVG, PSD, phone photos.
           </div>
           {files.length ? (
             <ul className="pt-rep-files">

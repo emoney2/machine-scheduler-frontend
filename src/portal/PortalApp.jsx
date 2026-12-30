@@ -401,7 +401,7 @@ function LogoPicker({ logos, onAdd, onRemove }) {
         }}
       >
         <input ref={input} type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp,application/pdf,.ai" multiple onChange={(e) => pickFiles(e.target.files)} />
-        Drop logo files here, or tap to choose. PNG, JPG, SVG, PDF or Illustrator (AI).
+        Drop logo files here, or tap to choose. PNG, JPG, SVG, PDF or Illustrator.
       </div>
       {logos.length ? (
         <div className="pt-logos">

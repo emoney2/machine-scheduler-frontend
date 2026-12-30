@@ -3,7 +3,7 @@ import axios from "axios";
 import NumberThreads from "./NumberThreads";
 import NeedlepointLogoEditor from "./NeedlepointLogoEditor";
 import NpColorPick from "./NpColorPick";
-import { npTurnRight, npTrim, npBackgrounds, NP_ALT_BACKGROUNDS, NP_FOB, NP_WRAP, NP_GAP } from "./npAuto";
+import { npTurnRight, npTrim, nearestThread, npBackgrounds, NP_ALT_BACKGROUNDS, NP_FOB, NP_WRAP, NP_GAP } from "./npAuto";
 
 /* Create needlepoint logos: one walk from the club's logos to a batch of belts and key fobs.
      1 Logos   add up to 3
@@ -133,15 +133,19 @@ export default function NpWizard({ apiRoot, club, logos, picker, work, setWork, 
   }, [logos, work.items]);
   useEffect(() => { if (!logos.length && step !== "logos") go("logos"); }, [logos.length, step]);
 
+  const fetchDrafts = async (g, kind, tall) => {
+    const fd = new FormData(); fd.append("file", g.file, "logo.png"); fd.append("product", kind === "fob" ? "key-fob" : "belt");
+    const rows = tall || (kind === "belt" ? NP_BELT_TALL : 0); if (rows) fd.append("rows", String(rows));
+    const r = await axios.post(`${apiRoot}/needlepoint/ai-logo`, fd, { withCredentials: true, timeout: 240000 });
+    const got = (r.data.options || []).map((o) => ({ ...npTrim(o), label: o.label }));
+    if (!got.length) throw new Error("No drafts came back. Try again.");
+    return got;
+  };
   const draw = async (g, kind, tall) => {
     const k = g.id + kind; if (!g.file || flying.current.has(k)) return;
     flying.current.add(k); setBusy((b) => ({ ...b, [k]: true })); setErr((e) => ({ ...e, [k]: "" }));
     try {
-      const fd = new FormData(); fd.append("file", g.file, "logo.png"); fd.append("product", kind === "fob" ? "key-fob" : "belt");
-      const rows = tall || (kind === "belt" ? NP_BELT_TALL : 0); if (rows) fd.append("rows", String(rows));
-      const r = await axios.post(`${apiRoot}/needlepoint/ai-logo`, fd, { withCredentials: true, timeout: 240000 });
-      const got = (r.data.options || []).map((o) => ({ ...npTrim(o), label: o.label }));
-      if (!got.length) throw new Error("No drafts came back. Try again.");
+      const got = await fetchDrafts(g, kind, tall);
       patch(g.id, (it) => ({ ...it, drafts: { ...it.drafts, [kind]: [...got, ...((it.drafts || {})[kind] || [])].slice(0, 9) } }));   // earlier drafts stay, after the new ones
     } catch (e) {
       setErr((x) => ({ ...x, [k]: (e.response && e.response.data && e.response.data.error) || (e.response ? "The drafts didn't come back. Try again." : e.message) }));
@@ -163,6 +167,29 @@ export default function NpWizard({ apiRoot, club, logos, picker, work, setWork, 
   const pick = (o) => {   // colors already matched to your threads need no numbering
     const known = new Set(((chart && chart.threads) || []).map((t) => String(t.code).toUpperCase()));
     if (o.palette.every((p) => p.code && known.has(String(p.code).toUpperCase()))) use(o); else setNumber(o);
+  };
+  /* One tap: every logo is drawn, its best draft used, its colors matched to the closest threads on the chart, and the
+     designs made. Anything already picked is kept, and any of it can be changed after. */
+  const [auto, setAuto] = useState("");
+  const live = useRef(true); useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const makeAll = async () => {
+    setErr((x) => ({ ...x, auto: "" }));
+    const items = { ...work.items }, threads = (chart && chart.threads) || [];
+    try {
+      for (const [n, g] of logos.entries()) {
+        const it = items[g.id]; if (!it) throw new Error("Still reading a logo. Try again in a second.");
+        if (it.charts.belt || it.charts.fob) continue;
+        setAuto(logos.length > 1 ? `Drawing logo ${n + 1} of ${logos.length}…` : "Drawing the logo…");
+        const o = ((it.drafts || {})[it.kind] || [])[0] || (await fetchDrafts(g, it.kind, (it.tall || {})[it.kind]))[0];
+        const code = (c) => threads.find((t) => c.code && String(t.code).toUpperCase() === String(c.code).toUpperCase()) || nearestThread(threads, c.hex) || c;
+        if (!threads.length && o.palette.some((c) => !c.code)) throw new Error("Your DMC chart is empty, so go through the steps once to number the colors.");
+        items[g.id] = { ...it, charts: { ...it.charts, [it.kind]: { ...o, palette: o.palette.map((c) => { const t = code(c); return { code: t.code, name: t.name, hex: t.hex }; }) } } };
+        if (!live.current) return;   // closed while it was drawing: nothing is made
+        setWork((w) => ({ ...w, items: { ...w.items, [g.id]: items[g.id] } }));
+      }
+      const done = { ...work, items }, l = npLists(logos, done);
+      onFinish(l, !!made && made.belt === l.belt.length && made.fob === l["key-fob"].length, done);
+    } catch (e) { setAuto(""); setErr((x) => ({ ...x, auto: (e.response && e.response.data && e.response.data.error) || (e.response ? "The drawings didn't come back. Try again." : e.message) })); }
   };
   const lists = useMemo(() => npLists(logos, work), [logos, work]);
   const ready = (g) => { const it = work.items[g.id]; return !!it && !!(it.charts.belt || it.charts.fob); };
@@ -190,7 +217,7 @@ export default function NpWizard({ apiRoot, club, logos, picker, work, setWork, 
             <div className="small">Picked from the logo's shape. Tap the other one if it's wrong.</div>
           </div>
         </div>
-        {busy[k] && <div className="npw-wait"><span className="npw-spin" aria-hidden="true" />The AI is drawing it in stitches. About 20 seconds.</div>}
+        {busy[k] && <div className="npw-wait"><span className="npw-spin" aria-hidden="true" />Drawing it in stitches. About 20 seconds.</div>}
         {err[k] && <div className="npw-err">{err[k]}</div>}
         {drafts.length > 0 && <>
           <h4>Tap the one you like</h4>
@@ -263,7 +290,7 @@ export default function NpWizard({ apiRoot, club, logos, picker, work, setWork, 
   const any = lists.belt.length + lists["key-fob"].length > 0;
 
   const chosen = item && item.charts[item.kind] && !item.redo && !number;
-  const next = step === "logos" ? { label: "Next", off: !logos.length, on: () => go("logo", 0) }
+  const next = step === "logos" ? { label: "Go step by step", off: !logos.length || !!auto, on: () => go("logo", 0) }
     : step === "logo" ? { label: i + 1 < logos.length ? "Next logo" : "Next", off: !chosen, on: () => (i + 1 < logos.length ? go("logo", i + 1) : go("finish")) }
     : { label: busyText || (later ? "Save them for Design covers" : "Create the designs"), off: !any || !allReady || !!need || !!busyText, on: () => onFinish(lists, canReplace && !keepOld) };
   const back = () => (step === "finish" ? go("logo", logos.length - 1) : i > 0 ? go("logo", i - 1) : go("logos"));
@@ -279,13 +306,15 @@ export default function NpWizard({ apiRoot, club, logos, picker, work, setWork, 
           <button className={step === "finish" ? "on" : ""} disabled={!allReady} onClick={() => go("finish")}>Finish</button>
         </div>
         {resumed && step === "logos" && <div className="npw-resumed">Picked up where you left off. <button className="npw-link" onClick={onFresh}>Start over</button></div>}
-        {step === "logos" && <><p className="npw-lead">Add the club's logos. Up to 3.</p>{picker()}</>}
+        {step === "logos" && <><p className="npw-lead">Add the club's logos. Up to 3.</p>{picker()}
+          {err.auto && <div className="npw-err">{err.auto}</div>}{need && <div className="npw-err">{need}</div>}</>}
         {step === "logo" && logoStep()}
         {step === "finish" && finishStep()}
         {step === "finish" && need && <div className="npw-err">{need}</div>}
         {!number && <div className="row npbatch-go">
           {step !== "logos" && <button onClick={back}>← Back</button>}
-          <button className="primary" style={{ flex: 1 }} disabled={next.off} onClick={next.on}>{next.label}</button>
+          {step === "logos" && <button className="primary" style={{ flex: 2 }} disabled={!logos.length || !logos.every((g) => work.items[g.id]) || !!auto || !!busyText || !!need} onClick={makeAll}>{auto || busyText || "✦ Generate everything"}</button>}
+          <button className={step === "logos" ? "" : "primary"} style={{ flex: 1 }} disabled={next.off} onClick={next.on}>{next.label}</button>
         </div>}
       </div>
       {src && (() => {
