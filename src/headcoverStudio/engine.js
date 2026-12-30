@@ -91,7 +91,7 @@ export async function loadStudioData(base) {
   const sw = await (await fetch(base + cat.swatches, { cache: "no-cache" })).json();
   // whites were photographed / averaged a little grey and the 3D shading darkens them again: lift them toward true white
   const WHITE_LIFT = 0.35;   // keep 35% of the distance to pure white
-  const bright = (s) => (/^white$/i.test(s.name) ? { ...s, hex: rgbToHex(hexToRgb(s.hex).map((v) => 255 - (255 - v) * WHITE_LIFT)), whiteLift: WHITE_LIFT } : s);
+  const bright = (s) => (/^white$/i.test(s.name) && !s.trueWhite ? { ...s, hex: rgbToHex(hexToRgb(s.hex).map((v) => 255 - (255 - v) * WHITE_LIFT)), whiteLift: WHITE_LIFT } : s);
   const all = (sw.materials || sw).map(bright).map((s) => ({ ...s, rgb: hexToRgb(s.hex), tileUrl: s.tile ? swDir + s.tile : null, chipUrl: s.chip ? swDir + s.chip : null }));
 
   // Only the small manifests load up front; each product's images and UV maps load when it's first used.
@@ -811,7 +811,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
   }
   // Solid colours tint the template's leather (flat colour; the proof's shading supplies the leather look).
   // Patterned materials use their seamless tile at real-world scale: a tile covers m.tileInches.
-  // Shine: a leather's `sheen` (0 to 0.6, in swatches.json) is lit on the 3D cover, not painted in the swatch. For that the
+  // Shine: a leather's `sheen` (0.01 flat to 0.6 glossy, in swatches.json) is lit on the 3D cover, not painted in the swatch. For that the
   // flat is drawn a second time with every leather as a code colour (red = blue, green = its sheen); see renderProof.
   let SHEEN_PASS = false;
   function matStyle(ctx, m, ppi = SIL_PPI) {
@@ -2784,11 +2784,11 @@ export function createStudio({ materials, furs, templates, proofs }) {
     });
     return P._own;
   }
-  /* Where each view of the 3D cover catches the light: a soft window reflection down the left of the front and a thin one
-     by the right edge, following the cover's outline and its folds. 0 to 1 for every pixel, worked out once per product. */
+  /* Where each view of the 3D cover catches the light: a soft round glow on the head and a fainter one low
+     on the cover, following its outline and its folds (no long streak: Justin, Dec 30). 0 to 1 for every pixel, worked out once per product. */
   function lightMap(v) {
     if (v._light) return v._light;
-    const [, , w, h] = v.bbox, b = v.basePx, L = new Float32Array(h).fill(-1), R = new Float32Array(h).fill(-1), out = new Float32Array(w * h);
+    const [, , w, h] = v.bbox, b = v.basePx, L = new Float32Array(h).fill(-1), R = new Float32Array(h).fill(-1), out = new Float32Array(w * h), edge = (v._edge = new Float32Array(w * h).fill(1));
     let top = -1, bot = -1;
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) if (b[(y * w + x) * 4 + 3] > 127) { if (L[y] < 0) L[y] = x; R[y] = x; }
@@ -2798,11 +2798,13 @@ export function createStudio({ materials, furs, templates, proofs }) {
     const smooth = (a, y) => { let t = 0, n = 0; for (let d = -24; d <= 24; d++) { const k = y + d; if (k >= 0 && k < h && a[k] >= 0) { t += a[k]; n++; } } return n ? t / n : 0; };
     for (let y = top; y <= bot; y++) {
       if (L[y] < 0) continue;
-      const l = smooth(L, y), r = Math.max(l + 1, smooth(R, y)), q = (y - top) / Math.max(1, bot - top), fade = Math.pow(Math.max(0, Math.sin(Math.PI * Math.min(1, q * 0.94 + 0.03))), 0.7) * (1 - 0.35 * q);
+      const l = smooth(L, y), r = Math.max(l + 1, smooth(R, y)), q = (y - top) / Math.max(1, bot - top);
       for (let x = 0; x < w; x++) {
         const i = (y * w + x) * 4; if (!b[i + 3]) continue;
-        const u = (x - l) / (r - l), a = (u - 0.29) / 0.13, c = (u - 0.87) / 0.05, s = (b[i] + b[i + 1] + b[i + 2]) / 690;
-        out[y * w + x] = (Math.exp(-a * a) + 0.4 * Math.exp(-c * c) + 0.1) * fade * Math.min(1.25, s * s * s);
+        const u = ((x - l) / (r - l)) * 2 - 1, s = (b[i] + b[i + 1] + b[i + 2]) / 690, e = Math.min(1, Math.abs(u));
+        const g = (cu, cq, ru, rq) => { const p = (u - cu) / ru, t = (q - cq) / rq; return Math.exp(-p * p - t * t); };
+        edge[y * w + x] = 1 - 0.32 * e * e * e * e;
+        out[y * w + x] = (0.66 * g(-0.22, 0.19, 0.58, 0.15) + 0.4 * g(-0.18, 0.73, 0.55, 0.12) + 0.13 * (1 - 0.7 * e * e)) * Math.min(1.25, s * s * s);
       }
     }
     return (v._light = out);
@@ -2879,8 +2881,11 @@ export function createStudio({ materials, furs, templates, proofs }) {
         if (light && !isFur && light[i] > 0.01 && gd[j] > 90 && Math.abs(gd[j] - gd[j + 2]) < 12) {   // the leather's own shine, broken up by its scales
           const g = gd[j + 1] / gd[j]; if (g > 0.65) continue;   // (white thread, not a leather's code)
           const near = (lumAt(fx - 4, fy) + lumAt(fx + 4, fy) + lumAt(fx, fy - 4) + lumAt(fx, fy + 4)) / 4 + 24, rel = (fr + fgc + fb + 24) / near;
-          const t = Math.min(0.75, g * light[i] * Math.max(0.15, Math.min(1.7, 1 + (rel - 1) * 1.8)));
-          o[i * 4] += (255 - o[i * 4]) * t; o[i * 4 + 1] += (253 - o[i * 4 + 1]) * t; o[i * 4 + 2] += (250 - o[i * 4 + 2]) * t;
+const k = 1 - (1 - v._edge[i]) * (1 - kw); o[i * 4] *= k; o[i * 4 + 1] *= k; o[i * 4 + 2] *= k;   // rounds away at the sides (whites stay white)
+          const t = Math.min(0.75, g * light[i] * Math.max(0.12, Math.min(2.1, 0.85 + (rel - 1) * 2.8)));   // flat leathers have next to no sheen
+          // the shine is a very light tint of the leather's own colour, never plain white (Justin, Dec 30)
+          const mx = Math.max(fr, fgc, fb, 1), tone = (c) => 255 * (0.72 + 0.28 * (c / mx));
+          o[i * 4] += Math.max(0, tone(fr) - o[i * 4]) * t; o[i * 4 + 1] += Math.max(0, tone(fgc) - o[i * 4 + 1]) * t; o[i * 4 + 2] += Math.max(0, tone(fb) - o[i * 4 + 2]) * t;
         }
       }
       if (blk && !bd) {   // fill the blocked strip with the leather just below it, moved up by the strip's height, keeping the
