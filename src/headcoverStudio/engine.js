@@ -4045,6 +4045,8 @@ export function createStudio({ materials, furs, templates, proofs }) {
       const scale = at || drawnScale(spec, T, sessionScale) || 1;
       try { const z = logoInchesAt(spec, T, scale); return z ? { ...z, scale } : null; } catch { return null; }
     },
+    /** The logo scale a design is drawn at when the session's is `s` (its own size wins). */
+    drawnLogoScale(spec, s) { const T = templates.find((t) => t.id === spec.tpl); return (T && drawnScale(spec, T, s)) || s; },
     /** Loads what logoInches needs for a design. */
     async logoInchesReady(spec) {
       const T = templates.find((t) => t.id === spec.tpl); if (!T) return;

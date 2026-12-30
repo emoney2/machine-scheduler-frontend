@@ -782,6 +782,7 @@ function HeadcoverStudioInner() {
   const [oneColor, setOneColor] = useState(false);
   const [furId, setFurId] = useState(null);
   const [logoSize, setLogoSize] = useState(220);
+  const logoSizeLive = useRef(220); logoSizeLive.current = logoSize;
   const [quick, setQuick] = useState(false);
   const [products, setProducts] = useState(["Driver"]);
 
@@ -2625,6 +2626,37 @@ function HeadcoverStudioInner() {
   const setDesignStroke = (st) => cur && liveSpec({ ...cur.spec, logoStroke: st || undefined });
   const setDesignLogoColors = (m) => cur && liveSpec({ ...cur.spec, logoColors: m && m.length ? m : undefined });
   const setDesignLogo = (v) => cur && liveSpec({ ...cur.spec, logoScale: v == null ? undefined : v });
+  /* This design's logo size on every design in the session: it becomes the session's size and the sizes set on single
+     designs go. Products and styles keep their built-in proportions (a smaller Barrel, a bigger Zigzag). Designs that
+     already became orders stay as they were. */
+  const applySizes = (next, size) => {
+    const changed = new Set(next.filter((d) => { const o = designsLive.current.find((x) => x.uid === d.uid); return o && o.spec !== d.spec; }).map((d) => d.uid));
+    setDesigns(next);
+    if (size !== logoSizeLive.current) setLogoSize(size);   // a new session size redraws everything by itself
+    else if (changed.size) renderAll(next, changed);
+  };
+  const logoSizeForAll = () => {
+    if (!cur) return;
+    const was = logoSize, list = designsLive.current, v = S.drawnLogoScale(cur.spec, was / 100);
+    const size = Math.round((v / S.drawnLogoScale({ ...cur.spec, logoScale: undefined }, 1)) * 10000) / 100;
+    const sized = (d) => d.spec.tpl && !["custom", "pattern", "patch", "logoscatter"].includes(d.spec.kind) && !S.isNeedlepoint(d.spec.product);
+    const ordered = (d) => !!(d.letter && orders[d.letter]);
+    const spec = new Map(list.map((d) => [d.uid, !sized(d) ? d.spec : ordered(d) ? (d.spec.logoScale ? d.spec : { ...d.spec, logoScale: S.drawnLogoScale(d.spec, was / 100) })
+      : d.spec.logoScale ? { ...d.spec, logoScale: undefined } : d.spec]));
+    const next = list.map((d) => {
+      const sp = spec.get(d.uid);
+      if (!(d.variant && d.follow) || specSig(d.spec) !== d.followSig) return sp === d.spec ? d : { ...d, spec: sp };
+      const base = list.find((x) => x.letter === d.letter && !x.variant);   // a page that follows its main page goes on following it
+      return { ...d, spec: sp, followSig: specSig(sp), baseSig: base && specSig(base.spec) === d.baseSig ? specSig(spec.get(base.uid)) : d.baseSig };
+    });
+    const n = list.filter((d) => sized(d) && !ordered(d)).length, kept = list.filter((d) => sized(d) && ordered(d)).length;
+    if (size === was && next.every((d, i) => d.spec === list[i].spec)) return showToast("Every design already has this logo size.");
+    applySizes(next, size);
+    const back = new Map(list.map((d, i) => [d.uid, { old: d, now: next[i].spec }]));
+    showToast(`Logo size changed on ${n} design${n === 1 ? "" : "s"}.${kept ? ` ${kept} already ordered stayed the same.` : ""}`, () => {
+      applySizes(designsLive.current.map((d) => { const b = back.get(d.uid); return b && b.now === d.spec ? { ...d, spec: b.old.spec, followSig: b.old.followSig, baseSig: b.old.baseSig } : d; }), was);
+    }, undefined, 10000);
+  };
   const setDesignLogoAt = (at) => cur && liveSpec({ ...cur.spec, logoAt: at && (at.dx || at.dy) ? at : undefined });
   // a different logo on just this design (e.g. a script logo on the putter): cleaned up like the main logo
   const [altBusy, setAltBusy] = useState(false);
@@ -4326,6 +4358,7 @@ function HeadcoverStudioInner() {
                           <input type="range" min={lo} max={hi} step="0.05" disabled={!per} value={curIn ? long(curIn) : 0} onChange={(e) => per && setDesignLogo(+e.target.value / per)} />
                         </label>
                         {cur.spec.logoScale && <button className="ghost" onClick={() => setDesignLogo(null)}>Use session size</button>}
+                        <button onClick={logoSizeForAll} title="Every design gets this logo size. Designs already ordered stay as they are.">Change logo size for all designs in the session</button>
                         {!cur.spec.plate && cur.spec.kind !== "number" && (() => {   // move the logo on this design (inches from its standard spot)
                           const at = cur.spec.logoAt || { dx: 0, dy: 0 }, step = 0.125;
                           const nudge = (dx, dy) => setDesignLogoAt({ dx: Math.round((at.dx + dx) * 1000) / 1000, dy: Math.round((at.dy + dy) * 1000) / 1000 });
