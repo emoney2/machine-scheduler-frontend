@@ -64,14 +64,20 @@ export const NP_FOB = { cols: 21, rows: 51 };
 // and the ends of the logo would be under the leather.
 export const NP_WRAP = { cols: 21, rows: 76 };
 
+/** A logo with its empty edges off, and its true size. */
+export function npTrim(o) {
+  let rows = o.cells.filter((r) => r.some((v) => v >= 0));
+  if (!rows.length) return { ...o, rows: o.cells.length, cols: Math.max(...o.cells.map((r) => r.length)) };
+  const t = o.cells.findIndex((r) => r.some((v) => v >= 0)), b = o.cells.length - 1 - [...o.cells].reverse().findIndex((r) => r.some((v) => v >= 0));
+  rows = o.cells.slice(t, b + 1);   // only the edges: an empty row inside (between art and text) stays
+  let l = Infinity, r1 = -1; rows.forEach((r) => r.forEach((v, i) => { if (v >= 0) { l = Math.min(l, i); r1 = Math.max(r1, i); } }));
+  const cells = rows.map((r) => Array.from({ length: r1 - l + 1 }, (_, i) => r[l + i] ?? -1));
+  return { ...o, cells, rows: cells.length, cols: r1 - l + 1 };
+}
+
 /* A belt logo turned 90° to the right (clockwise) for a key fob: the top of the logo ends up on the right. */
 export function npTurnRight(opt) {
-  // empty edges off first, so only the stitches themselves have to fit the key fob
-  let rows = opt.cells.filter((r) => r.some((v) => v >= 0));
-  if (!rows.length) rows = opt.cells;
-  let l = Infinity, r = -1; rows.forEach((row) => row.forEach((v, i) => { if (v >= 0) { l = Math.min(l, i); r = Math.max(r, i); } }));
-  if (r >= l) rows = rows.map((row) => row.slice(l, r + 1));
-  opt = { ...opt, cells: rows };
+  opt = npTrim(opt);   // empty edges off first, so only the stitches themselves have to fit the key fob
   const R = opt.cells.length, C = Math.max(...opt.cells.map((r) => r.length));
   const cells = Array.from({ length: C }, (_, y) => Array.from({ length: R }, (_, x) => {
     const v = opt.cells[R - 1 - x][y]; return v === undefined ? -1 : v;
