@@ -986,6 +986,7 @@ function HeadcoverStudioInner() {
   const fur = furs.find((f) => f.id === furId) || null;
 
   /* ---------- logo ---------- */
+  const openedSize = useRef(220);   // the session's logo size as it was opened
   const openedLogo = useRef(null);   // the logo as the session was opened ("" none, null a new session)
   const logoDirty = useRef(false);   // the cleaned logo changed since the session was last saved
   const applyLogoResult = useCallback((res, resetSlots) => {
@@ -2902,6 +2903,7 @@ function HeadcoverStudioInner() {
     setClub(x.name === "Untitled session" ? "" : x.name);
     if (st.furId) setFurId(st.furId);
     if (st.logoSize) setLogoSize(st.logoSize);
+    openedSize.current = st.logoSize || 220;
     setOneColor(!!st.oneColor); setSwapped(!!st.swapped); setVariant(st.variant || 0);
     if (st.products) setProducts(st.products);
     if (st.tol) setTol(st.tol); setInside(!!st.inside);
@@ -3828,7 +3830,10 @@ function HeadcoverStudioInner() {
       || (typeof ImageBitmap !== "undefined" && v instanceof ImageBitmap) || (typeof HTMLImageElement !== "undefined" && v instanceof HTMLImageElement)) ? undefined : v);
     const E = C.S, lb = C.logoBlob, cb = C.courseBlob;
     const str = JSON.stringify(d.spec, skip) + "|" + drawVerOf(d.spec.kind) + "|" + (lb ? `${lb.size}.${lb.type}` : "") + "|" + (cb ? cb.size : "")
-      + "|" + JSON.stringify(E.logoMap ? E.logoMap() : null) + (noProducts ? "" : "|" + E.products.filter((p) => p !== "Barrel Fairway").join(","));
+      + "|" + JSON.stringify(E.logoMap ? E.logoMap() : null) + (noProducts ? "" : "|" + E.products.filter((p) => p !== "Barrel Fairway").join(","))
+      // the session's logo size, on designs that use it: changing it redraws what the club sees (220 is the standard, left
+      // out so designs already sent at it aren't all drawn again)
+      + (d.spec.logoScale || C.logoSize === 220 || ["custom", "pattern", "patch", "logoscatter"].includes(d.spec.kind) ? "" : `|size${C.logoSize}`);
     let h = 2166136261;
     for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
     return (h >>> 0).toString(36) + str.length.toString(36);
@@ -3855,8 +3860,8 @@ function HeadcoverStudioInner() {
   const drawProductPictures = (list, letters, token, name, onStep, force, id) => {
     const lb = logoBlob.current, art = new Map();
     list.forEach((d) => { const C = d.spec.custom; if (C) [C.fileId, C.auto && C.auto.from].forEach((a) => { const im = a && S.customArt(a); if (im) art.set(a, im); }); });
-    const own = { logo: S.logoSnapshot(), logoBlob: lb, courseBlob: courseBlob.current, photos: [...photoBlobs.current], art,
-      logoSame: openedLogo.current != null && !logoDirty.current && openedLogo.current === (lb ? `${lb.size}.${lb.type}` : "") };
+    const own = { logo: S.logoSnapshot(), logoBlob: lb, logoSize, courseBlob: courseBlob.current, photos: [...photoBlobs.current], art,
+      logoSame: openedLogo.current != null && openedSize.current === logoSize && !logoDirty.current && openedLogo.current === (lb ? `${lb.size}.${lb.type}` : "") };
     if (!id) { id = uuid(); addLine({ id, token, club: name, no: designNo || redrawNo.current, n: list.length }); }   // a redraw by hand
     patchLine(id, { drawing: "wait" });
     drawingPics.current += 1;
