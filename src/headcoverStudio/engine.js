@@ -811,7 +811,11 @@ export function createStudio({ materials, furs, templates, proofs }) {
   }
   // Solid colours tint the template's leather (flat colour; the proof's shading supplies the leather look).
   // Patterned materials use their seamless tile at real-world scale: a tile covers m.tileInches.
+  // Shine: a leather's `sheen` (0 to 0.6, in swatches.json) is lit on the 3D cover, not painted in the swatch. For that the
+  // flat is drawn a second time with every leather as a code colour (red = blue, green = its sheen); see renderProof.
+  let SHEEN_PASS = false;
   function matStyle(ctx, m, ppi = SIL_PPI) {
+    if (SHEEN_PASS) return m.sheen ? `rgb(250,${Math.round(250 * Math.min(0.6, m.sheen))},250)` : "#000";
     if (m.solid) return m.kind === "fur" ? ctx.createPattern(furTile(m.hex), "repeat") : m.hex;
     if (m.img && m.img.complete !== false && m.img.width) {   // an <img> or a lifted canvas
       const p = ctx.createPattern(m.img, "repeat");
@@ -2780,12 +2784,37 @@ export function createStudio({ materials, furs, templates, proofs }) {
     });
     return P._own;
   }
-  function renderProof(P, flat, fur, handleMat, furMask, under, whole, bare) {
+  /* Where each view of the 3D cover catches the light: a soft window reflection down the left of the front and a thin one
+     by the right edge, following the cover's outline and its folds. 0 to 1 for every pixel, worked out once per product. */
+  function lightMap(v) {
+    if (v._light) return v._light;
+    const [, , w, h] = v.bbox, b = v.basePx, L = new Float32Array(h).fill(-1), R = new Float32Array(h).fill(-1), out = new Float32Array(w * h);
+    let top = -1, bot = -1;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) if (b[(y * w + x) * 4 + 3] > 127) { if (L[y] < 0) L[y] = x; R[y] = x; }
+      if (L[y] >= 0) { if (top < 0) top = y; bot = y; }
+    }
+    if (top < 0) return (v._light = out);
+    const smooth = (a, y) => { let t = 0, n = 0; for (let d = -24; d <= 24; d++) { const k = y + d; if (k >= 0 && k < h && a[k] >= 0) { t += a[k]; n++; } } return n ? t / n : 0; };
+    for (let y = top; y <= bot; y++) {
+      if (L[y] < 0) continue;
+      const l = smooth(L, y), r = Math.max(l + 1, smooth(R, y)), q = (y - top) / Math.max(1, bot - top), fade = Math.pow(Math.max(0, Math.sin(Math.PI * Math.min(1, q * 0.94 + 0.03))), 0.7) * (1 - 0.35 * q);
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4; if (!b[i + 3]) continue;
+        const u = (x - l) / (r - l), a = (u - 0.29) / 0.13, c = (u - 0.87) / 0.05, s = (b[i] + b[i + 1] + b[i + 2]) / 690;
+        out[y * w + x] = (Math.exp(-a * a) + 0.4 * Math.exp(-c * c) + 0.1) * fade * Math.min(1.25, s * s * s);
+      }
+    }
+    return (v._light = out);
+  }
+  function renderProof(P, flat, fur, handleMat, furMask, under, whole, bare, gloss) {
     const cv = makeCanvas(P.w, P.h), ctx = cv.getContext("2d");
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, P.w, P.h);
 
     const fw = flat.width, fh = flat.height, fd0 = flat.getContext("2d").getImageData(0, 0, fw, fh).data,
       bd = bare && bare.width === fw && bare.height === fh ? bare.getContext("2d").getImageData(0, 0, fw, fh).data : null, sx = fw / P.contentW, sy = fh / P.contentH;
+    const gd = gloss && gloss.width === fw && gloss.height === fh ? gloss.getContext("2d").getImageData(0, 0, fw, fh).data : null;
+    const lumAt = (x, y) => { const k = (Math.max(0, Math.min(fh - 1, y)) * fw + Math.max(0, Math.min(fw - 1, x))) * 4; return fd0[k] + fd0[k + 1] + fd0[k + 2]; };
     const tmp = makeCanvas(1, 1), tx = tmp.getContext("2d");
     // fur sits where it does in the 3Draw's layer stack (fur.order = views drawn beneath it; old files: on top)
     const furAt = P.fur && Number.isInteger(P.fur.order) ? P.fur.order : P.views.length;
@@ -2818,6 +2847,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       if (vi === furAt) drawFur();
       if (v.draft) return;
       const [x, y, w, h] = v.bbox, out = new ImageData(w, h), o = out.data, b = v.basePx, uv = v.uvArr;
+      const light = gd ? lightMap(v) : null;
       const blk = whole ? null : (ownBlock(P) || [])[vi] || null;   // whole: one pattern over every panel, so nothing to keep apart
       for (let i = 0, n = w * h; i < n; i++) {
         const a = b[i * 4 + 3];
@@ -2846,6 +2876,12 @@ export function createStudio({ materials, furs, templates, proofs }) {
           o[i * 4] = Math.min(255, b[i * 4] * t * fr * fk / 255); o[i * 4 + 1] = Math.min(255, b[i * 4 + 1] * t * fgc * fk / 255); o[i * 4 + 2] = Math.min(255, b[i * 4 + 2] * t * fb * fk / 255); o[i * 4 + 3] = a; continue;
         }
         o[i * 4] = (s0 * fr * fk) / 255; o[i * 4 + 1] = (s1 * fgc * fk) / 255; o[i * 4 + 2] = (s2 * fb * fk) / 255; o[i * 4 + 3] = a;
+        if (light && !isFur && light[i] > 0.01 && gd[j] > 90 && Math.abs(gd[j] - gd[j + 2]) < 12) {   // the leather's own shine, broken up by its scales
+          const g = gd[j + 1] / gd[j]; if (g > 0.65) continue;   // (white thread, not a leather's code)
+          const near = (lumAt(fx - 4, fy) + lumAt(fx + 4, fy) + lumAt(fx, fy - 4) + lumAt(fx, fy + 4)) / 4 + 24, rel = (fr + fgc + fb + 24) / near;
+          const t = Math.min(0.75, g * light[i] * Math.max(0.15, Math.min(1.7, 1 + (rel - 1) * 1.8)));
+          o[i * 4] += (255 - o[i * 4]) * t; o[i * 4 + 1] += (253 - o[i * 4 + 1]) * t; o[i * 4 + 2] += (250 - o[i * 4 + 2]) * t;
+        }
       }
       if (blk && !bd) {   // fill the blocked strip with the leather just below it, moved up by the strip's height, keeping the
         // view's own shading (copying the one row below straight up turned any pattern or logo into vertical streaks)
@@ -3750,7 +3786,12 @@ export function createStudio({ materials, furs, templates, proofs }) {
       logoscatter = { cfg, extras };
     }
     PXK = (T.pxPerInch || 60) / 60;
-    try { flat = renderTemplate(T, mats, { oneColor: oneColor && !own, logoScale, fur, logoAt, logoBack: !!spec.logoBack, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, diagonal, zigzag, stockPrint, number, backMat, colorblock, perf, plate, logoscatter, noLogo: !!logoscatter, handles: handleRole && handleRole.mat }); }
+    const flatOpts = { oneColor: oneColor && !own, logoScale, fur, logoAt, logoBack: !!spec.logoBack, thread, stripes, tartan, pattern, paint, camotext, patch, quilt, pinstripe, diagonal, zigzag, stockPrint, number, backMat, colorblock, perf, plate, logoscatter, noLogo: !!logoscatter, handles: handleRole && handleRole.mat };
+    let gloss = null;
+    try {
+      flat = renderTemplate(T, mats, flatOpts);
+      if (P && !flatDpi && r.some((m) => m && m.sheen)) { SHEEN_PASS = true; try { gloss = renderTemplate(T, mats, flatOpts); } catch { gloss = null; } finally { SHEEN_PASS = false; } }
+    }
     finally { ACTIVE = null; STROKE = null; PATCHBG = null; PXK = 1; if (mainLogo) Object.assign(LOGO, mainLogo); }
     if (flatDpi) return { flat, dpi: T.pxPerInch };
     const whole = !!(logoscatter || pattern || diagonal || zigzag);
@@ -3764,7 +3805,8 @@ export function createStudio({ materials, furs, templates, proofs }) {
       catch { bare = null; }
       finally { PXK = 1; if (mainLogo) Object.assign(LOGO, mainLogo); }
     }
-    const canvas = P ? renderProof(P, flat, fur, handleRole && handleRole.mat, furMaskOf(T, flat), null, whole && !bare, bare) : flat;
+    const canvas = P ? renderProof(P, flat, fur, handleRole && handleRole.mat, furMaskOf(T, flat), null, whole && !bare, bare, gloss) : flat;
+    if (gloss) gloss.width = gloss.height = 0;
     if (bare) bare.width = bare.height = 0;   // all-over marks (and stripes) run over the top too
     return { flat, canvas, proof: canvas };
   }
