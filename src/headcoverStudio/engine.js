@@ -92,7 +92,7 @@ export async function loadStudioData(base) {
   // whites were photographed / averaged a little grey and the 3D shading darkens them again: lift them toward true white
   const WHITE_LIFT = 0.35;   // keep 35% of the distance to pure white
   const bright = (s) => (/^white$/i.test(s.name) && !s.trueWhite ? { ...s, hex: rgbToHex(hexToRgb(s.hex).map((v) => 255 - (255 - v) * WHITE_LIFT)), whiteLift: WHITE_LIFT } : s);
-  const all = (sw.materials || sw).map(bright).map((s) => ({ ...s, rgb: hexToRgb(s.hex), tileUrl: s.tile ? swDir + s.tile : null, chipUrl: s.chip ? swDir + s.chip : null }));
+  const all = (sw.materials || sw).map(bright).map((s) => ({ ...s, rgb: hexToRgb(s.hex), tileUrl: s.tile ? swDir + s.tile : null, reliefUrl: s.relief ? swDir + s.relief : null, chipUrl: s.chip ? swDir + s.chip : null }));
 
   // Only the small manifests load up front; each product's images and UV maps load when it's first used.
   const templates = await Promise.all(
@@ -343,10 +343,12 @@ function liftDetail(img) {
   return c;
 }
 
+const RELIEFS = {};   // one relief is shared by a whole leather line
 export async function ensureTiles(list) {
   await Promise.all(
     list.filter((m) => m && m.tileUrl && !m.solid && !m.img).map(async (m) => {
       const im = await loadImg(m.tileUrl);
+      if (m.reliefUrl) m.reliefImg = await (RELIEFS[m.reliefUrl] = RELIEFS[m.reliefUrl] || loadImg(m.reliefUrl));
       m.img = m.noLift ? im : liftDetail(im);   // noLift: tile already has its final contrast
       if (m.whiteLift && m.img) {   // textured whites (gator, carbon): same lift toward white as the solid colour
         const c = makeCanvas(m.img.width, m.img.height), x = c.getContext("2d"); x.drawImage(m.img, 0, 0);
@@ -781,8 +783,9 @@ export function createStudio({ materials, furs, templates, proofs }) {
   const photoOf = (P) => (P && P.photo && PHOTOS.get(P.photo)) || COURSE;
 
   /* ----- materials as canvas fills ----- */
-  let grainPat = null;
+  let grainPat = null, SHEEN_PASS = false;
   function grain(ctx) {
+    if (SHEEN_PASS) return "rgba(0,0,0,0)";
     if (!grainPat) {
       const g = makeCanvas(128, 128), x = g.getContext("2d"), d = x.createImageData(128, 128);
       for (let i = 0; i < d.data.length; i += 4) {
@@ -813,9 +816,19 @@ export function createStudio({ materials, furs, templates, proofs }) {
   // Patterned materials use their seamless tile at real-world scale: a tile covers m.tileInches.
   // Shine: a leather's `sheen` (0.01 flat to 0.6 glossy, in swatches.json) is lit on the 3D cover, not painted in the swatch. For that the
   // flat is drawn a second time with every leather as a code colour (red = blue, green = its sheen); see renderProof.
-  let SHEEN_PASS = false;
   function matStyle(ctx, m, ppi = SIL_PPI) {
-    if (SHEEN_PASS) return m.sheen ? `rgb(250,${Math.round(250 * Math.min(0.6, m.sheen))},250)` : "#000";
+    if (SHEEN_PASS) {   // red = blue = how high the scale pattern stands (120 to 250), green / red = the sheen
+      if (!m.sheen) return "#000";
+      const k = Math.min(0.6, m.sheen);
+      if (!m.reliefImg) return `rgb(200,${Math.round(200 * k)},200)`;
+      if (!m._relief) {
+        const c = makeCanvas(m.reliefImg.width, m.reliefImg.height), x = c.getContext("2d"); x.drawImage(m.reliefImg, 0, 0);
+        const d = x.getImageData(0, 0, c.width, c.height), p = d.data;
+        for (let i = 0; i < p.length; i += 4) { const v = 120 + (p[i] * 130) / 255; p[i] = p[i + 2] = v; p[i + 1] = v * k; p[i + 3] = 255; }
+        x.putImageData(d, 0, 0); m._relief = c;
+      }
+      const p = ctx.createPattern(m._relief, "repeat"); p.setTransform(new DOMMatrix().scale((ppi * (m.tileInches || 2.1)) / m._relief.width)); return p;
+    }
     if (m.solid) return m.kind === "fur" ? ctx.createPattern(furTile(m.hex), "repeat") : m.hex;
     if (m.img && m.img.complete !== false && m.img.width) {   // an <img> or a lifted canvas
       const p = ctx.createPattern(m.img, "repeat");
@@ -2784,30 +2797,31 @@ export function createStudio({ materials, furs, templates, proofs }) {
     });
     return P._own;
   }
-  /* Where each view of the 3D cover catches the light: a soft round glow on the head and a fainter one low
-     on the cover, following its outline and its folds (no long streak: Justin, Dec 30). 0 to 1 for every pixel, worked out once per product. */
-  function lightMap(v) {
-    if (v._light) return v._light;
-    const [, , w, h] = v.bbox, b = v.basePx, L = new Float32Array(h).fill(-1), R = new Float32Array(h).fill(-1), out = new Float32Array(w * h), edge = (v._edge = new Float32Array(w * h).fill(1));
+  /* Which way the cover's surface faces, for every pixel of a view: rounded side to side, and bulging at the head and again
+     below the neck. With the leather's relief on top, each scale catches the light its own way. [nx, ny, how open] */
+  function formOf(v) {
+    if (v._form) return v._form;
+    const [, , w, h] = v.bbox, b = v.basePx, L = new Float32Array(h).fill(-1), R = new Float32Array(h).fill(-1), out = new Float32Array(w * h * 3);
     let top = -1, bot = -1;
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) if (b[(y * w + x) * 4 + 3] > 127) { if (L[y] < 0) L[y] = x; R[y] = x; }
       if (L[y] >= 0) { if (top < 0) top = y; bot = y; }
     }
-    if (top < 0) return (v._light = out);
+    if (top < 0) return (v._form = out);
     const smooth = (a, y) => { let t = 0, n = 0; for (let d = -24; d <= 24; d++) { const k = y + d; if (k >= 0 && k < h && a[k] >= 0) { t += a[k]; n++; } } return n ? t / n : 0; };
     for (let y = top; y <= bot; y++) {
       if (L[y] < 0) continue;
       const l = smooth(L, y), r = Math.max(l + 1, smooth(R, y)), q = (y - top) / Math.max(1, bot - top);
+      const c = [[0, -0.62], [0.14, -0.3], [0.3, 0], [0.45, 0.16], [0.56, 0.04], [0.68, -0.11], [0.82, 0.08], [1, 0.42]];
+      let ci = 0; while (ci < c.length - 2 && q > c[ci + 1][0]) ci++;
+      const e = (q - c[ci][0]) / (c[ci + 1][0] - c[ci][0]), ny = c[ci][1] + (c[ci + 1][1] - c[ci][1]) * e * e * (3 - 2 * e);
       for (let x = 0; x < w; x++) {
         const i = (y * w + x) * 4; if (!b[i + 3]) continue;
-        const u = ((x - l) / (r - l)) * 2 - 1, s = (b[i] + b[i + 1] + b[i + 2]) / 690, e = Math.min(1, Math.abs(u));
-        const g = (cu, cq, ru, rq) => { const p = (u - cu) / ru, t = (q - cq) / rq; return Math.exp(-p * p - t * t); };
-        edge[y * w + x] = 1 - 0.32 * e * e * e * e;
-        out[y * w + x] = (0.66 * g(-0.22, 0.19, 0.58, 0.15) + 0.4 * g(-0.18, 0.73, 0.55, 0.12) + 0.13 * (1 - 0.7 * e * e)) * Math.min(1.25, s * s * s);
+        const u = Math.max(-1, Math.min(1, ((x - l) / (r - l)) * 2 - 1)), s = (b[i] + b[i + 1] + b[i + 2]) / 690, o = (y * w + x) * 3;
+        out[o] = 0.8 * u * (0.55 + 0.45 * u * u); out[o + 1] = ny; out[o + 2] = Math.min(1.15, s * s);
       }
     }
-    return (v._light = out);
+    return (v._form = out);
   }
   function renderProof(P, flat, fur, handleMat, furMask, under, whole, bare, gloss) {
     const cv = makeCanvas(P.w, P.h), ctx = cv.getContext("2d");
@@ -2849,7 +2863,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
       if (vi === furAt) drawFur();
       if (v.draft) return;
       const [x, y, w, h] = v.bbox, out = new ImageData(w, h), o = out.data, b = v.basePx, uv = v.uvArr;
-      const light = gd ? lightMap(v) : null;
+      const form = gd ? formOf(v) : null;
       const blk = whole ? null : (ownBlock(P) || [])[vi] || null;   // whole: one pattern over every panel, so nothing to keep apart
       for (let i = 0, n = w * h; i < n; i++) {
         const a = b[i * 4 + 3];
@@ -2878,14 +2892,24 @@ export function createStudio({ materials, furs, templates, proofs }) {
           o[i * 4] = Math.min(255, b[i * 4] * t * fr * fk / 255); o[i * 4 + 1] = Math.min(255, b[i * 4 + 1] * t * fgc * fk / 255); o[i * 4 + 2] = Math.min(255, b[i * 4 + 2] * t * fb * fk / 255); o[i * 4 + 3] = a; continue;
         }
         o[i * 4] = (s0 * fr * fk) / 255; o[i * 4 + 1] = (s1 * fgc * fk) / 255; o[i * 4 + 2] = (s2 * fb * fk) / 255; o[i * 4 + 3] = a;
-        if (light && !isFur && light[i] > 0.01 && gd[j] > 90 && Math.abs(gd[j] - gd[j + 2]) < 12) {   // the leather's own shine, broken up by its scales
+        if (form && !isFur && gd[j] > 90 && Math.abs(gd[j] - gd[j + 2]) < 12) {
           const g = gd[j + 1] / gd[j]; if (g > 0.65) continue;   // (white thread, not a leather's code)
-          const near = (lumAt(fx - 4, fy) + lumAt(fx + 4, fy) + lumAt(fx, fy - 4) + lumAt(fx, fy + 4)) / 4 + 24, rel = (fr + fgc + fb + 24) / near;
-const k = 1 - (1 - v._edge[i]) * (1 - kw); o[i * 4] *= k; o[i * 4 + 1] *= k; o[i * 4 + 2] *= k;   // rounds away at the sides (whites stay white)
-          const t = Math.min(0.75, g * light[i] * Math.max(0.12, Math.min(2.1, 0.85 + (rel - 1) * 2.8)));   // flat leathers have next to no sheen
+          // the relief's slope here; beside a logo or a stitch there is none
+          const ok = (k) => k >= 0 && k < gd.length && gd[k] > 90 && Math.abs(gd[k] - gd[k + 2]) < 12 && gd[k + 1] < gd[k] * 0.65;
+          const slope = (p, a0, a1) => { const q0 = p - a0, q1 = p + a1; return ok(q0) && ok(q1) ? gd[q1] - gd[q0] : 0; };
+          const row = fw * 4, hx = slope(j, 4, 4) * (1 - tx) + slope(j1, 4, 4) * tx, hy = slope(j, row, row) * (1 - ty) + slope(j2, row, row) * ty;
+          const bx = Math.max(-0.5, Math.min(0.5, -hx / 150)), by = Math.max(-0.5, Math.min(0.5, -hy / 150));
+          const f = i * 3, nx0 = form[f], ny0 = form[f + 1], nx = nx0 + bx, ny = ny0 + by, nz = Math.sqrt(Math.max(0.05, 1 - nx * nx - ny * ny)), nz0 = Math.sqrt(Math.max(0.05, 1 - nx0 * nx0 - ny0 * ny0));
+          // soft daylight from the upper left: the scales shade themselves, and the cover rounds away at its sides
+          const d = (0.62 + 0.38 * (-0.42 * nx - 0.52 * ny + 0.74 * nz)) / 0.9, d0 = (0.62 + 0.38 * (-0.42 * nx0 - 0.52 * ny0 + 0.74 * nz0)) / 0.9;
+          const k = Math.max(0.5, Math.min(1.35, 1 + (d - d0) * 2.1 + (d0 - 1) * (1 - kw) * 0.9));
+          // what the leather mirrors: a window up and to the left, and a dimmer room around it. A duller leather blurs it.
+          const rx = 2 * nz * nx, ry = 2 * nz * ny, wide = 0.30 + 0.35 * (1 - g / 0.6), wx = (rx + 0.42) / wide, wy = (ry + 0.40) / (wide * 0.9);
+          const win = Math.exp(-(wx * wx * wx * wx + wy * wy * wy * wy)), room = Math.max(0, -ry * 0.5 - rx * 0.2) * 0.22, rim = Math.pow(1 - nz, 3) * 0.25;
+          const t = Math.min(0.8, g * (win * 1.05 + room + rim) * form[f + 2]);
           // the shine is a very light tint of the leather's own colour, never plain white (Justin, Dec 30)
-          const mx = Math.max(fr, fgc, fb, 1), tone = (c) => 255 * (0.72 + 0.28 * (c / mx));
-          o[i * 4] += Math.max(0, tone(fr) - o[i * 4]) * t; o[i * 4 + 1] += Math.max(0, tone(fgc) - o[i * 4 + 1]) * t; o[i * 4 + 2] += Math.max(0, tone(fb) - o[i * 4 + 2]) * t;
+          const mx = Math.max(fr, fgc, fb, 1), tone = (c) => 255 * (0.72 + 0.28 * (c / mx)), put = (n, c) => { const v0 = Math.min(255, o[n] * k); o[n] = v0 + Math.max(0, tone(c) - v0) * t; };
+          put(i * 4, fr); put(i * 4 + 1, fgc); put(i * 4 + 2, fb);
         }
       }
       if (blk && !bd) {   // fill the blocked strip with the leather just below it, moved up by the strip's height, keeping the
