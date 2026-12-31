@@ -1,4 +1,4 @@
-/* Starting prices for a batch of orders: the July 2026 wholesale price guide. Justin can change any of them before
+/* Starting prices for a batch of orders: Justin's own numbers (Dec 31 2026), on top of the wholesale price guide. He can change any of them before
    the orders go in, and the price he uses for a customer is remembered on this computer. */
 const PREMIUM = /^(distressed|heritage|metallic|weave) leather$/i;
 const EXOTIC = /gator|^ostrich leather$/i;   // ostrich vinyl is a vinyl, not the leather
@@ -24,22 +24,25 @@ export function guessPrice({ kind, name, product, lines = [], customShape = "" }
   else {
     const simple = ["exotic", "solid", "logoscatter", "scatter"].includes(kind);
     const TABLE = {
-      pinstripe: [53, "Pinstripe"], pattern: [53, "Logo pattern"], monogram: [53, "Monogram"], camotext: [53, "Camo text"], flagtext: [53, "Flag text"],
-      quilted: [55, "Quilted"], stripes: [55, "Stripes"], flag: [55, "Flag"], number: [55, "Old School"], colorblock: [55, "Color block"], patch: [55, "Circle patch"],
+      pinstripe: [51, "Pinstripe"], diagonal: [51, "Diagonal stripes"], pattern: [55, "Logo pattern"], monogram: [53, "Monogram"], camotext: [53, "Camo text"], flagtext: [53, "Flag text"],
+      quilted: [55, "Quilted"], stripes: [53, "Stripes"], flag: [53, "Flag"], number: [53, "Old School"], colorblock: [53, "Color block"], patch: [53, "Circle patch"],
+      perforated: [51, "Perforated"], riveted: [53, "Riveted plate"], zigzag: [55, "Zigzag logo"],
       camo: [55, "Camo"], painted: [55, "Landscape / clubhouse"],
     };
     if (simple && lines.length && lines.every((l) => VINYL.test(l))) { base = 46; label = "Vinyl, simple logo"; }
     else if (simple) { base = 50; label = /scatter/.test(kind) ? "Scattered logos" : "Leather, single logo"; }
     else if (TABLE[kind]) [base, label] = TABLE[kind];
-    else if (kind === "diagonal") { base = 53; label = "Diagonal stripes"; check = "Fully embroidered, so priced as full embroidery."; }
-    else if (kind === "stockcamo") { base = 55; label = name || "Printed camo"; check = "Printed leather is $52, camo is $55."; }
-    else if (custom) { base = 55; label = "Custom art"; check = "Priced like a landscape."; }
+    else if (kind === "stockcamo") { base = 51; label = name || "Printed camo"; }
+    else if (custom) { base = 55; label = "Custom art";   }
     else { base = 55; label = name || "Other design"; check = "Not on the price list."; }
     label += " headcover";
   }
   if (customShape === "unknown") check = "Couldn't check for a custom shape. Those are $65 to $100.";
   // one leather up-charge per piece: the higher one
   const add = lines.some((l) => EXOTIC.test(l)) ? 5 : kind !== "flag" && lines.some((l) => PREMIUM.test(l)) ? 3 : 0;   // the stock flag's own red is a metallic: not an extra
+  if (kind === "quilted" && add) {   // quilting only goes on the solid colours
+    return { key: "quilted-textured", label: `${label}, textured leather`, price: null, check: "Quilted only comes in solid colors. Change the leather, or enter a price." };
+  }
   if (add) label += add === 5 ? ", gator / ostrich (+$5)" : ", premium leather (+$3)";
   return { key: label.toLowerCase().replace(/[^a-z0-9+]+/g, "-"), label, price: base == null ? null : base + add, check };
 }
