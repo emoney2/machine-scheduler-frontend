@@ -71,7 +71,7 @@ const PORTAL_PRODUCTS = ["Driver", "Fairway", "Hybrid", "Blade", "Mallet", "Mid 
 // a hidden copy of the Studio, opened by the Studio itself, redrawing one sent design's portal pictures
 const BG_REDRAW = typeof window !== "undefined" && window.parent !== window && new URLSearchParams(window.location.search).get("bg") === "1";
 const SMALL_DEVICE = typeof navigator !== "undefined" && (/Silk|; KF[A-Z]{2,}|Android|Mobile/i.test(navigator.userAgent || "") || (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4));
-const PORTAL_ORDER = [...PORTAL_PRODUCTS, "Barrel", "Barrel Fairway", "Alignment Stick Cover", "Zipper Pouch", "Valuables Pouch", "Range Finder Case", "Wine Tote", "Scorecard Holder", "Yardage Book Holder"];
+const PORTAL_ORDER = [...PORTAL_PRODUCTS, "Barrel", "Barrel Fairway", "Alignment Stick Cover", "Zipper Pouch", "Valuables Pouch", "Range Finder Case", "Wine Tote", "Scorecard Holder", "Yardage Book Holder", "Printed Towel"];
 // design letters: A..Z, AA, AB... A letter is never handed out twice in a session (one the club dropped keeps its
 // "Not for us" answer in their portal, so a new design reusing it would show up as already turned down)
 const letterAt = (i) => (i < 26 ? String.fromCharCode(65 + i) : String.fromCharCode(64 + Math.floor(i / 26)) + String.fromCharCode(65 + (i % 26)));
@@ -570,7 +570,7 @@ function ReqPic({ file }) {
 function RequestCard({ request: r, raised, onClose }) {
   const b = r.buyer || {};
   const notes = (r.notes || []).map((n) => n.text).filter(Boolean);
-  const other = (r.products || []).filter((p) => /needlepoint|towel/i.test(p));
+  const other = (r.products || []).filter((p) => /needlepoint|striped towel/i.test(p));
   return (
     <div className={`club-ask req-card${r.hidden ? " closed" : ""}`} style={raised ? { bottom: 96 } : null}>
       <button className="club-ask-head" onClick={onClose}>
@@ -785,7 +785,7 @@ function HeadcoverStudioInner() {
   const [logoSize, setLogoSize] = useState(220);
   const logoSizeLive = useRef(220); logoSizeLive.current = logoSize;
   const [quick, setQuick] = useState(false);
-  const [products, setProducts] = useState(["Driver"]);
+  const [products, setProducts] = useState(["Driver", "Printed Towel"]);   // a new session makes the towels too
 
   // the session: a batch of designs you swipe through, edit, delete or lock
   const [view, setView] = useState("setup");          // setup | review
@@ -1781,7 +1781,7 @@ function HeadcoverStudioInner() {
   const sameDesignFor = async (src, p, ctx) => {   // this design on product p, or null when the plan has no match
     // uploaded custom art stays on the product it was made for: other products are drawn by hand when the club asks
     // ("we'll draw it for you"). The automatic main + secondary logo layout is off (Justin, Dec 15: not doing it right)
-    if (src.kind === "custom") return null;
+    if (src.kind === "custom" || src.kind === "towel" || p === "Printed Towel") return null;   // a towel's print only goes on a towel
     const plan = await ((ctx && ctx.S) || S).plan({ slots: ctx ? ctx.slots : slots, swapped: ctx ? ctx.swapped : swapped, products: [p], variant: 0 });
     const same = (x) => x.kind === src.kind && (src.kind !== "quilted" || (x.quilt && src.quilt && x.quilt.pattern === src.quilt.pattern))
       && (!["stockcamo", "camotext"].includes(src.kind) || x.name === src.name);
@@ -1881,11 +1881,12 @@ function HeadcoverStudioInner() {
   const openAddProducts = async () => {
     if (!cur || !S) return;
     const src = cur.spec;
+    if (src.kind === "towel") return showToast("A towel's print only goes on a towel. Add a headcover with + Design.");
     if (src.kind === "custom") return showToast("Custom art is drawn for one product. Add another with + Custom design, or the club can ask for it and we'll draw it.");
     setAddProd({ uid: cur.uid, options: null, sel: [], custom: src.kind === "custom" });
     const options = [];
     for (const p of S.products) {
-      if (p === src.product) continue;
+      if (p === src.product || p === "Printed Towel") continue;   // towels have their own designs
       options.push({ product: p, spec: await sameDesignFor(src, p) });
     }
     setAddProd((v) => (v && v.uid === cur.uid ? { ...v, options } : v));
@@ -2623,7 +2624,7 @@ function HeadcoverStudioInner() {
     if (!cur) return;
     const was = logoSize, list = designsLive.current, v = S.drawnLogoScale(cur.spec, was / 100);
     const size = Math.round((v / S.drawnLogoScale({ ...cur.spec, logoScale: undefined }, 1)) * 10000) / 100;
-    const sized = (d) => d.spec.tpl && !["custom", "pattern", "patch", "logoscatter"].includes(d.spec.kind) && !S.isNeedlepoint(d.spec.product);
+    const sized = (d) => d.spec.tpl && !["custom", "pattern", "patch", "logoscatter", "towel"].includes(d.spec.kind) && !S.isNeedlepoint(d.spec.product);
     const ordered = (d) => !!(d.letter && orders[d.letter]);
     const spec = new Map(list.map((d) => [d.uid, !sized(d) ? d.spec : ordered(d) ? (d.spec.logoScale ? d.spec : { ...d.spec, logoScale: S.drawnLogoScale(d.spec, was / 100) })
       : d.spec.logoScale ? { ...d.spec, logoScale: undefined } : d.spec]));
@@ -2694,7 +2695,7 @@ function HeadcoverStudioInner() {
       courseBlob.current = file;
       setCourseInfo((old) => { if (old) URL.revokeObjectURL(old.url); return { url: URL.createObjectURL(file), ...r }; });
       if (!quiet) {
-        const painted = designs.filter((d) => d.spec.kind === "painted");
+        const painted = designs.filter((d) => d.spec.kind === "painted" || d.spec.tpl === "towel-painted");
         if (painted.length) renderAll(designs, new Set(painted.map((d) => d.uid)));
         showToast(painted.length ? "Course photo changed · repainting" : designs.length ? "Course photo added · press Redesign to add Painted Course" : "Course photo added");
       }
@@ -3456,6 +3457,7 @@ function HeadcoverStudioInner() {
   const furInvName = (f) => (f && (f.inventoryName || (furStock && furStock[f.id]))) || (f ? `${f.name} Fur` : "");
   const designTitle = (spec) => String(spec.design || "").replace(new RegExp(`^${String(spec.product).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*·\\s*`), "");   // "Driver · Camo Text" -> "Camo Text"
   const designMaterials = (spec) => {
+    if (spec.kind === "towel") return [];   // printed: no leather
     if (spec.kind === "custom" && !(spec.custom && spec.custom.leatherSet)) return fileMaterials(spec).map(({ category, colorName, name, part }) => ({ category, colorName, name, part }));   // custom art: the leathers its file names, or the one picked in Edit
     const seen = new Set(), out = [];
     spec.roles.forEach((r) => {
@@ -3881,7 +3883,7 @@ function HeadcoverStudioInner() {
     // tab that's been in the background a while, which made a club's redraw crawl)
     const pause = () => new Promise((r) => { const ch = new MessageChannel(); ch.port1.onmessage = () => r(); ch.port2.postMessage(0); });
     // stock designs aren't offered on the Barrel Fairway by themselves: a club sees it where it was drawn for them
-    const covers = S.products.filter((p) => p !== "Barrel Fairway").sort((a, b) => (PORTAL_ORDER.indexOf(a) + 99) % 99 - (PORTAL_ORDER.indexOf(b) + 99) % 99);
+    const covers = S.products.filter((p) => p !== "Barrel Fairway" && p !== "Printed Towel").sort((a, b) => (PORTAL_ORDER.indexOf(a) + 99) % 99 - (PORTAL_ORDER.indexOf(b) + 99) % 99);
     // only what changed since the last save (a redraw for the portal draws everything)
     const had = force ? { sigs: {}, pics: {}, only: {} } : await readSigsEverywhere(token), old = had.sigs, sigs = {};
     // a design with product pages (Fairway, Blade… tabs) folds them into one short fingerprint: Drive cuts a long one
@@ -3896,13 +3898,13 @@ function HeadcoverStudioInner() {
        session. Then only the pictures that changed are drawn: each product picture keeps what it was drawn from, so
        editing one design, or adding a product to the session, draws just those pictures (not every design again). */
     const prodsFor = (d) => {
-      if (d.spec.kind === "custom") return [d.spec.product];   // custom art: just its own product (the rest we draw on request)
+      if (d.spec.kind === "custom" || d.spec.kind === "towel") return [d.spec.product];   // custom art: just its own product (the rest we draw on request)
       if (d.wants && !d.wantsAll) return d.wants.map((w) => w.product);
       // its own product pages are drawn from those pages; every other product is still offered (Justin, Dec 16: the
       // Camo Driver with a Blade page had every other product greyed out). Only the club's own picks narrow it.
       return [...new Set([d.spec.product, ...pagesOf(d).map((x) => x.spec.product), ...covers, ...(d.wants || []).map((w) => w.product)])];
     };
-    const onlyFor = (d) => d.spec.kind === "custom" || (d.wants && !d.wantsAll) ? prodsFor(d).join(",") : "";
+    const onlyFor = (d) => d.spec.kind === "custom" || d.spec.kind === "towel" || (d.wants && !d.wantsAll) ? prodsFor(d).join(",") : "";
     const psigOf = (d, p) => {
       const own = p !== d.spec.product && pagesOf(d).find((x) => x.spec.product === p);
       return shortSig(picSig(own || d, true, C) + "|" + p + (own ? "|own" : "")).slice(1);
@@ -4048,7 +4050,7 @@ function HeadcoverStudioInner() {
       for (const d of list) {
         const page = await proofPage(d, label(d));
         job.sharePages.push(page);
-        const o = optsFor(d.spec), f = furOf(d.spec), hasFur = !!f;
+        const o = optsFor(d.spec), f = d.spec.kind === "towel" ? null : furOf(d.spec), hasFur = !!f;
         job.designs.push({ key: uuid(), page, designId: uuid(),
           meta: {
             productType: isFairwayBarrel(d.spec) ? "barrel_fairway" : productType(d.spec.product),   // the order form reads "barrel" as the Barrell Driver
@@ -4342,11 +4344,11 @@ function HeadcoverStudioInner() {
                     return (
                       <div className="patctl">
                         <label className="patrow">
-                          <span>Logo size{cur.spec.logoScale ? "" : " · same as session"}<b>{inchText(curIn)}</b></span>
+                          <span>Logo size{cur.spec.logoScale ? "" : cur.spec.kind === "towel" ? " · towel size" : " · same as session"}<b>{inchText(curIn)}</b></span>
                           <input type="range" min={lo} max={hi} step="0.05" disabled={!per} value={curIn ? long(curIn) : 0} onChange={(e) => per && setDesignLogo(+e.target.value / per)} />
                         </label>
-                        {cur.spec.logoScale && <button className="ghost" onClick={() => setDesignLogo(null)}>Use session size</button>}
-                        <button onClick={logoSizeForAll} title="Every design gets this logo size. Designs already ordered stay as they are.">Change logo size for all designs in the session</button>
+                        {cur.spec.logoScale && <button className="ghost" onClick={() => setDesignLogo(null)}>{cur.spec.kind === "towel" ? "Standard size" : "Use session size"}</button>}
+                        {cur.spec.kind !== "towel" && <button onClick={logoSizeForAll} title="Every design gets this logo size. Designs already ordered stay as they are.">Change logo size for all designs in the session</button>}
                         {!cur.spec.plate && cur.spec.kind !== "number" && (() => {   // move the logo on this design (inches from its standard spot)
                           const at = cur.spec.logoAt || { dx: 0, dy: 0 }, step = 0.125;
                           const nudge = (dx, dy) => setDesignLogoAt({ dx: Math.round((at.dx + dx) * 1000) / 1000, dy: Math.round((at.dy + dy) * 1000) / 1000 });
@@ -4729,6 +4731,30 @@ function HeadcoverStudioInner() {
                         {isCamo && !C.gradient && sl("Camo size", "camoScale", 1, 3, 0.05, (v) => `${Math.round(v * 100)}%`)}
                         {sl("Outline width", "outlineW", 0, 0.12, 0.01, (v) => `${v.toFixed(2)}"`)}
                         {isCamo && !C.gradient && <button className="ghost" onClick={() => setCamoText({ seed: ((C.seed || 0) + 1) % 4 })}>Flip camo</button>}
+                      </div>
+                    );
+                  })()}
+                  {cur.spec.kind === "towel" && (() => {   // Printed towel: one-color or full-color logo; the painting's photo and place
+                    const ink = !!(cur.spec.towel && cur.spec.towel.ink), P = { ...PAINT_DEFAULT, ...(cur.spec.paint || {}) }, own = !!(P.photo && S.hasCourse(P.photo));
+                    const setInk = (v) => liveSpec({ ...cur.spec, towel: { ...(cur.spec.towel || {}), ink: v } });
+                    const sl = (label, val, min, max, step, on) => (<label className="patrow" key={label}><span>{label}<b>{Math.round(val * 100)}</b></span><input type="range" min={min} max={max} step={step} value={val} onChange={(e) => on(+e.target.value)} /></label>);
+                    return (
+                      <div className="patctl">
+                        <div className="small">Logo print</div>
+                        <div className="lines" style={{ margin: "2px 0 6px" }}>
+                          <button className={ink ? "" : "on"} onClick={() => setInk(false)}>Club's colors</button>
+                          <button className={ink ? "on" : ""} onClick={() => setInk(true)}>One color</button>
+                        </div>
+                        {cur.spec.tpl === "towel-painted" && <>
+                          <div className="lines" style={{ margin: "2px 0 6px" }}>
+                            <button onClick={() => photoPick.current && photoPick.current.click()}>{own ? "Change photo" : "Use a different photo"}</button>
+                            {own && <button onClick={() => setPaint({ photo: undefined, x: 0, y: 0, zoom: 1 })}>Use the setup photo</button>}
+                            <input ref={photoPick} type="file" accept="image/*" hidden onChange={(e) => { changePhoto(e.target.files[0]); e.target.value = ""; }} />
+                          </div>
+                          {sl("Zoom", P.zoom, 1, 3, 0.05, (v) => setPaint({ zoom: v }))}
+                          {sl("Move left / right", P.x, -0.5, 0.5, 0.01, (v) => setPaint({ x: v }))}
+                          {sl("Move up / down", P.y, -0.5, 0.5, 0.01, (v) => setPaint({ y: v }))}
+                        </>}
                       </div>
                     );
                   })()}

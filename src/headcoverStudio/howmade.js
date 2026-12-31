@@ -39,6 +39,10 @@ export function howItsMade(spec, fur, extra = {}) {
       push({ title: "Flag", line: "Hand-cut leather stripes, sewn together", dots: dots(R(/navy|red|white/i)) });
       push({ title: "Stars", line: "Embroidered", icon: "needle" });
       push(LOGO_EMB); break;
+    case "towel":   // no leather, no fur lining
+      push({ title: "Print", line: "Full-color print, edge to edge", icon: "print", dots: /painted/.test(spec.tpl || "") ? [] : dots((spec.roles || []).filter((r) => r.mat && (r.label !== "Logo" || (spec.towel && spec.towel.ink))).map((r) => r.mat)) });
+      push({ title: "Logo", line: "Printed", icon: "logo" });
+      return rows;
     case "stockcamo":
       push({ title: "Camo", line: "Custom printed leather", dots: dots(all) });
       push(LOGO_EMB); break;

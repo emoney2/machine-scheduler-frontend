@@ -332,6 +332,7 @@ const STUDIO_PRODUCT_ORDER_NAMES = {
   "alignment stick cover": ["Alignment Stick Cover Full"],
   "zipper pouch": ["Zipper Pouch Full"],
   "needlepoint belt": ["Needle Point Belt"],
+  "printed towel": ["Printed Towel", "Printed Towels", "Towel", "Towels", "Golf Towel"],
   "yardage book holder": ["Yardagebook Holder"],
 };
 function matchProductFromPresentation(productType, productNames, designName = "") {
@@ -710,18 +711,18 @@ export default function OrderSubmission() {
         try {
           const { rebuildFlat } = await import("./headcoverStudio/rebuild");
           const pngBlob = await rebuildFlat(jrPresentationInfo.studio, design.studio, 300);
-          const safeFlatName = String(flatName || "studio-flat.png").replace(/\.[^.]+$/, "") + ".png";
-          rasterizedFile = new File([pngBlob], safeFlatName, { type: "image/png" });
+          const safeFlatName = String(flatName || "studio-flat.png").replace(/\.[^.]+$/, "") + (pngBlob.type === "image/jpeg" ? ".jpg" : ".png");   // a painted towel comes as a JPEG
+          rasterizedFile = new File([pngBlob], safeFlatName, { type: pngBlob.type || "image/png" });
           previewUrl = URL.createObjectURL(pngBlob);
           prodPreviewUrlsRef.current.add(previewUrl);
-          previewType = "image/png";
+          previewType = pngBlob.type || "image/png";
           setJrUsedRasterizedPageFlat(true);
           // The order gets the flat PNG, never the multi-page PDF, as its Image.
           setProdFiles((prev) => {
             const kept = prev.filter(
               (f) =>
                 !isJrPresentationPdfFile(f) &&
-                !String(f.name || "").toLowerCase().endsWith("-flat.png") &&
+                !/-flat\.(png|jpg)$/i.test(f.name || "") &&
                 !(f.name === safeFlatName)
             );
             return [...kept, rasterizedFile];

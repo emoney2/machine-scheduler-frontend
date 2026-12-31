@@ -773,7 +773,7 @@ function startChoices(d) {
    In a preview nothing is sent: the last step shows what JR & Co. would get. */
 const ALL_PRODUCTS = ["Driver", "Fairway", "Hybrid", "Blade", "Mallet", "Mid Mallet", "Center Shaft Mallet", "DF3 Mallet",
   "Barrel", "Alignment Stick Cover", "Zipper Pouch", "Valuables Pouch", "Range Finder Case", "Yardage Book Holder",
-  "Scorecard Holder", "Wine Tote"];
+  "Scorecard Holder", "Wine Tote", "Printed Towel"];
 // "Barrel" is the driver (its name before the fairway had one of its own)
 const prodLabel = (p) => (p === "Barrel" ? "Barrel Driver" : p || "");
 const PRODUCT_WORD = /(driver|fairway|hybrid|blade|mallet|putter)$/i;

@@ -226,6 +226,7 @@ function trimAssets() {
   });
 }
 function loadTemplateAssets(T) {
+  if (T.towel) return Promise.resolve();   // printed towels: nothing to load
   touchAsset(T);
   if (T.ready) return T.ready;
   T.ready = (async () => {
@@ -762,7 +763,21 @@ export const RIVET_DIA_IN = 8 / 25.4;       // 8 mm flat-head screw
 export const SCREW_POST_IN = 5 / 25.4;      // hole for the screw post in the plate cut file   // 3/8" past the seam on each piece
 export const PATTERN_DEFAULT = { size: 1.4, gapX: 0.45, gapY: 0.3, flip: true, front: true, orig: true, loose: 0, seed: 0 };   // loose: 0 = a straight grid, 1 = every mark nudged and tilted its own way
 // front: the pattern on the front panel only   // orig: logo in its own colours (false = one colour)
-export function createStudio({ materials, furs, templates, proofs }) {
+/* Printed towels: no cut pattern or 3D model, a full-color print on one piece, 44.17 x 24.07 in (JR & Co.'s printed towel
+   template, 13251 x 7222 at 300 dpi). fade: the logo in columns fading along the towel (River Club); pattern: the logo
+   repeated on a light club color; camo: the Light Camo shapes in three shades; painted: the course photo, edge to edge. */
+export const TOWEL = "Printed Towel";
+const TOWEL_IN = [13251 / 300, 7222 / 300], TOWEL_PPI = 36;
+const towelTemplates = () => [["fade", "Pattern Fade", 2.7, 1.95], ["pattern", "Light Pattern", 4.6, 4.2], ["camo", "Camo Print", 9, 6.2], ["painted", "Painted Course", 8, 3.7, 4.9]]
+  .map(([towel, name, w, h, y]) => ({ id: `towel-${towel}`, product: TOWEL, name, design: "towel", towel, slots: [], w: Math.round(TOWEL_IN[0] * TOWEL_PPI), h: Math.round(TOWEL_IN[1] * TOWEL_PPI), pxPerInch: TOWEL_PPI,
+    logo: { x: (TOWEL_IN[0] / 2 - w / 2) * TOWEL_PPI, y: ((y || TOWEL_IN[1] / 2) - h / 2) * TOWEL_PPI, w: w * TOWEL_PPI, h: h * TOWEL_PPI } }));   // logo: the box one mark fits in at 100%
+const hslOf = (hex) => { const [r, g, b] = hexToRgb(hex).map((v) => v / 255), M = Math.max(r, g, b), m = Math.min(r, g, b), l = (M + m) / 2, d = M - m;
+  if (!d) return [0, 0, l];
+  return [(M === r ? (g - b) / d + (g < b ? 6 : 0) : M === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60, d / (1 - Math.abs(2 * l - 1)), l]; };
+const hslHex = (h, s, l) => { const f = (n) => { const k = (n + h / 30) % 12; return 255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1))); }; return rgbToHex([f(0), f(8), f(4)].map(Math.round)); };
+
+export function createStudio({ materials, furs, templates: loaded, proofs }) {
+  const templates = [...loaded, ...towelTemplates()];
   const SW = materials;
   const find = (line, name) => SW.find((s) => s.line === line && s.name.toLowerCase() === name.toLowerCase());
   const byLum = [...SW].sort((a, b) => lum(a.rgb) - lum(b.rgb));
@@ -3033,6 +3048,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
   const KIND_ROLES = {
     camo: (T) => ["Back panel", ...T.slots.map((x, i) => `Camo ${i + 1}`)],
     solid: () => ["Body"],
+    towel: (T) => ({ fade: ["Background", "Logo", "Faded logo"], pattern: ["Background", "Logo"], camo: ["Camo 1", "Camo 2", "Camo 3", "Logo"], painted: ["Logo"] })[T.towel],
     logoscatter: () => ["Body"],
     quilted: () => ["Leather", "Quilt thread"],
     pinstripe: () => ["Leather", "Pinstripe"],
@@ -3158,6 +3174,21 @@ export function createStudio({ materials, furs, templates, proofs }) {
     tpls.forEach((T) => tways.forEach(([cw, m]) => {
       const kind = kindOf(T);
       if (kind === "scatter") return;   // parked
+      if (kind === "towel") {   // printed towels: one of each, in shades of the club's colors
+        if (cw !== tways[0][0] || (T.towel === "painted" && !COURSE.src)) return;
+        const hexes = picks.map((m) => m.hex), dark = hexes.find((x) => lum(hexToRgb(x)) < 0.14) || special.scatter.A.ink.hex;
+        const color = hexes.find((x) => { const [, s, l] = hslOf(x); return s > 0.2 && l > 0.06 && l < 0.95; });
+        const [dh, ds, dl] = hslOf(dark), pc = (hex) => stockMat(hex, "Club color");
+        const crest = logoFill() > 0.45;   // a filled crest keeps its own colors; line marks print in one color
+        const pastel = color ? hslHex(hslOf(color)[0], Math.min(0.55, hslOf(color)[1]), 0.82) : "#f6eedb";
+        const mats2 = { fade: ["#ffffff", dark, "#d9dadc"], pattern: [pastel, dark],
+          camo: [dark, hslHex(dh, ds * 0.6, Math.min(0.6, dl + 0.19)), hslHex(dh, ds * 0.48, Math.min(0.8, dl + 0.43)), "#ffffff"], painted: [dark] }[T.towel];
+        const ink = T.towel === "fade" || T.towel === "camo" ? !crest : !!LOGO.main && lum(LOGO.main) > 0.5 && !crest;
+        specs.push({ tpl: T.id, product: T.product, name: T.name, design: `${T.product} · ${T.name}`, cw, kind,
+          roles: KIND_ROLES.towel(T).map((label, i) => ({ label, mat: pc(mats2[i]) })), towel: { ink },
+          ...(T.towel === "camo" && crest ? { logoStroke: { color: "#ffffff", width: 0.08 } } : {}), ...(T.towel === "painted" ? { paint: { ...PAINT_DEFAULT } } : {}) });
+        return;
+      }
       if (kind === "painted" && !COURSE.src) return;   // needs a course photo
       if ((kind === "flag" || kind === "stockcamo" || kind === "painted" || kind === "camotext") && cw === "B") return;   // painted course: dark back only (back colour can still be changed in Edit)   // the flag has one colourway: classic red, white and navy
       if (kind === "tartan" && (!TARTAN_ON || !special.tartan[cw])) return;
@@ -3651,6 +3682,87 @@ export function createStudio({ materials, furs, templates, proofs }) {
   }
   // main + secondary logo designs: the same art laid out on the other products (logoLayout.js)
   const LL = makeLogoLayout({ templates, loadTemplateAssets, patternInside, customArt, setCustomArt, fitCustomArt, drawCustomArt, customTemplate, makeCanvas });
+  /* ----- printed towels ----- */
+  const PUB = `${(typeof process !== "undefined" && process.env && process.env.PUBLIC_URL) || ""}/brand/towel/`, towelImgs = {};
+  const towelImg = (name) => towelImgs[name] || (towelImgs[name] = loadImg(PUB + name).then((im) => { if (!im) { delete towelImgs[name]; throw new Error("The towel artwork couldn't be loaded. Check the connection and try again."); } return im; }));
+  let towelCamo = null;
+  function camoPrint(img, cols) {   // the camo's layers (red: camo 2, green: camo 1, the rest camo 3) in three colors
+    const key = cols.join(); if (towelCamo && towelCamo.key === key) return towelCamo.c;
+    const c = makeCanvas(img.width, img.height), x = c.getContext("2d"); x.drawImage(img, 0, 0);
+    const im = x.getImageData(0, 0, c.width, c.height), d = im.data, [A, B, L] = cols.map(hexToRgb);
+    for (let i = 0; i < d.length; i += 4) { const m = d[i] / 255, k = d[i + 1] / 255; for (let q = 0; q < 3; q++) { const v = L[q] + (B[q] - L[q]) * m; d[i + q] = v + (A[q] - v) * k; } d[i + 3] = 255; }
+    x.putImageData(im, 0, 0); towelCamo = { key, c }; return c;
+  }
+  // the biggest canvas this device can really draw on, at most `dpi`
+  function towelCanvas(dpi) {
+    for (let k = dpi; ; k = Math.round(k / 1.5)) {
+      const c = makeCanvas(Math.round(TOWEL_IN[0] * k), Math.round(TOWEL_IN[1] * k)), x = c.getContext("2d");
+      if (x) { x.fillStyle = "#fff"; x.fillRect(c.width - 1, c.height - 1, 1, 1); let ok = false; try { ok = x.getImageData(c.width - 1, c.height - 1, 1, 1).data[3] === 255; } catch { ok = false; } if (ok) return { c, x, ppi: k }; }
+      c.width = c.height = 0; if (k < 40) throw new Error("This device doesn't have the memory to draw the towel.");
+    }
+  }
+  async function towelPainting(P, dpi) {   // the part of the photo the towel shows, painted: cover fit, then zoom and move
+    const src = photoOf(P).src; if (!src) return null;
+    const a = src.width / src.height, A = TOWEL_IN[0] / TOWEL_IN[1], z = Math.max(1, P.zoom || 1);
+    const w = Math.min(1, A / a) / z, h = Math.min(1, a / A) / z, at = (v, s) => Math.max(0, Math.min(1 - s, (1 - s) / 2 - (v || 0) * s));
+    const x = at(P.x, w), y = at(P.y, h);
+    if (!dpi) { const im = await paintedCourse(P); return { im, x: x * im.width, y: y * im.height, w: w * im.width, h: h * im.height }; }
+    const cw = Math.min(4200, Math.round(TOWEL_IN[0] * dpi)), ch = Math.round(cw / A), c = makeCanvas(cw, ch), g = c.getContext("2d");   // painted again big, with the same brush marks
+    g.imageSmoothingQuality = "high"; g.drawImage(src, x * src.width, y * src.height, w * src.width, h * src.height, 0, 0, cw, ch);
+    const r = await oilPaintAsync(g.getImageData(0, 0, cw, ch), P.look, cw / w / 1100); g.putImageData(new ImageData(r.data, r.width, r.height), 0, 0);
+    return { im: c, x: 0, y: 0, w: cw, h: ch };
+  }
+  async function renderTowel(spec, flatDpi) {
+    const T = templates.find((t) => t.id === spec.tpl) || templates.find((t) => t.towel === "camo"), way = T.towel, P = { ...PAINT_DEFAULT, ...(spec.paint || {}) };
+    const hex = (label) => ((spec.roles.find((r) => r.label === label) || spec.roles[0]).mat || WHITE).hex;
+    const alt = spec.altLogo && spec.altLogo.png ? await altLogoState(spec.altLogo) : null;
+    const [photo, camo, painting] = await Promise.all([flatDpi ? null : towelImg("photo.webp"), way === "camo" ? towelImg("camo.png") : null,
+      way === "painted" ? towelPainting(P, flatDpi && Math.min(flatDpi, 200)) : null, flatDpi ? null : jrMark()]);
+    const { c: flat, x, ppi } = towelCanvas(flatDpi ? (way === "painted" ? Math.min(flatDpi, 200) : flatDpi) : TOWEL_PPI), W = flat.width, H = flat.height;
+    x.imageSmoothingQuality = "high";
+    const main = alt ? { ...LOGO } : null;
+    try {   // nothing waits from here on, so no other drawing sees the swap
+      if (alt) Object.assign(LOGO, alt);
+      const own = spec.logoColors && spec.logoColors.length ? mergeMaps(LOGO.map, spec.logoColors) : null;
+      ACTIVE = own ? { map: own, canvas: recolor(own) } : null; PPI = ppi;
+      STROKE = spec.logoStroke && spec.logoStroke.width > 0 ? spec.logoStroke : null; PATCHBG = spec.logoPatch || null;
+      const ink = spec.towel && spec.towel.ink ? hex("Logo") : null, s = spec.logoScale || 1, bw = (T.logo.w / TOWEL_PPI) * ppi * s, bh = (T.logo.h / TOWEL_PPI) * ppi * s;
+      const at = spec.logoAt || {}, ox = (at.dx || 0) * ppi, oy = (at.dy || 0) * ppi;
+      x.fillStyle = way === "camo" ? hex("Camo 1") : way === "painted" ? "#e9e6df" : hex("Background"); x.fillRect(0, 0, W, H);
+      const L = LOGO.canvas, r = L ? Math.min(bw / L.width, bh / L.height) : 0, lw = L ? L.width * r : 0, lh = L ? L.height * r : 0;
+      const markOf = (tint) => { const k = logoLayer(lw, lh, tint); return STROKE ? stroked(k, STROKE.color, STROKE.width * ppi).img : k; };
+      if (way === "camo") x.drawImage(camoPrint(camo, [hex("Camo 1"), hex("Camo 2"), hex("Camo 3")]), 0, 0, W, H);
+      if (way === "painted" && painting) x.drawImage(painting.im, painting.x, painting.y, painting.w, painting.h, 0, 0, W, H);
+      if (L && way === "fade") {   // marks run up the towel in staggered columns, strong at one end, soft at the other
+        const lay = makeCanvas(W, H), q = lay.getContext("2d"), m = markOf(ink ? "#000000" : null), dx = lh + (lw / lh > 1.6 ? 0.6 : 0.1) * ppi, dy = lw + 1.6 * ppi;
+        for (let c = -2; c * dx < W + 2 * dx; c++) for (let j = -4; j * dy < H + 4 * dy; j++) {
+          q.save(); q.translate((c + 0.5) * dx + ox, j * dy + (c & 1 ? dy / 2 : 0) + c * dx * 0.045 + oy); q.rotate(-Math.PI / 2); q.drawImage(m, -m.width / 2, -m.height / 2); q.restore();
+        }
+        const g = q.createLinearGradient(W * 0.04, 0, W * 0.92, 0);
+        if (ink) { const a = hexToRgb(ink), b = hexToRgb(hex("Faded logo")); for (let i = 0; i <= 8; i++) { const t = Math.pow(i / 8, 0.85); g.addColorStop(i / 8, rgbToHex(a.map((v, n) => Math.round(v + (b[n] - v) * t)))); } q.globalCompositeOperation = "source-in"; }
+        else { g.addColorStop(0, "rgba(0,0,0,1)"); g.addColorStop(1, "rgba(0,0,0,.2)"); q.globalCompositeOperation = "destination-in"; }
+        q.fillStyle = g; q.fillRect(0, 0, W, H); x.drawImage(lay, 0, 0); lay.width = lay.height = 0;
+      } else if (L && way === "pattern") {   // tilted, every other column half a step down
+        const m = markOf(ink), a = (18 * Math.PI) / 180, dx = lw * Math.cos(a) + lh * Math.sin(a) + 0.8 * ppi, dy = lw * Math.sin(a) + lh * Math.cos(a) + 0.8 * ppi;
+        for (let c = -2; c * dx < W + 2 * dx; c++) for (let j = -2; j * dy < H + 2 * dy; j++) {
+          x.save(); x.translate(c * dx + 0.6 * ppi + ox, j * dy + (c & 1 ? dy / 2 : 0) + oy); x.rotate(-a); x.drawImage(m, -m.width / 2, -m.height / 2); x.restore();
+        }
+      } else if (L) {
+        const cx = ((T.logo.x + T.logo.w / 2) / TOWEL_PPI) * ppi + ox, cy = ((T.logo.y + T.logo.h / 2) / TOWEL_PPI) * ppi + oy;
+        if (way === "painted") { x.save(); x.shadowColor = "rgba(0,0,0,.5)"; x.shadowBlur = 0.55 * ppi; x.drawImage(logoLayer(lw, lh, ink), cx - lw / 2, cy - lh / 2); x.restore(); }   // a soft shade behind it, so it reads on any picture
+        drawLogo(x, cx, cy, bw, bh, null, { flat: true, tint: ink });
+      }
+    } finally { ACTIVE = null; STROKE = null; PATCHBG = null; if (main) Object.assign(LOGO, main); }
+    if (flatDpi) return { flat, dpi: ppi, photo: way === "painted" };
+    // the page: the art on JR & Co.'s towel photo, where the printed towel template puts it
+    const page = makeCanvas(1536, 1024), g = page.getContext("2d"), t = makeCanvas(photo.width, photo.height), q = t.getContext("2d");
+    g.fillStyle = "#fff"; g.fillRect(0, 0, 1536, 1024); q.imageSmoothingQuality = "high";
+    q.drawImage(flat, 26 - 88, 155 - 216, 1491, 818); q.globalCompositeOperation = "multiply"; q.drawImage(photo, 0, 0); q.globalCompositeOperation = "destination-in"; q.drawImage(photo, 0, 0);
+    g.save(); g.shadowColor = "rgba(70,70,70,.42)"; g.shadowBlur = 20; g.shadowOffsetX = 4; g.shadowOffsetY = 8; g.drawImage(t, 88, 216); g.restore(); t.width = t.height = 0;
+    g.fillStyle = "#b5b5b5"; g.font = "700 46px Helvetica, Arial, sans-serif"; g.textBaseline = "top"; g.fillText("PRINTED TOWEL", 41, 46);
+    if (JR_MARK) g.drawImage(JR_MARK, 1395, 32, 88, 88 * (JR_MARK.height / JR_MARK.width));
+    return { flat, canvas: page, proof: page };
+  }
   async function renderFlat(spec, opts, dpi = 300) {
     return renderSpec(spec, { ...opts, flatDpi: dpi });
   }
@@ -3658,6 +3770,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
   async function renderSpec(spec, opts) {
     if (spec && (isNeedlepoint(spec.product) || spec.kind === "custom")) await jrMark();
     if (spec && isNeedlepoint(spec.product)) return renderNeedlepoint(spec, opts && opts.flatDpi);
+    if (spec && spec.kind === "towel") return renderTowel(spec, opts && opts.flatDpi);
     const T = templates.find((t) => t.id === spec.tpl), P = T && proofs.find((p) => p.name === T.product), held = [T, P].filter(Boolean);
     held.forEach((o) => ASSET_BUSY.set(o, (ASSET_BUSY.get(o) || 0) + 1));
     try { return await renderSpecNow(spec, opts); }
@@ -3666,6 +3779,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
   // the logo scale a design is drawn at: its own (set in Edit), or the session's, which some designs make bigger or smaller
   function drawnScale(spec, T, s) {
     if (spec.logoScale) return spec.logoScale;
+    if (spec.kind === "towel") return 1;   // its own size: a towel's logo isn't tied to the headcovers'
     if (spec.kind === "diagonal" && /^(Blade|Mid Mallet)$/.test(T.product)) return (s || 2.2) * 0.62;
     if (spec.kind === "zigzag") return (s || 2.2) * (ZIG_BIG[T.product] || 1.6);
     if (spec.kind === "colorblock" && isBarrel(T.product)) return (s || 1) * 0.75;
@@ -4112,7 +4226,7 @@ export function createStudio({ materials, furs, templates, proofs }) {
     brushStart, brushAt, brushEnd, setLogoColors, logoWith, mergeMaps, logoSnapshot, logoRestore, trimLogo,
     loadBlob, processLogo, eraseAt, undoErase, resetLogo, nearest, generate, sheet,
     plan, renderSpec, renderFlat, restoreLogo, makeAltLogo, altLogoColors, matById, toneMark,
-    paintedProducts: () => [...new Set(templates.filter((T) => kindOf(T) === "painted").map((T) => T.product))], hasCourse: () => !!COURSE.src,
+    paintedProducts: () => [...new Set(templates.filter((T) => kindOf(T) === "painted" || T.towel === "painted").map((T) => T.product))], hasCourse: () => !!COURSE.src,
     setCustomArt, customArt, customTemplate, customProducts, NEEDLEPOINT, isNeedlepoint, fitCustomArt, customShapeOf, customArtColors,
     autoSpecFor: LL.autoSpecFor, autoCheck: LL.autoCheck, describeCustom: LL.describeCustom, ensureAutoArt: LL.ensureAutoArt, autoFlat: LL.autoFlat, isAutoId, AUTO_PRODUCTS,
     /** Circle Patch laser files: the two circles to cut and the engraving in a sheet of 6 (DXF text, inches), and the jig and engraving for LightBurn. */

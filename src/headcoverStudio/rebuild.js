@@ -55,6 +55,12 @@ export async function rebuildFlat(common, recipe, dpi = 300) {
   const fur = (recipe.furId && S.furs.find((f) => f.id === recipe.furId)) || S.furs[0] || null;
   const r = await S.renderFlat(spec, { oneColor: !!recipe.oneColor, logoScale: recipe.logoScale || 1, fur }, dpi);
   if (!r || !r.flat) throw new Error("Couldn't draw that design.");
+  if (r.photo) {   // a painted towel: a picture this big is a JPEG, small enough to email to the printer
+    const jpg = new Uint8Array(await (await new Promise((res, rej) => r.flat.toBlob((b) => (b ? res(b) : rej(new Error("Couldn't save that towel."))), "image/jpeg", 0.93))).arrayBuffer());
+    r.flat.width = r.flat.height = 0;
+    if (jpg[2] === 0xff && jpg[3] === 0xe0) { jpg[13] = 1; jpg[14] = jpg[16] = r.dpi >> 8; jpg[15] = jpg[17] = r.dpi & 255; }   // its dpi, so it opens at print size
+    return new Blob([jpg], { type: "image/jpeg" });
+  }
   const blob = await canvasToBlob(r.flat);
   r.flat.width = r.flat.height = 0;   // free the big canvas
   return pngWithDpi(blob, r.dpi);
@@ -101,6 +107,7 @@ const SAME_KEYS_SKIP = new Set(["tpl", "product", "design", "name", "roles", "ki
 export async function recipeForProduct(common, recipe, product, settings) {
   if (!recipe || !recipe.spec) return null;
   if (recipe.spec.product === product) return recipe;
+  if (recipe.spec.kind === "towel" || product === "Printed Towel") return null;   // a towel's print only goes on a towel
   if (recipe.spec.kind === "custom") {   // main + secondary logo art: laid out on the product by the studio's rules
     const S = await studio();
     const sp = S.autoSpecFor(recipe.spec, product);
@@ -166,10 +173,10 @@ export async function orderInfoFromSession(session, lines, designNo) {
     const recipe = await recipeForProduct(common, base, line.product, st);
     const spec = recipe && unpackSpec(recipe.spec, S.matById);
     if (!spec) { missing.push(`${line.letter} ${line.product}`); continue; }
-    const fur = (recipe.furId && S.furs.find((f) => f.id === recipe.furId)) || S.furs.find((f) => f.name === "Light Grey") || S.furs[0] || null;
+    const fur = spec.kind === "towel" ? null : (recipe.furId && S.furs.find((f) => f.id === recipe.furId)) || S.furs.find((f) => f.name === "Light Grey") || S.furs[0] || null;
     const seen = new Set(), materials = [];
     fileMaterials(spec).forEach(({ category, colorName, name, part }) => materials.push({ category, colorName, name, part }));   // custom art: the leathers its file names
-    if (!(spec.kind === "custom" && !(spec.custom && spec.custom.leatherSet))) spec.roles.forEach((r) => {
+    if (spec.kind !== "towel" && !(spec.kind === "custom" && !(spec.custom && spec.custom.leatherSet))) spec.roles.forEach((r) => {
       const m = r.mat;
       if (!m || m.line === "Printed colour" || seen.has(m.id)) return;
       seen.add(m.id); materials.push({ category: m.line || "", colorName: m.name || "", name: m.inventoryName || maps.mat[m.id] || "", part: r.label });
