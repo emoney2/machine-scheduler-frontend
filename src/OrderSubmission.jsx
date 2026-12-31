@@ -6,6 +6,8 @@ import { useNavigate } from "react-router-dom";
 import { API_ROOT } from "./apiRoot";
 import { parseStudioPackageFile } from "./jrNeedlepointPackage";
 import { useOrderArt, OrderArtCards, isIllustratorFile, canFit, saveOriginals } from "./OrderArt";
+import BatchOrders from "./BatchOrders";
+import { batchRunning, subscribeBatch, readDone } from "./batchRunner";
 
 
 const LS_LAST_ACCEPTED_CUSTOMER_JOB_KEY = "jrco.last_accepted_customer_job.v1";
@@ -2022,6 +2024,7 @@ const companyNames = companies.map((opt) => opt.value);
   const [approvalDone, setApprovalDone] = useState({});   // "A|Driver" -> order #
   const [approvalLine, setApprovalLine] = useState("");
   const approvalRef = useRef({ info: null, line: null });
+  const [approvalInfo, setApprovalInfo] = useState(null);   // the designs, for "Enter all orders"
   const jrInfoRef = useRef(null);
   const applyJrRef = useRef(null);
   applyJrRef.current = applyJrPresentationDesign;   // the latest one, so it sees the design just added
@@ -2045,6 +2048,7 @@ const companyNames = companies.map((opt) => opt.value);
         const { info, missing } = await orderInfoFromSession(ses.data, k.lines, k.designNo);
         if (off) return;
         approvalRef.current.info = info;
+        setApprovalInfo(info);
         if (missing.length) setApprovalErr(`Couldn't draw ${missing.join(", ")} from the Studio session. Enter ${missing.length === 1 ? "that one" : "those"} by hand.`);
         if (!off) setApprovalBusy("");
       } catch (e) {
@@ -2053,6 +2057,14 @@ const companyNames = companies.map((opt) => opt.value);
     })();
     return () => { off = true; };
   }, [approvalId, approvalStore]);
+
+  // "Enter all orders" ticks products off as it goes, here too
+  useEffect(() => subscribeBatch((b) => {
+    if (!b || b.approvalId !== approvalId) return;
+    const done = readDone(approvalId);
+    setApprovalDone(done);
+    if (b.status === "done") setApproval((a) => (a && a.lines.every((l) => done[approvalKey(l)]) ? { ...a, status: "done" } : a));
+  }), [approvalId]);
 
   const waitFor = async (test, ms) => {
     const end = Date.now() + ms;
@@ -2546,6 +2558,10 @@ const handleSubmit = async (e) => {
   console.log("🛎️ handleSubmit called");
   console.log("🛎️ isReorder:", form.isReorder);
   e.preventDefault();
+  if (batchRunning()) {   // both would ask for the next order number at once
+    alert("Your other orders are still going in. Submit this one when they're done.");
+    return;
+  }
 
   if (isNeedlepoint) {
     if (needlepointTotalQty(needlepointSizes) < 1) {
@@ -4580,6 +4596,11 @@ const handleSaveNewCompany = async () => {
                 Each product is its own order: pick one, check the form, then submit.
               </div>
               {approval.note ? <div style={{ fontSize: "0.9rem", marginTop: 4 }}>Their note: "{approval.note}"</div> : null}
+              {approval.status === "open" ? (
+                <BatchOrders approval={approval} info={approvalInfo} products={products} materialsInv={materialsInv} incompleteMaterials={incompleteMaterials}
+                  companies={companyNames} salesReps={salesReps} customerReps={customerReps} matchProduct={matchProductFromPresentation} matchInventory={matchInventoryName}
+                  keyOf={approvalKey} onDone={() => setApprovalDone(readDone(approvalId))} />
+              ) : null}
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
                 {approval.lines.map((l) => {
                   const k = approvalKey(l), done = approvalDone[k];

@@ -23,6 +23,7 @@ import { Routes, Route, NavLink, Navigate, useLocation } from 'react-router-dom'
 import { NAV_LINKS } from './navLinks';
 import ReorderPage from "./ReorderPage";
 import ReorderBatchBanner from "./ReorderBatchBanner";
+import BatchOrdersBanner from "./BatchOrdersBanner";
 import OrderConfirmationPage from "./OrderConfirmationPage";
 import EditCustomer from "./EditCustomer";
 import throttle from 'lodash.throttle';
@@ -2415,6 +2416,7 @@ useEffect(() => {
       </nav>}
 
       {!hideChrome && <ReorderBatchBanner />}
+      {!hideChrome && <BatchOrdersBanner />}
 
       {/* ─── Route Outlet ─────────────────────────────────────────────────────── */}
       <Routes>
