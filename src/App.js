@@ -51,6 +51,7 @@ import PhotoStation from "./PhotoStation";
 import HeadcoverStudio from "./HeadcoverStudio";
 import StudioTv from "./StudioTv";
 import TurntableBridge from "./TurntableBridge";
+import MaterialScan from "./MaterialScan";
 import MachineHome from "./MachineHome";
 import MachineJob from "./MachineJob";
 import MachineSensorTest from "./MachineSensorTest";
@@ -443,7 +444,8 @@ export default function App() {
   const isSewingTv = path === "/sewing-calendar/tv";
   const isTurntableBridge = path === "/turntable-bridge";
   const isStudio = path.startsWith("/headcover-studio");   // the studio has its own header and menu
-  const hideChrome = isMachineFloor || isSensorTest || isSewingTv || isTurntableBridge || isStudio;
+  const isMaterialScan = path.startsWith("/m/");   // what a rack label's QR code opens
+  const hideChrome = isMachineFloor || isSensorTest || isSewingTv || isTurntableBridge || isStudio || isMaterialScan;
   const { isFullscreen, toggle: toggleFullscreen } = useMachineFullscreen(isMachineFloor);
 
   const prevM1Top = useRef(null);
@@ -2472,6 +2474,7 @@ useEffect(() => {
           <Route path="/machine/:machineId" element={<MachineHome columns={columns} loading={isLoading} />} />
           <Route path="/production-orders" element={<SewingPriority />} />
           <Route path="/inventory" element={<Inventory />} />
+          <Route path="/m/:slug" element={<MaterialScan />} />
           <Route path="/inventory-ordered" element={<InventoryOrdered />} />
           <Route path="/digitizing" element={<DigitizingList />} />
           <Route path="/drafts" element={<EmbroideryDrafts />} />

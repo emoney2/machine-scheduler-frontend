@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import axios from "axios";
 import { API_ROOT } from "./apiRoot";
+import MaterialLabels, { printMaterialLabels } from "./MaterialLabels";
 
 const modalOverlay = {
   position: "fixed", top: 0, left: 0,
@@ -21,6 +22,16 @@ const inputStyle = {
 
 const ROWS = 15;
 const BLANK = { value: "", action: "Ordered", quantity: "" };
+
+// A new material's rack label prints by itself: one for the rack and two spares.
+async function printNewMaterialLabels(names) {
+  try {
+    await printMaterialLabels(names, 3);
+  } catch (err) {
+    console.error("New material labels did not print", err);
+    alert("The material was saved, but its label didn't print. Use Print Material Labels to print it.");
+  }
+}
 
 // --- Section 2: Inventory Component -------------------------------------
 export default function Inventory() {
@@ -484,6 +495,7 @@ const handleSaveNewItem = async () => {
         payload
       );
       setMaterials(m => [...m, newItemData.name.trim()]);
+      printNewMaterialLabels([newItemData.name.trim()]);
     }
 
     // close modal & clear out
@@ -530,6 +542,7 @@ const handleSaveBulkNewItems = async () => {
         ...m,
         ...newMaterialsBatch.map(i => i.value.trim())
       ]);
+      printNewMaterialLabels([...new Set(newMaterialsBatch.map(i => i.value.trim()))]);
       setNewMaterialsBatch([]);
     }
 
@@ -865,6 +878,8 @@ const handleSaveBulkNewItems = async () => {
     </div>
   </div>
 )}
+
+      <MaterialLabels />
 
       <div style={{ padding: "16px 16px 0" }}>
         <button onClick={() => {
